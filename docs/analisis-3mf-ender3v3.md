@@ -162,7 +162,15 @@ Prueba del usuario con «Marco Embellecedor Mando Kosner»: en la ficha de la im
 
 ### Crear un perfil publicado propio con «+ Añadir»
 
-El usuario añadió una segunda configuración de impresión a su modelo «Marco Embellecedor Mando Kosner» (ID 39717442) con «+ Añadir». Creality generó automáticamente el resumen **«0.28mm layer, 2 walls, 10% infill»** a partir del 3MF, con la etiqueta *Autor* y en estado **«Verificando»** (revisión de Creality). Así se confirma que el resumen lo crea la nube a partir de los valores del 3MF cuando se publica como configuración. *Pendiente:* que pase la verificación, imprimirla desde esa configuración en la HA Ender-3, comprobar que aparece el resumen bajo el nombre y que al terminar se puede calificar.
+El usuario añadió una segunda configuración de impresión a su modelo «Marco Embellecedor Mando Kosner» (ID 39717442) con «+ Añadir». Creality generó automáticamente el resumen **«0.28mm layer, 2 walls, 10% infill»** a partir del 3MF, con la etiqueta *Autor* y en estado **«Verificando»** (revisión de Creality). Así se confirma que el resumen lo crea la nube a partir de los valores del 3MF cuando se publica como configuración. **Confirmado (28/11):** el 3MF se hizo con Creality Print. La configuración pasó la verificación y se imprimió desde ella en la HA Ender-3. La ficha mostró «0.28mm layer, 2 walls, 10% infill» bajo el nombre y, al terminar, **«Please rate the printing settings»**. Lo que se califica es el **perfil de impresión publicado**, y se puede crear uno propio con «+ Añadir» en un modelo propio publicado.
+
+**Receta final para «Add Make» con contenido propio:**
+1. Generar el 3MF para la Ender-3 V3, preferiblemente en Creality Print con perfiles de sistema (es la vía confirmada; la de OrcaMCP está sin probar).
+2. En la página de un modelo propio publicado, «Configuración de impresión» → «+ Añadir» → subir el 3MF y esperar a que termine la verificación.
+3. Seleccionar esa configuración → «Cortar» → «Send Print» → HA Ender-3.
+4. Comprobar que el resumen del perfil aparece bajo el nombre del trabajo. Al terminar, calificar.
+
+*Pendiente:* comprobar si una configuración hecha con OrcaMCP pasa la verificación y si la misma configuración se puede calificar más de una vez.
 
 ### 3MF laminado editado a Ender-3 V3 (`MaTouch_E3V3_sliced.3mf`)
 
