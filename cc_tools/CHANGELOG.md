@@ -1,11 +1,25 @@
 # Changelog
 
-## Pendiente de publicación — Seguimiento opcional de favoritos
+## 1.0.73 — Impresiones sin interrupciones, contador corregido, 3MF a Proyectos y seguimiento de favoritos
 
+**Realizar una impresión**
+- Antes de lanzar una impresión programada se comprueba el estado de la impresora. Si está imprimiendo o en pausa (por ejemplo, un 3MF enviado desde FlowSlicer), no se interrumpe: el turno y el resto del plan del día se retrasan hasta el final previsto de esa impresión más 2 minutos (entre 10 minutos y 3 horas). En Logs queda como omitida y no cuenta para el límite diario.
+- El contador diario ya no cuenta dos veces los créditos de **Finish a Print** (marcaba 8/10 con 4/10 en Creality Cloud). La página de puntos se leía a veces con las horas en UTC y cada crédito se guardaba también con una hora de diferencia. Ahora solo se usa la lectura final y las copias ya guardadas se eliminan en la siguiente lectura.
+- **Mis impresoras** y el menú de usuario enlazan a la **Galería de Proyectos**.
+- Con impresoras de nueva generación (Ender-3 V3, K1, K2), **Buscar 3MF** lista los proyectos compatibles de la Galería de Proyectos. De momento solo se muestran: no se pueden programar.
+- **Actualizar impresoras** actualiza el nombre y el modelo de las impresoras ya programadas, por ejemplo tras cambiar la impresora virtual a Ender-3 V3.
+
+**Subir diseños**
+- La línea opcional `SUBIR: Si` de info.txt sube además el 3MF a la Galería de Proyectos, sin enviarlo a imprimir. La casilla **Cancelar subida 3MF a Proyectos** tiene prioridad. Los proyectos privados de la Galería no cuentan para «Add Make».
+
+**Favoritos**
 - Al añadir un perfil a Favoritos, se pregunta si también quieres seguirlo en Creality Cloud. Puedes guardarlo sin seguirlo y hacerlo más adelante con el botón **Seguir** del perfil.
 - **Seguido** solo aparece tras verificar el seguimiento con la cuenta conectada. Se comprueba de nuevo después de seguir un perfil; los errores quedan como **Sin verificar** y permiten reintentar.
 - **Revisar seguimiento** consulta los favoritos en un proceso manual independiente. La actualización de diseños y las tareas diarias no comprueban el seguimiento.
 - Quitar un perfil de Favoritos mantiene su seguimiento en Creality Cloud.
+
+**Valorar una impresión**
+- Nueva tarjeta marcada como **Próximamente** para la tarea «Add Make». Todavía no realiza ninguna acción.
 
 ## 1.0.72 — Cupos guardados de MakeNow, pausa de comentarios y versión visible
 
