@@ -515,3 +515,40 @@ test('encuentra el saldo dentro de una descarga acreditada', () => {
 
   assert.equal(pointsSummaryFromResult(result), pointsSummary);
 });
+
+test('una lectura normal guarda solo la última lectura estable, sin la copia en UTC', async () => {
+  const reads = [
+    // Page still loading: header chrome glued to the label and times in UTC.
+    'Puntos totales 10153 Tienda de regalos 0 Puntos Spotlight Ingresos: 6,659 Gastos: 0 Finish a Print 2026-11-28 10:47:11 + 5',
+    'Puntos totales 10153 Finish a Print 2026-11-28 11:47:11 + 5',
+    'Puntos totales 10153 Finish a Print 2026-11-28 11:47:11 + 5'
+  ];
+  let index = 0;
+  const page = {
+    goto: async () => {},
+    waitForTimeout: async () => {},
+    locator: () => ({ innerText: async () => reads[Math.min(index++, reads.length - 1)] })
+  };
+  const result = await readPointsSummary(page, { now: new Date('2026-11-28T12:00:00.000Z') });
+  assert.deepEqual(result.transactions.map((transaction) => `${transaction.time} ${transaction.sourceType}`), ['11:47:11 Finish a Print']);
+});
+
+test('quita del historial guardado las copias desplazadas una o dos horas y la etiqueta de página a medio cargar', () => {
+  const credit = (time, sourceType = 'Finish a Print') => ({ date: '2026-11-28', time, amount: 5, type: 'Enviar una impresión', sourceType });
+  const merged = mergePointTransactions([
+    credit('08:55:36'), credit('07:55:36'),
+    credit('10:47:11'), credit('11:47:11'),
+    credit('13:11:10', 'Tienda de regalos 0 Puntos Spotlight Guía de puntos Tareas Puntos All Tipo 1 mes Todo Ingresos: 6,659 Gastos: 0 Finish a Print'),
+    credit('12:11:10'),
+    // Two different credits three hours apart are kept.
+    { date: '2026-11-28', time: '09:00:00', amount: 1, type: 'Descargas realizadas', sourceType: 'Download Models' },
+    { date: '2026-11-28', time: '12:00:00', amount: 1, type: 'Descargas realizadas', sourceType: 'Download Models' }
+  ], []);
+  assert.deepEqual(merged.map((transaction) => `${transaction.time} ${transaction.sourceType}`), [
+    '08:55:36 Finish a Print',
+    '09:00:00 Download Models',
+    '11:47:11 Finish a Print',
+    '12:00:00 Download Models',
+    '13:11:10 Finish a Print'
+  ]);
+});
