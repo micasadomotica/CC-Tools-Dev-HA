@@ -114,5 +114,22 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 
 **Ojo:** este archivo **no es una prueba limpia**, porque conserva el filamento personalizado de Orca. Para que valga, hay que generarlo en Creality Print desde el STL, o elegir en la ranura el **Hyper PLA de sistema**, de modo que `filament_settings_id` sea `Hyper PLA @Creality Ender-3 V3 0.4 nozzle` y no haya `filament_settings_1.config`.
 
+## Prueba limpia con Creality Print 7 (`Tapa_CP7b.3mf`, desde STL, perfiles de sistema)
+
+- **Contenido:** tiene exactamente los mismos archivos que el 3MF de la comunidad. Perfiles de sistema: `0.20mm Standard @Creality Ender-3 V3 0.4 nozzle` y `Hyper PLA @Creality Ender-3 V3 0.4 nozzle` (`filament_ids 01001`). Las únicas claves que tiene el de la comunidad y este no son `inherits_group` y `different_settings_to_system`, que aparecen porque su proceso era personalizado («qie»).
+- **FlowSlicer:** lo reconoce entero: impresora HA Ender-3 V3, filamento Hyper PLA y un proceso «0.20mm Standard» con la etiqueta *Author*, que es el perfil incrustado en el 3MF.
+- **Resultado:** tras imprimirlo, **tampoco aparece «Calificaciones»**.
+
+## Conclusión revisada
+
+**El contenido del 3MF no es lo que falla.** Un 3MF hecho con Creality Print 7 y perfiles de sistema, que FlowSlicer lee sin problemas, tampoco se puede calificar. Lo que decide si se puede calificar es **de dónde sale la impresión**:
+
+- Bed Level y gardening-markers son **modelos publicados en la comunidad**. Imprimirlos crea un «Make» de ese modelo, y el registro queda enlazado al modelo y a su perfil (`id3mf`). Eso es lo que se califica.
+- Un proyecto propio de la Galería de Proyectos es **privado** y no tiene ningún modelo público al que asociar la calificación. Por eso no sale «Calificaciones», sea cual sea el contenido del 3MF.
+
+**Consecuencia para la tarea «Add Make»:** para conseguir el registro calificable hay que imprimir un **modelo de la comunidad** con un perfil para Ender-3 V3, como ya funciona. Los 3MF propios (desde Orca o desde Creality Print) no sirven, salvo que se publicaran como modelo. Publicar en la comunidad con la cuenta del usuario sería otra decisión, y además probablemente no deje calificar un modelo propio.
+
+**Cómo confirmarlo:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
+
 ## Pendiente
 - Añadir C2 (gardening-markers, Ender-3 V3) a la tabla para confirmar los nombres exactos de proceso y filamento que usa Creality Print para la Ender-3 V3 y su `inherits_group`.
