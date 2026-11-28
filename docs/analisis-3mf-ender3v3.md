@@ -142,6 +142,25 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 
 **Banco de trabajo (workbench-beta) → «Corte de nubes»:** ahí solo aparecen **archivos ya laminados** (G-code) en la nube, y en «Coincidencia estricta» solo los laminados para la misma impresora (Ender-3 V3). Un 3MF guardado como proyecto en la Galería no aparece hasta que se lamina en FlowSlicer. Ese laminado queda en la pestaña «Gcode» de la Galería.
 
+### Pruebas del 28/11 por la tarde (MaTouch)
+
+| Vía | ¿Aparece en «Corte de nubes»? | Registro en «Impresiones y puntuación» | ¿Se puede calificar? |
+|---|---|---|---|
+| `MaTouch_CP_E3V3.3mf` subido como proyecto → FlowSlicer → Plate 2 → Preview → Send Print | no (Preview/Save no guarda el laminado) | «MaTouch_CP_E3V3.3mf», finalizado | **no** |
+| Página del modelo → «Ver archivos STL/CAD» → icono de FlowSlicer en un STL → Preview → Send Print | no | «Soporte MaTouch ESP32-S3 Rotary 1,28 (PokeDesk)» (título del modelo), **fallido** | no (falló) |
+| Página del modelo → «Ver archivos STL/CAD» → «Cortar» → asistente (Ender-3 V3, 0.4) → «Laminar» | **sí**: queda en Galería → «Gcode» y en el Banco de trabajo → «Corte de nubes» (Coincidencia estricta Ender-3 V3) | «Soporte», finalizado | *pendiente de confirmar* |
+
+- **Lo que muestra el nombre del registro:** la impresión lanzada desde la página del modelo queda registrada con el **título del modelo publicado**. Las otras dos llevan el nombre del archivo. Probablemente solo la primera clase de registro (con el título del modelo) se puede calificar. Esa falló, así que no sirvió de prueba.
+- **G-code del corte en la nube** (`Soporte.gcode.gz`): generado por `Creality_Cloud_Slicer V7.3.3.0`, con `creality_uuid`, `print_settings_id 0.20mm Standard @Creality Ender-3 V3 0.4 nozzle`, Hyper PLA, 2 paredes y 10 %, y curiosamente `printer_model = Creality Generic Klipper Printer`. No lleva `ModelId` ni `Model3mfId`: el enlace con el modelo, si existe, lo guarda el servidor.
+
+### 3MF laminado editado a Ender-3 V3 (`MaTouch_E3V3_sliced.3mf`)
+
+Se ha generado con el script `make_e3v3_sliced.py` (scratchpad):
+- **Base:** `MaTouch_CP_E3V3.3mf`, de Creality Print 7, ya en Ender-3 V3, con placas colocadas para la cama de 220 y los metadatos de la nube.
+- **G-code:** el `plate_2.gcode` original de Creality Hi, con la configuración de las cabeceras cambiada a Ender-3 V3 (impresora, proceso, filamento, área 220×220, altura 250) y el `.md5` recalculado.
+- **Otros archivos:** `slice_info.config` con `printer_model_id = Creality_Ender_3_V3` (el `model_id` del perfil de Creality Print 7), `gcode_file` y `pattern_bbox_file` de la placa 2 en `model_settings.config`, `plate_2.json` desplazado al nuevo layout y el `.rels` del G-code.
+- **Limitación:** las trayectorias siguen siendo las del laminado para la cama de 260 mm (pieza entre X 83 y 177, Y 83 y 177). Caben en la Ender-3 V3, pero no quedan centradas, y el arranque es el de Creality Hi. En la HA Ender-3 virtual no importa.
+
 **Comprobación adicional opcional:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
 
 ## Pendiente
