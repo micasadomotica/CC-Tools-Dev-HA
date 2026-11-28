@@ -37,7 +37,8 @@ async function pageFor(t,viewport={width:1366,height:1000}) {
 async function ready(page){await page.waitForFunction(()=>!document.getElementById('uploads-modal').hasAttribute('aria-busy'));}
 async function capture(page,name){if(screenshots)await page.screenshot({path:path.join(screenshots,name+'.png')});}
 test('tarjeta última, escaneo automático, selección manual y envío al ejecutor',async t=>{
-  const page=await pageFor(t);assert.equal(await page.locator('.tools-grid > article').last().getAttribute('id'),'uploads-card');
+  const page=await pageFor(t);// «Valorar una impresión» (próximamente) va detrás: «Subir diseños» es el último módulo activo.
+  assert.equal(await page.locator('.tools-grid > article:not(#ratemake-card)').last().getAttribute('id'),'uploads-card');
   assert.match(await page.locator('#uploads-card').innerText(),/Última ejecución:[\s\S]*Próxima ejecución:/);await capture(page,'01-modulos');
   await page.locator('#open-uploads-config svg').click();await ready(page);assert.equal(await page.locator('.upload-model').count(),7);
   const inputs=page.locator('.upload-model input:not(:disabled)');for(let i=0;i<5;i++)await inputs.nth(i).check();
