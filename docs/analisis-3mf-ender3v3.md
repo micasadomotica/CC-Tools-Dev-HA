@@ -160,6 +160,10 @@ Prueba del usuario con «Marco Embellecedor Mando Kosner»: en la ficha de la im
 
 **Regla práctica:** si al lanzar la impresión la ficha muestra el resumen del perfil bajo el nombre, se podrá calificar. Si solo muestra el nombre (archivo propio, proyecto o laminado de los STL), no. La automatización puede usar esta señal para comprobar, antes de esperar a que termine, que ha lanzado el trabajo correcto.
 
+### Crear un perfil publicado propio con «+ Añadir»
+
+El usuario añadió una segunda configuración de impresión a su modelo «Marco Embellecedor Mando Kosner» (ID 39717442) con «+ Añadir». Creality generó automáticamente el resumen **«0.28mm layer, 2 walls, 10% infill»** a partir del 3MF, con la etiqueta *Autor* y en estado **«Verificando»** (revisión de Creality). Así se confirma que el resumen lo crea la nube a partir de los valores del 3MF cuando se publica como configuración. *Pendiente:* que pase la verificación, imprimirla desde esa configuración en la HA Ender-3, comprobar que aparece el resumen bajo el nombre y que al terminar se puede calificar.
+
 ### 3MF laminado editado a Ender-3 V3 (`MaTouch_E3V3_sliced.3mf`)
 
 Se ha generado con el script `make_e3v3_sliced.py` (scratchpad):
