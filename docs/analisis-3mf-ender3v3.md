@@ -138,6 +138,10 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 
 **Abierto en Creality Print 7.3.3, cambiado a Ender-3 V3 con «Transferir» y guardado (`MaTouch_CP_E3V3.3mf`):** se conservan todos los metadatos de la nube (`ModelId`, `Model3mfId`, `Model3mfName`, `Title`, `Designer`, `DesignerID`, `License`, `ModelSource`, `CloudCreateTime`). Los perfiles pasan a ser los de sistema de la Ender-3 V3 (`0.20mm Standard @Creality Ender-3 V3 0.4 nozzle`, `Generic PLA @Creality Ender-3 V3 0.4 nozzle`, `filament_ids 00001`) y se mantienen los ajustes del autor (`different_settings_to_system`: `brim_type` brim_ears, `brim_width` 10, `support_top_z_distance` 0.23). Solo se pierden el G-code laminado de la placa 2 (`plate_2.gcode` y su `.md5`, porque no se volvió a laminar) y `Metadata/_rels/model_settings.config.rels`. Queda pendiente ver si Creality Cloud tiene en cuenta un `Model3mfId` que va dentro de un archivo subido como proyecto propio. Es poco probable, porque el enlace lo crea el servidor al imprimir desde la página del modelo, y además sería usar el identificador de un modelo ajeno.
 
+`MaTouch_CP_Hi.3mf`, guardado sin cambiar de impresora, también conserva todos los metadatos de la nube y los perfiles de Creality Hi. Guardar en Creality Print 7 no borra nada; solo deja fuera el G-code laminado.
+
+**Banco de trabajo (workbench-beta) → «Corte de nubes»:** ahí solo aparecen **archivos ya laminados** (G-code) en la nube, y en «Coincidencia estricta» solo los laminados para la misma impresora (Ender-3 V3). Un 3MF guardado como proyecto en la Galería no aparece hasta que se lamina en FlowSlicer. Ese laminado queda en la pestaña «Gcode» de la Galería.
+
 **Comprobación adicional opcional:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
 
 ## Pendiente
