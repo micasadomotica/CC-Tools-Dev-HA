@@ -83,5 +83,11 @@ Las copias de trabajo están en el scratchpad de la sesión (no en el repo).
 4. Cuando termine, consulta `/api/cxy/v3/print/record/list`: el registro debe tener `displayVersion = "cxy-gen2"` y `id3mf` no vacío. Después valóralo en «Calificaciones».
 5. Si el registro no aparece o no es gen2, repite con la receta B y compara.
 
+## Prueba real del usuario (28/11)
+
+El usuario subió `Tapa_C3_Sharp_M3.3mf` (L1) y lo imprimió, pero no aparece la opción de calificar. En la web, el de la comunidad muestra «0.2 mm de capa, 3 paredes, 15 % de relleno» y la Tapa no muestra nada. Sin embargo, **la Tapa lleva esos mismos valores** en `project_settings.config` (`layer_height 0.2`, `wall_loops 3`, `sparse_infill_density 15%`). Así que no faltan los datos: Creality Cloud no extrae el perfil de un 3MF que no reconoce como de Creality Print. Esto refuerza que la receta A no basta y que hace falta la B.
+
+Se ha preparado `Downloads\Tapa_C3_Sharp_M3_CX.3mf`, la Tapa retocada con la receta B (script `patch_cx.py` en el scratchpad): `creality.config`, cabecera `X-CX-*`, `Application` de Creality Print, fechas, `version 6.2.1.3044`, `inherits_group` y `different_settings_to_system`, sin `plate_1.json` ni `filament_sequence.json`. Siguiente prueba: subirlo y ver si la web muestra capa, paredes y relleno. Si los muestra, imprimirlo en la HA Ender-3 y comprobar que se puede calificar.
+
 ## Pendiente
 - Añadir C2 (gardening-markers, Ender-3 V3) a la tabla para confirmar los nombres exactos de proceso y filamento que usa Creality Print para la Ender-3 V3 y su `inherits_group`.
