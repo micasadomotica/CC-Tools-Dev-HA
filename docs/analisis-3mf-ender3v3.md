@@ -91,5 +91,28 @@ Se ha preparado `Downloads\Tapa_C3_Sharp_M3_CX.3mf`, la Tapa retocada con la rec
 
 **Resultado de la receta B (28/11):** tras subirlo, la web reconoce la Ender-3 V3 pero sigue sin mostrar capa, paredes y relleno, y al terminar la impresión no aparece «Calificaciones». Los marcadores de Creality Print no bastan. Siguiente paso: abrir y guardar el archivo con Creality Print v7 y compararlo campo a campo con L1 y con el CX.
 
+## Comparación con Creality Print 7.3.3 (`Tapa_CP7.3mf`, abierto desde el CX y guardado)
+
+Al importar el CX, Creality Print avisó de dos cosas: que había valores de una versión «más reciente» que tuvo que sustituir (`enable_arc_fitting=disabled`, `fuzzy_skin=disabled_fuzzy`, `filament_map_mode=Auto For Flush`, `ironing_pattern=rectilinear`…) y de un perfil personalizado, `Generic PLA @Ender-3 V3-all`.
+
+| Elemento | Orca (L1) | Creality Print 7 |
+|---|---|---|
+| `Application` | `BambuStudio-02.08.01.55` | `Creality_Print V7.3.3.6461 Release` |
+| `creality.config` | no | sí: AppVersion 7.3.3.6461, más **`ProfileVersion`** (vacío) |
+| `slice_info.config` | `X-BBL-*` | `X-CX-Client-Type=creality_print`, `X-CX-Client-Version=07.03.03.6461` |
+| `custom_gcode_per_layer.xml` | no | sí |
+| `filament_settings_1.config` | no | **sí**: el filamento personalizado incrustado (`Generic PLA @Ender-3 V3-all(Tapa_C3_Sharp_M3_CX.3mf)`, `inherits` vacío) |
+| `plate_1.json`, `filament_sequence.json` | sí | no |
+| `inherits_group`, `different_settings_to_system` | no | **no** (Creality Print 7 ya no los escribe; sobra lo que añadí en el CX) |
+| `print_settings_id` | `0.20mm Standard @Creality Ender-3 V3` | `0.20mm Standard @Creality Ender-3 V3 0.4 nozzle` (sistema de Creality Print) |
+| `default_filament_profile` | `Generic PLA @Ender-3 V3-all` | `Hyper PLA @Creality Ender-3 V3 0.4 nozzle` |
+| `filament_settings_id` | `Generic PLA @Ender-3 V3-all` | `Generic PLA @Ender-3 V3-all(Tapa_C3_Sharp_M3_CX.3mf)`: **sigue siendo el personalizado** |
+| `filament_ids` | `OFDSrzZ8` | `""` |
+| `version` | `02.08.01.55` | `7.3.3.6461` |
+| Proceso aplicado | 3 paredes, 15 %, crosshatch | 2 paredes, 10 %, zig-zag (valores de sistema de Creality Print) |
+| Claves | 260 solo de Orca | 139 solo de Creality Print (`printer_profile_version`, `variant_id`, `nozzle_variant_*`, `mixed_filament_*`…) |
+
+**Ojo:** este archivo **no es una prueba limpia**, porque conserva el filamento personalizado de Orca. Para que valga, hay que generarlo en Creality Print desde el STL, o elegir en la ranura el **Hyper PLA de sistema**, de modo que `filament_settings_id` sea `Hyper PLA @Creality Ender-3 V3 0.4 nozzle` y no haya `filament_settings_1.config`.
+
 ## Pendiente
 - Añadir C2 (gardening-markers, Ender-3 V3) a la tabla para confirmar los nombres exactos de proceso y filamento que usa Creality Print para la Ender-3 V3 y su `inherits_group`.
