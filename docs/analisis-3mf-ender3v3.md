@@ -148,7 +148,7 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 |---|---|---|---|
 | `MaTouch_CP_E3V3.3mf` subido como proyecto → FlowSlicer → Plate 2 → Preview → Send Print | no (Preview/Save no guarda el laminado) | «MaTouch_CP_E3V3.3mf», finalizado | **no** |
 | Página del modelo → «Ver archivos STL/CAD» → icono de FlowSlicer en un STL → Preview → Send Print | no | «Soporte MaTouch ESP32-S3 Rotary 1,28 (PokeDesk)» (título del modelo), **fallido** | no (falló) |
-| Página del modelo → «Ver archivos STL/CAD» → «Cortar» → asistente (Ender-3 V3, 0.4) → «Laminar» | **sí**: queda en Galería → «Gcode» y en el Banco de trabajo → «Corte de nubes» (Coincidencia estricta Ender-3 V3) | «Soporte», finalizado | *pendiente de confirmar* |
+| Página del modelo → «Ver archivos STL/CAD» → «Cortar» → asistente (Ender-3 V3, 0.4) → «Laminar» | **sí**: queda en Galería → «Gcode» y en el Banco de trabajo → «Corte de nubes» (Coincidencia estricta Ender-3 V3) | «Soporte», finalizado | **no** (confirmado por el usuario) |
 
 - **Lo que muestra el nombre del registro:** la impresión lanzada desde la página del modelo queda registrada con el **título del modelo publicado**. Las otras dos llevan el nombre del archivo. Probablemente solo la primera clase de registro (con el título del modelo) se puede calificar. Esa falló, así que no sirvió de prueba.
 - **G-code del corte en la nube** (`Soporte.gcode.gz`): generado por `Creality_Cloud_Slicer V7.3.3.0`, con `creality_uuid`, `print_settings_id 0.20mm Standard @Creality Ender-3 V3 0.4 nozzle`, Hyper PLA, 2 paredes y 10 %, y curiosamente `printer_model = Creality Generic Klipper Printer`. No lleva `ModelId` ni `Model3mfId`: el enlace con el modelo, si existe, lo guarda el servidor.
