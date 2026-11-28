@@ -89,5 +89,7 @@ El usuario subió `Tapa_C3_Sharp_M3.3mf` (L1) y lo imprimió, pero no aparece la
 
 Se ha preparado `Downloads\Tapa_C3_Sharp_M3_CX.3mf`, la Tapa retocada con la receta B (script `patch_cx.py` en el scratchpad): `creality.config`, cabecera `X-CX-*`, `Application` de Creality Print, fechas, `version 6.2.1.3044`, `inherits_group` y `different_settings_to_system`, sin `plate_1.json` ni `filament_sequence.json`. Siguiente prueba: subirlo y ver si la web muestra capa, paredes y relleno. Si los muestra, imprimirlo en la HA Ender-3 y comprobar que se puede calificar.
 
+**Resultado de la receta B (28/11):** tras subirlo, la web reconoce la Ender-3 V3 pero sigue sin mostrar capa, paredes y relleno, y al terminar la impresión no aparece «Calificaciones». Los marcadores de Creality Print no bastan. Siguiente paso: abrir y guardar el archivo con Creality Print v7 y compararlo campo a campo con L1 y con el CX.
+
 ## Pendiente
 - Añadir C2 (gardening-markers, Ender-3 V3) a la tabla para confirmar los nombres exactos de proceso y filamento que usa Creality Print para la Ender-3 V3 y su `inherits_group`.
