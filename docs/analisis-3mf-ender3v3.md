@@ -154,6 +154,12 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 - **Al lanzar ese mismo laminado «Soporte» desde la impresora en el Banco de trabajo (Cloud Files → Cloud Slicing):** la impresión aparece con el **título del modelo**, «Soporte MaTouch ESP32-S3 Rotary 1,28 (PokeDesk)», y termina bien (28/11, 22:23). El servidor conserva el enlace entre el laminado y el modelo. **No se puede calificar** (confirmado por el usuario): llevar el título del modelo no basta. Lo que se puede calificar es la impresión del **3MF con perfil de impresión** («Configuración de impresión») lanzada desde la página del modelo. Laminar los STL del modelo en la nube no cuenta. «Uploads» está vacío porque solo muestra los G-code subidos por el usuario.
 - **G-code del corte en la nube** (`Soporte.gcode.gz`): generado por `Creality_Cloud_Slicer V7.3.3.0`, con `creality_uuid`, `print_settings_id 0.20mm Standard @Creality Ender-3 V3 0.4 nozzle`, Hyper PLA, 2 paredes y 10 %, y curiosamente `printer_model = Creality Generic Klipper Printer`. No lleva `ModelId` ni `Model3mfId`: el enlace con el modelo, si existe, lo guarda el servidor.
 
+### Señal visible de que una impresión se podrá calificar
+
+Prueba del usuario con «Marco Embellecedor Mando Kosner»: en la ficha de la impresora (Banco de trabajo), bajo el nombre del trabajo, aparece el resumen **«0.2mm layer, 2 walls, 15% infill»**. Al terminar sale **«Please rate the printing settings»** con estrellas. Ese texto es el mismo que muestra la página del modelo en «Configuración de impresión»: es el **resumen del perfil de impresión publicado** (`profileId`), que genera la nube, no un campo que lea del 3MF. La Tapa llevaba los mismos valores dentro del archivo y no mostró nada. Lo que se califica son los «printing settings», es decir, ese perfil publicado.
+
+**Regla práctica:** si al lanzar la impresión la ficha muestra el resumen del perfil bajo el nombre, se podrá calificar. Si solo muestra el nombre (archivo propio, proyecto o laminado de los STL), no. La automatización puede usar esta señal para comprobar, antes de esperar a que termine, que ha lanzado el trabajo correcto.
+
 ### 3MF laminado editado a Ender-3 V3 (`MaTouch_E3V3_sliced.3mf`)
 
 Se ha generado con el script `make_e3v3_sliced.py` (scratchpad):
