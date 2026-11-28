@@ -129,7 +129,12 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 
 **Consecuencia para la tarea «Add Make»:** para conseguir el registro calificable hay que imprimir un **modelo de la comunidad** con un perfil para Ender-3 V3, como ya funciona. Los 3MF propios (desde Orca o desde Creality Print) no sirven, salvo que se publicaran como modelo. Publicar en la comunidad con la cuenta del usuario sería otra decisión, y además probablemente no deje calificar un modelo propio.
 
-**Cómo confirmarlo:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
+**Confirmado (28/11):** el usuario imprimió en la HA Ender-3 **su propio modelo publicado en Creality Cloud** (organizador de escritorio para bolígrafo y móvil), abierto desde su página pública, y al terminar **sí apareció «Calificaciones»**. Así que:
+- lo que hace falta es que la impresión salga de un **modelo publicado**, aunque sea del propio usuario;
+- un proyecto privado de la Galería no sirve, aunque el 3MF sea idéntico;
+- vía propia para «Add Make»: publicar los modelos propios una vez e imprimirlos desde su página pública. El formato del 3MF da igual, siempre que tenga un perfil que FlowSlicer pueda asignar a la Ender-3 V3. Lo más seguro es hacerlo con Creality Print y perfiles de sistema.
+
+**Comprobación adicional opcional:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
 
 ## Pendiente
 - Añadir C2 (gardening-markers, Ender-3 V3) a la tabla para confirmar los nombres exactos de proceso y filamento que usa Creality Print para la Ender-3 V3 y su `inherits_group`.
