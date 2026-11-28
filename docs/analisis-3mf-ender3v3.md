@@ -134,6 +134,8 @@ Al importar el CX, Creality Print avisó de dos cosas: que había valores de una
 - un proyecto privado de la Galería no sirve, aunque el 3MF sea idéntico;
 - vía propia para «Add Make»: publicar los modelos propios una vez e imprimirlos desde su página pública. El formato del 3MF da igual, siempre que tenga un perfil que FlowSlicer pueda asignar a la Ender-3 V3. Lo más seguro es hacerlo con Creality Print y perfiles de sistema.
 
+**3MF descargado de un modelo publicado** (`Soporte+MaTouch+ESP32-S3+Rotary+1,28.3mf`, del diseñador La_R3D): al descargarlo, Creality Cloud **inyecta en `3D/3dmodel.model`** metadatos que un 3MF local nunca lleva: `ModelId` (6a37bd6bedc74a6331636593), **`Model3mfId`** (6ac40510faee9c1a196ea392, casi seguro el `id3mf` del registro), `Model3mfName`, `Title`, `Description`, `Designer`, `DesignerID`, `License` CXY-SL, `ModelSource`, `CloudCreateTime`, `CloudModifyTime`, `ModelCover` y `Thumbnail`. Su perfil es de **Creality Hi** 0.4 (`0.20mm Standard @Creality Hi 0.4 nozzle`, Generic PLA), hecho con Creality Print 6.2.2, y lleva G-code laminado en la placa 2. Esto refuerza la conclusión: el `id3mf` es el identificador del 3MF publicado en la nube y no lo puede generar ningún laminador local.
+
 **Comprobación adicional opcional:** comparar en `/api/cxy/v3/print/record/list` el registro de la Tapa con el de un modelo de la comunidad ya calificado: `displayVersion`, `id3mf`, el id del modelo (`modelId` o similar) y el de su perfil.
 
 ## Pendiente
