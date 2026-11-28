@@ -170,7 +170,9 @@ El usuario añadió una segunda configuración de impresión a su modelo «Marco
 3. Seleccionar esa configuración → «Cortar» → «Send Print» → HA Ender-3.
 4. Comprobar que el resumen del perfil aparece bajo el nombre del trabajo. Al terminar, calificar.
 
-*Pendiente:* comprobar si una configuración hecha con OrcaMCP pasa la verificación y si la misma configuración se puede calificar más de una vez.
+**Cada perfil solo se puede calificar una vez** (confirmado por el usuario el 28/11). Además, la calificación se puede dejar para más tarde y hacerla desde «Impresiones y puntuación». Para «Add Make» (2 al día) hacen falta, por tanto, perfiles distintos sin calificar: de la comunidad o propios, creados con «+ Añadir».
+
+*Pendiente:* comprobar si una configuración hecha con OrcaMCP pasa la verificación.
 
 ### 3MF laminado editado a Ender-3 V3 (`MaTouch_E3V3_sliced.3mf`)
 

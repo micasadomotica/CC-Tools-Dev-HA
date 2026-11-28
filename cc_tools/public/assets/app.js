@@ -798,7 +798,7 @@ fields.rateMakeConfigModal.addEventListener('click', (event) => {
   if (event.target === fields.rateMakeConfigModal) fields.rateMakeConfigModal.hidden = true;
 });
 $('#save-ratemake-config').addEventListener('click', async () => {
-  if (await saveConfig({ includeRateMake: true })) toast('Horario de Valorar una impresión guardado.');
+  if (await saveConfig({ includeRateMake: true })) toast('Horario de Valorar perfil impresión guardado.');
 });
 $('#open-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = false; });
 $('#close-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = true; });
@@ -2647,7 +2647,7 @@ function scheduleTaskTypeText(taskId, fallback = 'Tarea') {
     rewardSync: 'Sincronización de recompensas',
     uploadDesigns: 'Subir diseños',
     makeNow: 'Crear un proyecto',
-    rateMake: 'Valorar una impresión',
+    rateMake: 'Valorar perfil impresión',
     modelCollections: 'Añadir a la colección'
   })[taskId] || fallback || 'Tarea';
 }
