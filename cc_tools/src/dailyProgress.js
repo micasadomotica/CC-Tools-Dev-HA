@@ -7,7 +7,8 @@ export const REWARD_TITLES = {
   uploadDesigns: 'Upload Models',
   modelDownloads: 'Download Models', modelLikes: 'Like 3D Model',
   modelCollections: 'Collection Models', finishPrint: 'Finish a Print',
-  commentImage: 'Image comments', commentText: 'Comment on models', makeNow: 'Use MakeNow'
+  commentImage: 'Image comments', commentText: 'Comment on models', makeNow: 'Use MakeNow',
+  rateMake: 'Add Make'
 };
 export const progressDay = (timezone = 'Europe/Madrid', now = new Date()) => new Intl.DateTimeFormat('en-CA', {
   timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'
@@ -55,7 +56,7 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   };
   // The account snapshot is separate from the execution log: remote work is never fabricated as a local execution.
   for (const [key, value] of Object.entries(config.dailyProgress?.tasks || {})) add(key, value);
-  const local = { uploadDesigns: 0, creality: 0, modelDownloads: 0, modelLikes: 0, modelCollections: 0, finishPrint: 0, makeNow: 0, modelBoosts: 0, commentImage: 0, commentText: 0 };
+  const local = { uploadDesigns: 0, creality: 0, modelDownloads: 0, modelLikes: 0, modelCollections: 0, finishPrint: 0, makeNow: 0, modelBoosts: 0, commentImage: 0, commentText: 0, rateMake: 0 };
   for (const run of runs) {
     if (!sameDay(run.finishedAt || run.createdAt)) continue;
     const details = run.details || {};
@@ -78,10 +79,20 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   }
   // Only unambiguous individual history entries supplement task progress; never treat a sum of points as an action count.
   const history = {};
+  // The points page is sometimes read before it switches its times from UTC to
+  // local time, so the same credit can be stored twice, a whole number of hours
+  // apart (e.g. 10:47:11 and 11:47:11). Count those copies once.
+  const seenCredits = new Set();
   for (const transaction of config.points?.transactions || []) {
     if (transaction.date !== today || !(transaction.amount > 0)) continue;
     const title = String(transaction.sourceType || '').toLowerCase();
     const key = Object.keys(REWARD_TITLES).find(id => REWARD_TITLES[id].toLowerCase() === title);
+    const minuteSecond = /^\d{1,2}:(\d{2}:\d{2})$/.exec(String(transaction.time || ''))?.[1];
+    if (key && minuteSecond) {
+      const creditKey = `${key}|${transaction.amount}|${minuteSecond}`;
+      if (seenCredits.has(creditKey)) continue;
+      seenCredits.add(creditKey);
+    }
     // MakeNow credits can be issued after approval, on a different day from the action.
     if (key && !['makeNow', 'uploadDesigns'].includes(key)) history[key] = (history[key] || 0) + 1;
     if (transaction.type === 'Check-in diario') history.creality = 1;
@@ -93,7 +104,7 @@ export function dailyProgress(config, runs = [], now = new Date()) {
     counters[key] = Math.max(local[key], observations[key]?.done || 0, history[key] || 0);
     if (key === 'makeNow' && observations[key]) counters[key] = observations[key].done;
     if (singles.includes(key)) counters[key] = Math.min(1, counters[key]);
-    limits[key] = observations[key]?.valid || ({ uploadDesigns: 5, commentImage: 5, commentText: 1, modelDownloads: 10, finishPrint: 10 }[key] || 1);
+    limits[key] = observations[key]?.valid || ({ uploadDesigns: 5, commentImage: 5, commentText: 1, modelDownloads: 10, finishPrint: 10, rateMake: 2 }[key] || 1);
   }
   // Old account snapshots can still advertise the former 30-download reward.
   limits.modelDownloads = Math.min(10, limits.modelDownloads);

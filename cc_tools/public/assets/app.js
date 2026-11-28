@@ -1,4 +1,5 @@
 import { commentImageType, pairCommentFiles } from './comment-import.js';
+import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
 
 const state = {
   config: null,
@@ -37,6 +38,7 @@ const state = {
   finishPrintStatusSelections: {},
   finishPrintStatusFiles: { files: [], loading: false, error: '' },
   favoriteProfilesRefreshRunning: false,
+  favoriteFollowing: { running: false },
   commentDrafts: [],
   commentEditingId: '',
   schedule: {
@@ -67,6 +69,7 @@ let profileRefreshAttempted = false;
 let setupAccountRefreshPromise = null;
 let favoriteRefreshPollTimer = null;
 let favoriteRefreshPollCount = 0;
+let favoriteFollowingPollTimer = null;
 const DEFAULT_FAVORITE_USER_ID = '7963944884';
 
 const $ = (selector) => document.querySelector(selector);
@@ -157,6 +160,12 @@ const fields = {
   makeNowWindowStart: $('#makenow-window-start'),
   makeNowWindowEnd: $('#makenow-window-end'),
   makeNowConfigModal: $('#makenow-config-modal'),
+  rateMakeLastRun: $('#ratemake-last-run'),
+  rateMakeNextRun: $('#ratemake-next-run'),
+  rateMakeDailyBadge: $('#ratemake-daily-badge'),
+  rateMakeWindowStart: $('#ratemake-window-start'),
+  rateMakeWindowEnd: $('#ratemake-window-end'),
+  rateMakeConfigModal: $('#ratemake-config-modal'),
   notifyMakeNow: $('#notify-makenow'),
   notifyMakeNowError: $('#notify-makenow-error'),
   collectionsLastRun: $('#collections-last-run'),
@@ -595,12 +604,18 @@ for (const button of $$('.tab-button')) {
 
 $('#add-favorite-profile').addEventListener('click', addFavoriteProfile);
 $('#refresh-favorite-profiles').addEventListener('click', refreshFavoriteProfiles);
+$('#review-favorite-following').addEventListener('click', () => startFavoriteFollowing());
 fields.favoriteProfileUrl.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
   event.preventDefault();
   addFavoriteProfile();
 });
 fields.favoriteProfilesList.addEventListener('click', async (event) => {
+  const followButton = event.target.closest('[data-follow-favorite]');
+  if (followButton) {
+    await startFavoriteFollowing(followButton.dataset.followFavorite);
+    return;
+  }
   const button = event.target.closest('[data-remove-favorite]');
   if (!button) return;
   if (button.dataset.removeFavorite === DEFAULT_FAVORITE_USER_ID) return;
@@ -615,7 +630,7 @@ fields.favoriteProfilesList.addEventListener('click', async (event) => {
   }
   state.config.crealityFavorites = result.favorites;
   renderFavoriteProfiles(result.favorites);
-  toast('Perfil eliminado de favoritos.');
+  toast('Perfil eliminado de favoritos. Su seguimiento en Creality Cloud se mantiene.');
 });
 
 fields.crealityEnabled.addEventListener('change', async () => {
@@ -785,6 +800,14 @@ fields.likesConfigModal.addEventListener('click', (event) => {
 
 fields.makeNowEnabled.addEventListener('change', async () => {
   if (await saveConfig({ includeMakeNow: true })) toast(fields.makeNowEnabled.checked ? 'Crear un proyecto activado.' : 'Crear un proyecto desactivado.');
+});
+$('#open-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = false; });
+$('#close-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = true; });
+fields.rateMakeConfigModal.addEventListener('click', (event) => {
+  if (event.target === fields.rateMakeConfigModal) fields.rateMakeConfigModal.hidden = true;
+});
+$('#save-ratemake-config').addEventListener('click', async () => {
+  if (await saveConfig({ includeRateMake: true })) toast('Horario de Valorar una impresión guardado.');
 });
 $('#open-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = false; });
 $('#close-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = true; });
@@ -1248,6 +1271,13 @@ async function saveConfig(options = {}) {
     };
   }
 
+  if (options.includeRateMake) {
+    body.rateMake = {
+      windowStart: fields.rateMakeWindowStart.value,
+      windowEnd: fields.rateMakeWindowEnd.value
+    };
+  }
+
   if (options.includeModelBoosts) {
     body.modelBoosts = {
       enabled: fields.boostsEnabled.checked,
@@ -1339,6 +1369,7 @@ async function refresh() {
   state.nextExecutions = result.nextExecutions || {};
   state.runtimePaths = result.runtimePaths || {};
   state.favoriteProfilesRefreshRunning = result.favoriteProfilesRefreshRunning === true;
+  state.favoriteFollowing = result.favoriteFollowing || { running: false };
   state.commentDrafts = structuredClone(result.config.tasks.comments?.comments || []);
   state.dailyCounters = result.dailyCounters || {};
   state.dailyLimits = result.dailyLimits || {};
@@ -1349,6 +1380,7 @@ async function refresh() {
   render();
   setFavoriteRefreshButtonLoading(state.favoriteProfilesRefreshRunning);
   if (state.favoriteProfilesRefreshRunning && !favoriteRefreshPollTimer) startFavoriteRefreshPolling();
+  if (state.favoriteFollowing.running && !favoriteFollowingPollTimer) pollFavoriteFollowing();
   maybeShowWizard();
   refreshCrealityProfile(result.browser).catch(() => {});
 }
@@ -1370,6 +1402,7 @@ async function refreshCrealityProfile(browser = { mode: 'idle' }, { force = fals
   state.config.crealityProfile = result.profile;
   state.config.crealitySession = result.session || state.config.crealitySession || {};
   renderCrealityProfile(result.profile);
+  renderFavoriteProfiles(state.config.crealityFavorites || []);
 }
 
 function refreshSetupAccountData() {
@@ -1950,6 +1983,7 @@ function addFinishPrinterProfile() {
     printerDeviceName: printer.deviceName || '',
     printerTelemetryId: printer.telemetryId || '',
     printerInterName: printer.printerInterName || '',
+    printerModel: printer.model || '',
     printerDeviceType: printer.deviceType ?? null,
     printerImageUrl: printer.imageUrl || '',
     cloudFiles: [],
@@ -1995,6 +2029,29 @@ function renderFinishPrinterProfiles() {
   </div>`;
 }
 
+// "Buscar 3MF" is only offered for cxy-gen2 printers (see finish-print-printers.js).
+function finishProfileSupports3mf(profile) {
+  const printer = state.finishPrintDiscovery.printers.find((item) => profile.printerDeviceId
+    ? String(item.deviceId || '') === String(profile.printerDeviceId)
+    : item.name === profile.printerName) || {};
+  return isCxyGen2Printer({ printerInterName: profile.printerInterName, printerModel: profile.printerModel, model: printer.model });
+}
+
+// 3MF projects found by "Buscar 3MF" (Galería de Proyectos). Read-only for now:
+// they cannot be scheduled until 3MF printing is implemented.
+function finish3mfProjectsMarkup(profile) {
+  const projects = Array.isArray(profile.available3mf) ? profile.available3mf : [];
+  if (!projects.length) return '';
+  const items = projects.map((project) => `<li class="finish-3mf-project">
+      <strong>${escapeHtml(project.name)}</strong>
+      <span class="muted">${escapeHtml([project.printerName, project.processName].filter(Boolean).join(' · '))}</span>
+    </li>`).join('');
+  return `<div class="setup-control-row finish-3mf-projects">
+      <p class="muted">Proyectos 3MF compatibles en la Galería de Proyectos (todavía no se pueden programar):</p>
+      <ul class="finish-3mf-list">${items}</ul>
+    </div>`;
+}
+
 function finishPrinterProfileMarkup(profile) {
   const availableFiles = profile.availableFiles?.length
     ? profile.availableFiles
@@ -2021,6 +2078,7 @@ function finishPrinterProfileMarkup(profile) {
       <h4>${escapeHtml(profile.printerName)}</h4>
       <div class="finish-printer-profile-actions">
         <button class="finish-gcode-search" type="button" data-finish-profile-action="discover-files"><span>Buscar GCODE</span></button>
+        ${finishProfileSupports3mf(profile) ? '<button class="finish-gcode-search finish-3mf-search" type="button" data-finish-profile-action="discover-3mf" title="Buscar proyectos 3MF para impresoras de nueva generación"><span>Buscar 3MF</span></button>' : ''}
         <label class="finish-print-mode-field"><span>Modo</span><select data-finish-profile-field="printMode"><option value="quantities" ${printMode === 'quantities' ? 'selected' : ''}>Cantidades</option><option value="ordered" ${printMode === 'ordered' ? 'selected' : ''}>En orden</option><option value="random" ${printMode === 'random' ? 'selected' : ''}>Aleatorio</option></select></label>
         <a class="button-like secondary icon-action-button" href="https://www.crealitycloud.com/es/flowslicer/project?tab=gcode" target="_blank" rel="noopener noreferrer" title="Abrir archivos G-code" aria-label="Abrir archivos G-code"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V160H384c-17.7 0-32-14.3-32-32V0H64zM384 0V128H512L384 0z"/></svg></a>
         <button class="icon-action-button finish-printer-remove" type="button" data-finish-profile-action="remove" title="Eliminar programación" aria-label="Eliminar programación"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32S433.7 32 416 32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button>
@@ -2029,6 +2087,7 @@ function finishPrinterProfileMarkup(profile) {
     <div class="setup-control-row">
       <div class="finish-files-list">${files}</div>
     </div>
+    ${finish3mfProjectsMarkup(profile)}
     <div class="finish-print-schedule-config">
       <div class="form-grid finish-print-schedule-grid">
         <label class="inline-setting-field time-control-field"><span>Desde las</span><input data-finish-profile-field="windowStart" type="time" value="${escapeHtml(profile.windowStart || '08:00')}"></label>
@@ -2075,6 +2134,7 @@ function collectFinishPrinterProfiles() {
       printerDeviceName: printer.deviceName || printer.printerDeviceName || '',
       printerTelemetryId: printer.telemetryId || printer.printerTelemetryId || '',
       printerInterName: printer.printerInterName || '',
+      printerModel: printer.model || printer.printerModel || '',
       printerDeviceType: printer.deviceType ?? printer.printerDeviceType ?? null,
       printerImageUrl: printer.imageUrl || printer.printerImageUrl || '',
       windowStart: card.querySelector('[data-finish-profile-field="windowStart"]').value,
@@ -2109,6 +2169,7 @@ async function handleFinishPrintProfileAction(event) {
     if (result.cancelled) return;
     if (!result.ok) return toast(result.message || errorMessage(result.error, result));
     state.finishPrintDiscovery.printers = result.printers || [];
+    state.finishPrintDraftProfiles = refreshProfilesFromPrinters(state.finishPrintDraftProfiles, state.finishPrintDiscovery.printers);
     renderFinishPrinterProfiles();
     return toast(`${result.printers.length} impresora(s) encontrada(s).`);
   }
@@ -2130,6 +2191,20 @@ async function handleFinishPrintProfileAction(event) {
     quantityNode.textContent = String(Math.min(99, Math.max(1, Number(quantityNode.textContent) + delta)));
     state.finishPrintDraftProfiles = collectFinishPrinterProfiles();
     return;
+  }
+  if (action === 'discover-3mf') {
+    if (!profile?.printerName) return toast('Selecciona primero una impresora.');
+    button.disabled = true;
+    const result = await apiWhenBrowserAvailable('/api/tasks/finish-print/discover-3mf', {
+      method: 'POST',
+      body: { printerName: profile.printerName, printerInterName: profile.printerInterName || '', printerModel: profile.printerModel || '' }
+    }, button);
+    button.disabled = false;
+    if (result.cancelled) return;
+    if (!result.ok) return toast(result.message || errorMessage(result.error, result));
+    profile.available3mf = result.projects || [];
+    renderFinishPrinterProfiles();
+    return toast(`${profile.available3mf.length} proyecto(s) 3MF encontrado(s).`);
   }
   button.disabled = true;
   if (action === 'discover-files') {
@@ -2626,6 +2701,7 @@ function scheduleTaskTypeText(taskId, fallback = 'Tarea') {
     rewardSync: 'Sincronización de recompensas',
     uploadDesigns: 'Subir diseños',
     makeNow: 'Crear un proyecto',
+    rateMake: 'Valorar una impresión',
     modelCollections: 'Añadir a la colección'
   })[taskId] || fallback || 'Tarea';
 }
@@ -2911,6 +2987,10 @@ function render() {
   fields.likesPrioritizeFavorites.checked = likes.prioritizeFavorites !== false;
   $('#run-likes-now').disabled = state.scheduler?.running === true;
   renderLastExecution(fields.makeNowLastRun, makeNow);
+  const rateMake = state.config.tasks.rateMake || {};
+  renderLastExecution(fields.rateMakeLastRun, rateMake);
+  fields.rateMakeWindowStart.value = rateMake.windowStart || '08:00';
+  fields.rateMakeWindowEnd.value = rateMake.windowEnd || '22:00';
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId);
@@ -3253,6 +3333,11 @@ function renderCrealityProfile(profile = {}) {
 }
 
 function renderFavoriteProfiles(profiles = []) {
+  const review = $('#review-favorite-following');
+  const job = state.favoriteFollowing;
+  review.disabled = job.running;
+  review.textContent = job.running ? `Comprobando ${job.completed || 0}/${job.total || 0}…` : 'Revisar seguimiento';
+  review.setAttribute('aria-busy', String(job.running));
   fields.favoriteProfilesList.innerHTML = profiles.map((profile) => {
     const name = String(profile.name || 'Perfil de Creality Cloud').trim();
     const initial = name.charAt(0).toLocaleUpperCase('es-ES') || '?';
@@ -3266,6 +3351,16 @@ function renderFavoriteProfiles(profiles = []) {
     const status = favoriteIndexStatus(profile.indexStatus);
     const indexedCount = Math.max(0, Number(profile.indexedModelCount) || 0);
     const lastIndexed = profile.lastModelIndexedAt ? formatShortDate(profile.lastModelIndexedAt) : '-';
+    const savedFollow = state.config?.crealityFavoriteFollowing?.[profile.userId];
+    const follow = savedFollow?.accountUserId === String(state.config?.crealityProfile?.userId || '') ? savedFollow : null;
+    const followed = follow?.status === 'following' && Boolean(follow.checkedAt);
+    const own = String(profile.userId) === String(state.config?.crealityProfile?.userId || '');
+    const followLabel = followed ? 'Seguido' : follow?.error ? 'Sin verificar' : follow?.status === 'not_following' ? 'No seguido' : 'Sin comprobar';
+    const followTitle = follow?.error ? errorMessage(follow.error) : follow?.checkedAt ? `Comprobado: ${formatShortDate(follow.checkedAt)}` : 'Pulsa Revisar seguimiento para comprobarlo.';
+    const followAction = own ? '<span class="muted">Tu perfil</span>' : `<span class="favorite-profile-follow">
+      <small class="${followed ? 'is-followed' : ''}" title="${escapeHtml(followTitle)}">${followLabel}</small>
+      ${followed ? '' : `<button class="secondary" type="button" data-follow-favorite="${escapeHtml(profile.userId)}" aria-label="Seguir a ${escapeHtml(name)}" ${job.running ? 'disabled' : ''}>Seguir</button>`}
+    </span>`;
     return `<article class="favorite-profile-card">
       <a class="favorite-profile-link" href="${escapeHtml(profile.profileUrl)}" target="_blank" rel="noreferrer">
         <span class="favorite-profile-avatar"><span>${escapeHtml(initial)}</span>${avatar}</span>
@@ -3276,7 +3371,7 @@ function renderFavoriteProfiles(profiles = []) {
         <span class="favorite-profile-metric"><small>Diseños</small><strong>${indexedCount}</strong></span>
         <span class="favorite-profile-metric"><small>Último diseño</small><strong>${escapeHtml(lastIndexed)}</strong></span>
       </div>
-      ${remove}
+      <div class="favorite-profile-controls">${followAction}${remove}</div>
     </article>`;
   }).join('');
 
@@ -3296,6 +3391,7 @@ function favoriteIndexStatus(value) {
 }
 
 async function addFavoriteProfile() {
+  if ($('#add-favorite-profile').disabled) return;
   const url = fields.favoriteProfileUrl.value.trim();
   if (!url) {
     toast('Introduce la URL del perfil de Creality Cloud.');
@@ -3314,9 +3410,57 @@ async function addFavoriteProfile() {
     fields.favoriteProfileUrl.value = '';
     renderFavoriteProfiles(result.favorites);
     toast('Perfil añadido a favoritos.');
+    if (confirm('Perfil guardado en Favoritos. ¿Quieres seguirlo también en Creality Cloud? Aceptar: seguir el perfil. Cancelar: dejarlo solo en Favoritos. Si después lo quitas de Favoritos, seguirás siguiéndolo.')) {
+      await startFavoriteFollowing(result.userId);
+    }
   } finally {
     button.disabled = false;
   }
+}
+
+async function startFavoriteFollowing(userId = '') {
+  if (state.favoriteFollowing.running) return;
+  state.favoriteFollowing = { running: true, completed: 0, total: 0 };
+  renderFavoriteProfiles(state.config.crealityFavorites);
+  const endpoint = userId ? `/api/creality/favorites/${encodeURIComponent(userId)}/follow` : '/api/creality/favorites/following/refresh';
+  try {
+    const result = await api(endpoint, { method: 'POST' });
+    if (!result.ok) {
+      state.favoriteFollowing = { running: false };
+      renderFavoriteProfiles(state.config.crealityFavorites);
+      toast(errorMessage(result.error, result));
+      return;
+    }
+    state.favoriteFollowing = result.job;
+    toast(userId ? 'Comprobando y siguiendo el perfil…' : 'Revisión del seguimiento iniciada.');
+    pollFavoriteFollowing();
+  } catch {
+    state.favoriteFollowing = { running: false };
+    renderFavoriteProfiles(state.config.crealityFavorites);
+    toast('No se pudo iniciar la revisión del seguimiento.');
+  }
+}
+
+function pollFavoriteFollowing() {
+  if (favoriteFollowingPollTimer) clearTimeout(favoriteFollowingPollTimer);
+  favoriteFollowingPollTimer = setTimeout(async () => {
+    favoriteFollowingPollTimer = null;
+    try {
+      const result = await api('/api/creality/favorites/following');
+      if (!result.ok) throw new Error();
+      state.favoriteFollowing = result.job;
+      state.config.crealityFavoriteFollowing = result.following || {};
+      renderFavoriteProfiles(state.config.crealityFavorites);
+      if (result.job.running) pollFavoriteFollowing();
+      else toast(result.job.error ? errorMessage(result.job.error) : result.job.errors
+        ? 'La revisión terminó con perfiles sin verificar. Consulta su estado y vuelve a intentarlo.'
+        : result.job.kind === 'follow' ? 'Seguimiento comprobado: perfil seguido.' : 'Revisión del seguimiento completada.');
+    } catch {
+      state.favoriteFollowing = { running: false };
+      renderFavoriteProfiles(state.config.crealityFavorites);
+      toast('No se pudo consultar el progreso del seguimiento. Recarga la página para recuperarlo.');
+    }
+  }, 1500);
 }
 
 async function refreshFavoriteProfiles() {
@@ -3709,6 +3853,7 @@ function renderDailyCounters() {
   fields.boostsDailyBadge.title = `Boost diario: máximo 1. Boletos disponibles: ${tasks.modelBoosts.availableBoosts || 0}.`;
   renderDailyBadge(fields.likesDailyBadge, state.dailyCounters.modelLikes, tasks.modelLikes.dailyLimit || 1);
   renderDailyBadge(fields.makeNowDailyBadge, state.dailyCounters.makeNow, 1);
+  renderDailyBadge(fields.rateMakeDailyBadge, state.dailyCounters.rateMake, state.dailyLimits.rateMake || 2);
   renderDailyBadge(fields.collectionsDailyBadge, state.dailyCounters.modelCollections, tasks.modelCollections.dailyLimit || 1);
   fields.modelsDailyBadge.title = `Descargas recompensadas hoy. Objetivo programado: ${tasks.modelDownloads.dailyLimit}.`;
   fields.commentsDailyBadge.title = `Comentarios recompensados hoy. Objetivo programado: ${tasks.comments.dailyLimit}.`;
@@ -4220,6 +4365,11 @@ function errorMessage(error, payload = {}) {
     FAVORITE_PROFILE_NOT_FOUND: 'No se pudo encontrar ese perfil en Creality Cloud.',
     FAVORITE_PROFILE_DEFAULT: 'El perfil predeterminado no se puede eliminar.',
     FAVORITE_PROFILE_UNAVAILABLE: 'No se pudieron obtener los datos del perfil.',
+    FAVORITE_FOLLOW_BUSY: 'Ya hay una revisión del seguimiento en curso.',
+    FAVORITE_FOLLOW_NOT_CONFIRMED: 'Creality Cloud no confirmó el seguimiento. Puedes volver a intentarlo.',
+    FAVORITE_FOLLOW_UNAVAILABLE: 'No se pudo comprobar el seguimiento. Puedes volver a intentarlo.',
+    FAVORITE_FOLLOW_ACCOUNT_CHANGED: 'La cuenta conectada ha cambiado. Actualiza tu perfil en Sesión antes de continuar.',
+    LOGIN_REQUIRED: 'Inicia sesión en Creality Cloud antes de comprobar o seguir perfiles.',
     FINISH_PRINT_PRINTER_DUPLICATE: 'Cada impresora solo puede aparecer en un bloque.',
     FINISH_PRINT_PRINTER_REQUIRED: 'Selecciona una impresora en cada bloque.',
     FINISH_PRINT_FILE_REQUIRED: 'Selecciona y guarda al menos un archivo G-code por impresora.',

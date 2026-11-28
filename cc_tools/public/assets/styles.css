@@ -2474,6 +2474,25 @@ textarea {
   background: rgba(255, 255, 255, 0.025);
 }
 
+.finish-3mf-list {
+  display: grid;
+  gap: 6px;
+  max-height: 230px;
+  margin: 0;
+  overflow-y: auto;
+  padding: 10px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.finish-3mf-project {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
 .finish-file-option {
   display: flex;
   align-items: center;
@@ -3007,7 +3026,16 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.035);
+  flex-wrap: wrap;
 }
+
+.favorite-profile-controls { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.favorite-profile-follow { display: grid; gap: 4px; text-align: center; }
+.favorite-profile-follow small { color: var(--muted); font-size: 0.7rem; }
+.favorite-profile-follow .is-followed { color: var(--accent); font-weight: 700; }
+.favorite-profile-follow button { padding: 6px 10px; font-size: 0.75rem; }
+.favorite-follow-review { margin-top: 18px; }
+.favorite-follow-review p { font-size: 0.8rem; line-height: 1.5; }
 
 .favorite-profile-link {
   display: flex;
@@ -4737,3 +4765,18 @@ textarea {
 }
 .security-challenge-banner[hidden] { display: none; }
 .security-challenge-banner p { margin: 8px 0 14px; }
+
+.soon-pill {
+  display: inline-block;
+  margin: 0 0 6px;
+  padding: 2px 8px;
+  border: 1px solid rgba(240, 180, 41, 0.5);
+  border-radius: 999px;
+  background: rgba(240, 180, 41, 0.12);
+  color: #f0b429;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}

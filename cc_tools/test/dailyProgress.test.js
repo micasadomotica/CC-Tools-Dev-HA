@@ -252,3 +252,36 @@ test('un contador antiguo de 30 no permite superar diez descargas ni conserva hu
     if (done >= 10) assert.equal(c.tasks.modelDownloads.nextRunAt, '');
   }
 });
+
+test('Add Make cuenta para Valorar una impresión con 2 al día por defecto', async () => {
+  const { dailyProgress, REWARD_TITLES } = await import('../src/dailyProgress.js');
+  assert.equal(REWARD_TITLES.rateMake, 'Add Make');
+  const now = new Date('2026-11-27T12:00:00.000Z');
+  const empty = dailyProgress({ timezone: 'Europe/Madrid', tasks: { rateMake: { dailyLimit: 2 } } }, [], now);
+  assert.equal(empty.counters.rateMake, 0);
+  assert.equal(empty.limits.rateMake, 2);
+  const synced = dailyProgress({ timezone: 'Europe/Madrid', tasks: { rateMake: { dailyLimit: 2 } }, dailyProgress: { tasks: {
+    rateMake: { found: true, title: 'Add Make', done: 1, valid: 2, checkedAt: now.toISOString() }
+  } } }, [], now);
+  assert.equal(synced.counters.rateMake, 1);
+  assert.equal(synced.limits.rateMake, 2);
+});
+
+test('cuenta una sola vez un crédito guardado dos veces con una hora de diferencia (UTC y local)', () => {
+  const now = new Date('2026-11-28T15:30:00.000Z');
+  const credit = (time) => ({ date: '2026-11-28', time, amount: 5, type: 'Enviar una impresión', sourceType: 'Finish a Print' });
+  const config = {
+    timezone: 'Europe/Madrid',
+    tasks: { finishPrint: { totalDailyLimit: 10 } },
+    points: { transactions: [
+      credit('07:55:36'), credit('08:55:36'), credit('08:57:19'), credit('09:57:19'),
+      credit('10:47:11'), credit('11:47:11'), credit('12:11:10'), credit('13:11:10')
+    ] },
+    dailyProgress: { tasks: { finishPrint: { found: true, done: 4, valid: 10, checkedAt: '2026-11-28T12:14:35.814Z' } } }
+  };
+  assert.equal(dailyProgress(config, [], now).counters.finishPrint, 4);
+  config.dailyProgress.tasks = {};
+  assert.equal(dailyProgress(config, [], now).counters.finishPrint, 4, 'sin observación de Creality también da 4');
+  config.points.transactions.push(credit('14:02:45'));
+  assert.equal(dailyProgress(config, [], now).counters.finishPrint, 5, 'un crédito nuevo sí suma');
+});
