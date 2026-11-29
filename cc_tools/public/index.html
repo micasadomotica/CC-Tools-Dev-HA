@@ -276,7 +276,7 @@
               <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M0 64C0 46.3 14.3 32 32 32H480c17.7 0 32 14.3 32 32c0 7.1-2.4 14-6.7 19.6L320 322.7V448c0 9.7-4.4 18.8-12 24.9l-64 48c-9.7 7.3-22.7 8.4-33.5 3S192 507.4 192 495.3V322.7L6.7 83.6C2.4 78 0 71.1 0 64z"/></svg>
               <span>Filtros</span>
             </button>
-            <button id="check-design-profiles" class="secondary designs-filter-button" type="button" title="Abre los diseños sin comprobar (20 por vez) y guarda si tienen perfil de impresión y si ya lo has valorado">
+            <button id="check-design-profiles" class="secondary designs-filter-button" type="button" title="Elige Autores favoritos, Resto de diseños o Todos para comprobar sus perfiles (20 por vez)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
               <span>Comprobar perfiles</span>
             </button>
@@ -1068,6 +1068,24 @@
           <button id="run-collections-now" class="secondary" type="button">Ejecutar ahora</button>
         </div>
       </div>
+    </div>
+
+    <div id="design-profile-check-modal" class="modal" hidden>
+      <form id="design-profile-check-form" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="design-profile-check-title">
+        <h2 id="design-profile-check-title">Comprobar perfiles</h2>
+        <label class="design-profile-check-label" for="design-profile-check-scope">Diseños que quieres comprobar</label>
+        <select id="design-profile-check-scope">
+          <option value="all">Todos</option>
+          <option value="favorites">Autores favoritos</option>
+          <option value="others">Resto de diseños</option>
+        </select>
+        <p class="muted">Comprueba hasta 20 diseños del grupo elegido, de todas las páginas, aunque los favoritos estén contraídos. La búsqueda y los filtros de la tabla no limitan esta comprobación.</p>
+        <p class="muted">Primero revisa los diseños sin comprobar. Si quedan plazas, actualiza las valoraciones de los perfiles pendientes de valorar por ti.</p>
+        <div class="button-row modal-actions">
+          <button id="cancel-design-profile-check" class="secondary" type="button">Cancelar</button>
+          <button id="run-design-profile-check" type="submit">Comprobar</button>
+        </div>
+      </form>
     </div>
 
     <div id="ratemake-config-modal" class="modal" hidden>

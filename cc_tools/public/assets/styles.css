@@ -4280,6 +4280,20 @@ textarea {
 
 .designs-pagination { flex-wrap: wrap; }
 
+#design-profile-check-form { width: min(520px, 100%); }
+.design-profile-check-label { display: block; margin-bottom: 8px; }
+#design-profile-check-scope {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  color-scheme: dark;
+}
+
 .designs-page-jump {
   display: flex;
   align-items: center;

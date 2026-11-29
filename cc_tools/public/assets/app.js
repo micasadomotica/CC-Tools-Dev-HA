@@ -1162,14 +1162,35 @@ fields.designsSearch.addEventListener('input', () => {
   designsSearchTimer = setTimeout(() => loadDesigns(1), 180);
 });
 
-$('#check-design-profiles').addEventListener('click', () => runWithProgress({
-  title: 'Comprobar perfiles de impresión',
-  steps: ['Preparar el navegador', 'Abrir los diseños sin comprobar', 'Guardar los perfiles'],
-  activeMessage: 'Abriendo cada diseño sin comprobar en Creality Cloud (hasta 20 por vez)...',
-  endpoint: '/api/designs/print-profiles/check',
-  body: {},
-  after: () => loadDesigns()
-}));
+$('#check-design-profiles').addEventListener('click', () => {
+  $('#design-profile-check-modal').hidden = false;
+  $('#design-profile-check-scope').focus();
+});
+function closeDesignProfileCheck() {
+  $('#design-profile-check-modal').hidden = true;
+  $('#check-design-profiles').focus();
+}
+$('#cancel-design-profile-check').addEventListener('click', closeDesignProfileCheck);
+$('#design-profile-check-modal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeDesignProfileCheck();
+});
+$('#design-profile-check-modal').addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.stopPropagation(); closeDesignProfileCheck(); }
+});
+$('#design-profile-check-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const scope = $('#design-profile-check-scope').value;
+  const group = $('#design-profile-check-scope').selectedOptions[0].textContent;
+  closeDesignProfileCheck();
+  runWithProgress({
+    title: `Comprobar perfiles: ${group}`,
+    steps: ['Preparar el navegador', 'Abrir los diseños del grupo elegido', 'Guardar los perfiles'],
+    activeMessage: `Comprobando ${group.toLowerCase()} en Creality Cloud (hasta 20 por vez)...`,
+    endpoint: '/api/designs/print-profiles/check',
+    body: { scope },
+    after: () => loadDesigns()
+  });
+});
 
 $('#toggle-design-filters').addEventListener('click', () => {
   const expanded = fields.designsFilterPanel.hidden;

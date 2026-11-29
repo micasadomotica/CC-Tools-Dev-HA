@@ -21,7 +21,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     likeCompleted: true, collectionCompleted: true, commentCompleted: true, boostCount: 1,
     printProfiles: [{ id: `p${i}`, score: i % 2 ? 4 : 0 }]
   }));
-  const calls = [], errors = [], listRequests = [];
+  const calls = [], errors = [], listRequests = [], profileChecks = [];
   let failId = '2';
   const browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
   try {
@@ -39,6 +39,10 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
       }
       let response = { ok: true };
       if (url.pathname === '/api/status') response = { ok: true, config, browser: { mode: 'idle' }, scheduler: { running: false } };
+      if (url.pathname === '/api/designs/print-profiles/check') {
+        profileChecks.push(request.postDataJSON());
+        response = { ok: true, checked: 1, pending: 0, message: 'Comprobación del grupo terminada.' };
+      }
       if (url.pathname === '/api/designs') {
         listRequests.push(url.searchParams.get('page'));
         const query = url.searchParams.get('q') || '';
@@ -59,6 +63,24 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.goto('https://cc.test');
     await page.locator('#nav-designs').click();
     await page.locator('[data-delete-design="0"]').waitFor();
+    await page.locator('#check-design-profiles').click();
+    assert.equal(await page.locator('#design-profile-check-scope').inputValue(), 'all');
+    await page.locator('#cancel-design-profile-check').click();
+    assert.equal(profileChecks.length, 0);
+    for (const scope of ['favorites', 'others', 'all']) {
+      await page.locator('#check-design-profiles').click();
+      await page.locator('#design-profile-check-scope').selectOption(scope);
+      if (scope === 'favorites' && process.env.CCTOOLS_PROFILE_CHECK_SCREENSHOT) await page.locator('#design-profile-check-form').screenshot({ path: process.env.CCTOOLS_PROFILE_CHECK_SCREENSHOT });
+      const previous = listRequests.length;
+      await page.locator('#run-design-profile-check').click();
+      await page.waitForFunction(() => document.querySelector('#progress-message').textContent === 'Comprobación del grupo terminada.');
+      await page.waitForFunction(() => !document.querySelector('#run-progress-modal').hidden);
+      await page.locator('#close-run-progress').click();
+      assert.equal(profileChecks.at(-1).scope, scope);
+      await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 22);
+      assert.ok(listRequests.length >= previous);
+    }
+    assert.deepEqual(profileChecks.map(request => request.scope), ['favorites', 'others', 'all']);
     const favoritesToggle = page.locator('#toggle-design-favorites');
     assert.equal(await favoritesToggle.getAttribute('aria-expanded'), 'true');
     await favoritesToggle.click();

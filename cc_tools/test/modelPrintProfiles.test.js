@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
 import {
   applyOwnRatings,
   designPrintProfileStar,
@@ -12,10 +14,53 @@ import {
 import {
   designsNeedingProfileCheck,
   designsToRecheckRatings,
+  profileCheckDesigns,
   selectProfileCheckTargets
 } from '../src/designPrintProfileCheck.js';
 
 const MY_USER_ID = '8028760638';
+
+test('Valorar perfil impresión mantiene su comprobación global sin enviar el grupo manual', async () => {
+  const source = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function ensureDesignProfilesChecked()');
+  const end = source.indexOf("fields.rateMakeEnabled.addEventListener", start);
+  assert.ok(start >= 0 && end > start);
+  const requests = [];
+  const context = vm.createContext({
+    window: { confirm: () => true }, toast: () => {},
+    api: async (url, options) => {
+      requests.push({ url, options });
+      return options ? { ok: true, checked: 1, pending: 0 } : { pending: 1 };
+    }
+  });
+  vm.runInContext(source.slice(start, end), context);
+  assert.equal(await context.ensureDesignProfilesChecked(), true);
+  assert.equal(requests[0].url, '/api/designs/print-profiles/pending');
+  assert.equal(requests[1].url, '/api/designs/print-profiles/check');
+  assert.equal(requests[1].options.method, 'POST');
+  assert.equal(JSON.stringify(requests[1].options.body), '{}');
+});
+
+test('la comprobación manual limita el lote al grupo y mantiene todos por defecto para Valorar perfil impresión', () => {
+  const records = Array.from({ length: 50 }, (_, i) => ({
+    id: String(i), url: `https://www.crealitycloud.com/es/model-detail/${i}`,
+    ownerUserId: i % 2 ? 'other' : 'fav'
+  }));
+  const favorites = [{ userId: 'fav' }];
+  const favoriteGroup = profileCheckDesigns(records, favorites, 'favorites');
+  const rest = profileCheckDesigns(records, favorites, 'others');
+  assert.equal(designsNeedingProfileCheck(favoriteGroup).length, 25);
+  assert.equal(designsNeedingProfileCheck(rest).length, 25);
+  assert.ok(selectProfileCheckTargets(favoriteGroup).every(d => d.ownerUserId === 'fav'));
+  assert.equal(selectProfileCheckTargets(favoriteGroup).length, 20);
+  assert.ok(selectProfileCheckTargets(rest).every(d => d.ownerUserId === 'other'));
+  assert.equal(profileCheckDesigns(records, favorites), records);
+  assert.equal(profileCheckDesigns(records, favorites, 'all'), records);
+  assert.deepEqual(profileCheckDesigns(records, [], 'favorites'), []);
+  assert.deepEqual(profileCheckDesigns(records, [], 'others'), records);
+  assert.deepEqual(profileCheckDesigns([{ favoriteProfileId: 'fav' }], favorites, 'favorites'), [{ favoriteProfileId: 'fav' }]);
+  assert.throws(() => profileCheckDesigns(records, favorites, 'invalid'), { code: 'INVALID_PROFILE_CHECK_SCOPE' });
+});
 
 // Shape of window.__NUXT__.data on a model-detail page («Marco Embellecedor Mando Kosner», 29/11/2026).
 const nuxtData = {

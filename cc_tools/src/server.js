@@ -1280,14 +1280,17 @@ app.get('/api/designs/print-profiles/pending', async (_req, res) => {
 
 app.post('/api/designs/print-profiles/check', async (req, res) => {
   try {
-    const result = await checkDesignPrintProfiles({ limit: req.body?.limit });
+    const scope = req.body?.scope ?? 'all';
+    const result = await checkDesignPrintProfiles({ limit: req.body?.limit, scope });
     const removed = await removeCompletedDesigns();
-    const parts = [`Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
+    const group = ({ all: 'Todos', favorites: 'Autores favoritos', others: 'Resto de diseños' })[scope];
+    const parts = [`${group}. Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
     if (result.failed) parts.push(`${result.failed} no se pudieron leer.`);
-    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar.');
+    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar en este grupo: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar en este grupo.');
     if (removed.length) parts.push(`${removed.length} diseño(s) con todas las columnas en verde se han quitado de la lista.`);
     res.json({ ok: true, ...result, removed: removed.length, message: parts.join(' ') });
   } catch (error) {
+    if (error.code === 'INVALID_PROFILE_CHECK_SCOPE') return res.status(400).json({ ok: false, error: error.code, message: error.message });
     if (error.code === 'LOGIN_REQUIRED') await pauseForLoginAndNotify('designPrintProfiles', error);
     res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
   }

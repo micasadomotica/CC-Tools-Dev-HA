@@ -10,9 +10,19 @@ import { navigateToCrealityPage } from './crealityNavigation.js';
 import { canonicalModelUrl } from './modelIdentity.js';
 import { profileRatedByMe, readModelPrintProfiles } from './modelPrintProfiles.js';
 import { readConfig, readDesigns, updateDesignPrintProfiles } from './storage.js';
+import { splitFavoriteAuthorDesigns } from './designSearch.js';
 
 export const PRINT_PROFILE_CHECK_BATCH = 20;
 const PAGE_SETTLE_MS = 2500;
+
+export function profileCheckDesigns(designs, favorites = [], scope = 'all') {
+  if (scope === 'all') return designs;
+  if (!['favorites', 'others'].includes(scope)) {
+    throw Object.assign(new Error('Elige Autores favoritos, Resto de diseños o Todos.'), { code: 'INVALID_PROFILE_CHECK_SCOPE' });
+  }
+  const groups = splitFavoriteAuthorDesigns(designs, favorites);
+  return scope === 'favorites' ? groups.favorite : groups.others;
+}
 
 function checkableDesign(design = {}) {
   return design.indexedOnly !== true && Boolean(canonicalModelUrl(design.url));
@@ -38,8 +48,9 @@ export function selectProfileCheckTargets(designs = [], limit = PRINT_PROFILE_CH
 
 export async function checkDesignPrintProfiles(options = {}) {
   const limit = Math.max(1, Math.min(100, Number(options.limit) || PRINT_PROFILE_CHECK_BATCH));
-  const targets = selectProfileCheckTargets(await readDesigns(), limit);
   const config = await readConfig();
+  const scoped = designs => profileCheckDesigns(designs, config.crealityFavorites, options.scope);
+  const targets = selectProfileCheckTargets(scoped(await readDesigns()), limit);
   const summary = { checked: 0, withProfile: 0, ratedByMe: 0, failed: 0, pending: 0 };
   if (targets.length) {
     await withAutomationBrowser({ diagnosticSource: 'designPrintProfiles' }, async (context, sessionCheck) => {
@@ -66,6 +77,6 @@ export async function checkDesignPrintProfiles(options = {}) {
       }
     });
   }
-  summary.pending = designsNeedingProfileCheck(await readDesigns()).length;
+  summary.pending = designsNeedingProfileCheck(scoped(await readDesigns())).length;
   return summary;
 }
