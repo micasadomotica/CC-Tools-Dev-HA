@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.76 — Conexión de impresoras y seguimiento de 3MF
+
+- Corrige la Ender-3 que aparecía En línea con telemetría antigua aunque el Banco de trabajo indicaba Desconectado.
+- Comprueba la tarea 3MF desde el Banco de trabajo y muestra Preparando 3MF mientras aparece su registro. Evita mostrar el nombre y los errores de la impresión anterior.
+- Permite continuar con perfiles compatibles disponibles sin comprobar todos los diseños pendientes.
+- Sustituye Aceptar por Usar perfiles disponibles y Comprobar hasta 20. La comprobación de un lote no inicia una impresión ni recorre automáticamente toda la biblioteca.
+- Conserva los cambios de impresión y programación 3MF de 1.0.75.
+
+Validación: pruebas automáticas y construcción para amd64 y aarch64. Pendiente de prueba física de impresión y actualización en Home Assistant por el mantenedor.
+
 ## 1.0.75 — Impresión 3MF, gestión de Diseños y ajustes de valoración
 
 **Realizar una impresión (PR #33)**

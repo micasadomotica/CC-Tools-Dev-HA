@@ -2,9 +2,11 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.75**. Incorpora impresión y programación de proyectos 3MF en impresoras Gen2, mejora Diseños descargados y corrige el contador y la configuración de Valorar perfil impresión.
+**Versión 1.0.76**. Corrige el estado de conexión de las impresoras y el seguimiento de 3MF; permite usar perfiles disponibles sin comprobar toda la biblioteca.
 
-### Novedades de 1.0.75
+### Novedades de 1.0.76
+
+- **1.0.76:** desconexión fiable, seguimiento de tareas 3MF desde el Banco de trabajo y comprobación opcional de perfiles en lotes de 20.
 
 - **1.0.75:** selector único de G-code y 3MF compatibles, impresión inmediata y programada de proyectos, identificación Gen2 y bloqueo de impresoras desconectadas. Añade filtros, borrado múltiple y limpieza configurable de Diseños descargados; mejora la comprobación de perfiles y corrige el contador Add Make.
 - **1.0.74:** imprime y valora perfiles publicados para Add Make. Permite elegir impresora, estrellas y comentarios; revisa las impresiones pendientes de valorar y añade avisos de Telegram. Diseños descargados muestra perfiles y valoraciones, agrupa los autores favoritos arriba y retira los diseños completados.
