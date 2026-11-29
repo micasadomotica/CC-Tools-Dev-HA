@@ -2,7 +2,12 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.74**. Valorar perfil impresión imprime en tu impresora gen2 perfiles de impresión publicados de tus diseños descargados y los valora al terminar para la tarea «Add Make»; la lista de diseños muestra si tienen perfil y si ya lo has valorado, quita los que tienen todas las columnas en verde y agrupa arriba los de tus autores favoritos. Realizar una impresión no interrumpe una impresión en curso y el contador diario ya no cuenta dos veces los créditos; Subir diseños puede subir también el 3MF a la Galería de Proyectos (`SUBIR` en info.txt) y Favoritos permite seguir perfiles de forma opcional. Crea un proyecto usa los cupos guardados de MakeNow y avisa cuando una herramienta se llena; Haz un comentario se pausa hasta el día siguiente tras dos comentarios sin recompensa. Limita los usos de cada comentario (50 por defecto), desactiva la programación si no quedan comentarios, permite importar comentarios con sus imágenes y mantiene abiertos los Datos técnicos de Logs. Quita de la lista los modelos que ya no existen en Creality Cloud y añade un botón para eliminar modelos descargados. Recupera el inicio de sesión automático con el nuevo banco de trabajo de Creality Cloud. La app se instala desde una imagen precompilada en GitHub Container Registry, así que sus backups no incluyen la imagen Docker. Los backups omiten también las cachés y descargas de Chromium, las capturas, las descargas temporales y los respaldos de migración, que se borran 7 días después de terminar; la sesión de Creality Cloud se conserva. Chromium ya no muestra los avisos de `--no-sandbox` ni de Chrome for Testing. Mantiene el cierre de Chromium entre tareas y el rechazo automático de las cookies opcionales.
+**Versión 1.0.74**. Incluye el módulo **Valorar perfil impresión**, la consulta de perfiles en Diseños descargados y la limpieza automática de diseños completados.
+
+### Novedades de 1.0.74 y 1.0.73
+
+- **1.0.74:** imprime y valora perfiles publicados para Add Make. Permite elegir impresora, estrellas y comentarios; revisa las impresiones pendientes de valorar y añade avisos de Telegram. Diseños descargados muestra perfiles y valoraciones, agrupa los autores favoritos arriba y retira los diseños completados.
+- **1.0.73:** Realizar una impresión aplaza sus turnos si la impresora está ocupada y corrige el recuento duplicado de Finish a Print. Subir diseños permite enviar también el 3MF a la Galería de Proyectos. Favoritos incorpora seguimiento opcional y revisión manual. La tarjeta de valoración, presentada como Próximamente en esa versión, está operativa desde 1.0.74.
 
 [![Añadir repositorio a Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmicasadomotica%2FCC-Tools-Dev-HA)
 
@@ -121,6 +126,51 @@ En la configuración del módulo puedes consultar los últimos cupos leídos. De
 
 Dev no elimina proyectos. Si todos los cupos están llenos, lo registra en el Log y avisa por Telegram si tienes activadas las notificaciones de error del módulo. Libera espacio manualmente en alguna herramienta y vuelve a ejecutar el módulo. Los proyectos que ya existían se incluyen en el cupo, pero no se atribuyen a Dev.
 
+## Diseños descargados
+
+Desde 1.0.74, la columna **Perfil** muestra una estrella vacía, media o llena según cuántos perfiles del diseño tienen valoraciones. Se vuelve verde si has valorado alguno y aparece atenuada si no hay perfiles o todavía no se han comprobado. Al pasar el ratón puedes ver los perfiles, su compatibilidad con la impresora elegida y cuáles has valorado.
+
+Los perfiles se consultan al descargar cada diseño. Para los diseños anteriores, pulsa **Comprobar perfiles**: revisa 20 por vez. Los diseños de autores favoritos aparecen arriba, en un recuadro sin paginación; la búsqueda y los filtros se aplican también a ellos.
+
+La app retira de la lista los diseños con Me gusta, Colección, Comentario y Boost completados cuando también se ha completado la parte de Perfil, y los excluye de futuras descargas. Conserva los diseños sin comprobar, los que aún tienen un perfil compatible sin valorar y los que tienen perfiles mientras no hayas elegido una impresora de nueva generación. Un diseño comprobado sin perfiles puede retirarse cuando complete las demás acciones.
+
+## Realizar una impresión
+
+Desde 1.0.73, antes de una impresión programada se comprueba si la impresora está imprimiendo o en pausa. Si está ocupada, el turno y el resto del plan del día se aplazan hasta el final previsto más 2 minutos, con un aplazamiento mínimo de 10 minutos y máximo de 3 horas. El intento queda como omitido en Logs y no consume el límite diario.
+
+El contador de **Finish a Print** utiliza la lectura final de recompensas para evitar duplicados por diferencias horarias. Las copias ya guardadas se eliminan en la siguiente lectura.
+
+En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre y el modelo de las impresoras programadas. Con impresoras de nueva generación, como Ender-3 V3, K1 o K2, **Buscar 3MF** muestra proyectos compatibles de la **Galería de Proyectos**; todavía no permite programarlos. Puedes abrir la galería desde Mis impresoras o desde el menú de usuario.
+
+## Valorar perfil impresión (Add Make)
+
+Disponible desde [1.0.74](https://github.com/micasadomotica/CC-Tools-Dev-HA/releases/tag/v1.0.74). Imprime un **perfil de impresión publicado** —la «Configuración de impresión» de un modelo— y lo valora al terminar para la tarea **Add Make**, con un límite de **2 valoraciones al día**. Cada perfil solo se puede valorar una vez. Los proyectos privados de la Galería de Proyectos y las impresiones de archivos STL no sirven para esta tarea.
+
+### Configuración
+
+1. Añade una impresora de nueva generación, como Ender-3 V3, K1 o K2, en **Realizar una impresión > Mis impresoras**.
+2. Abre la configuración de **Valorar perfil impresión** y elige la impresora. Si solo hay una compatible, se selecciona automáticamente; sin ninguna no se puede activar el módulo.
+3. Ajusta la ventana horaria y las **estrellas de la valoración**, de 1 a 5. Puedes añadir comentarios: en cada valoración se utiliza el menos usado y la lista muestra su contador. Sin comentarios, se publican solo las estrellas.
+4. Pulsa **Guardar** y activa el interruptor de la tarjeta para programarlo, o pulsa **Ejecutar ahora** para una ejecución manual. Si hay diseños sin comprobar, la app ofrece revisar sus perfiles antes de continuar.
+
+### Cómo funciona
+
+Antes de lanzar un perfil, el módulo revisa **Impresiones y puntuación** y valora las impresiones terminadas que sigan pendientes, incluidas las iniciadas manualmente desde la web.
+
+Para una nueva impresión, elige un perfil compatible sin valorar de tus diseños descargados. Prioriza los creados para la impresora elegida, después los de una sola placa y después los de autores favoritos. Lo abre en FlowSlicer y ejecuta **Cortar > Send Print > placa 1 > Start Printing**. Si el perfil tiene varias placas, solo imprime la primera.
+
+Comprueba cada **5 minutos** si la impresión ha terminado. Después publica la valoración y comprueba la recompensa Add Make; el contador se actualiza al sincronizar las recompensas. En cuentas no miembro, muestra los laminados acelerados restantes del cupo de **3 al mes**.
+
+El enlace **Impresiones y puntuación** está en la configuración del módulo, en Mis impresoras y en el menú de usuario.
+
+En **Notificaciones** puedes configurar los avisos de Telegram al lanzar o valorar un perfil, cuando falle el módulo, cuando no queden perfiles por valorar o se agoten los laminados acelerados, y cuando se retire un diseño descargado por estar completado.
+
+## Favoritos y seguimiento
+
+Desde 1.0.73, al añadir un perfil a Favoritos puedes elegir si también quieres seguirlo en Creality Cloud. Si lo guardas sin seguirlo, puedes hacerlo después con **Seguir**.
+
+**Seguido** solo aparece tras confirmar el seguimiento con la cuenta conectada. Si la comprobación falla, queda **Sin verificar** y puedes reintentar. **Revisar seguimiento** comprueba manualmente los favoritos en un proceso independiente; las tareas diarias y la actualización de diseños no hacen esa revisión. Quitar un favorito mantiene el seguimiento en Creality Cloud.
+
 ## Subir diseños (Upload Models)
 
 Publica diseños desde una biblioteca local de Home Assistant, de forma manual o con una programación de **1 a 5 diseños diarios**. Requiere una sesión de Creality Cloud iniciada y el perfil de la cuenta actualizado en Dev.
@@ -133,13 +183,14 @@ Prepara estos archivos para cada diseño:
 |---|---|
 | Un `.3mf` | Con configuración de Creality Print, Bambu Studio u Orca Slicer; máximo 256 MB. Su nombre, sin extensión, se usa como título. |
 | Una portada web | JPG, JPEG, PNG o WebP estática, proporción **4:3**; máximo 20 MB. Por ejemplo, `portada.jpg`. |
-| `info.txt` | Texto UTF-8 con etiquetas y descripción; máximo 32 KB. Hasta 20 etiquetas de 30 caracteres cada una. |
+| `info.txt` | Texto UTF-8 con etiquetas y descripción; admite las líneas opcionales `CATEGORIA:` y `SUBIR: Si` o `SUBIR: No`. Máximo 32 KB y hasta 20 etiquetas de 30 caracteres cada una. |
 | Imágenes opcionales | `portada2` para la app en **3:4** e `imagen1` a `imagen9` en **4:3**, con cualquiera de las extensiones de imagen anteriores; máximo 20 MB por archivo. |
 
-Ejemplo de `info.txt`:
+Ejemplo de `info.txt` para publicar el diseño y subir también su 3MF a Proyectos:
 
 ```text
 CATEGORIA: Impresoras 3D / Otro
+SUBIR: Si
 ETIQUETAS: caja, organizador
 DESCRIPCION: Caja organizadora con compartimentos para piezas pequeñas.
 ```
@@ -147,6 +198,33 @@ DESCRIPCION: Caja organizadora con compartimentos para piezas pequeñas.
 Dev valida los archivos y detecta duplicados por su contenido. Selecciona los diseños y pulsa **Subir seleccionados**, o configura la cantidad diaria, la franja horaria y los diseños de la primera ejecución y pulsa **Programar**.
 
 La **categoría predeterminada** se guarda al cambiar los selectores de categoría y subcategoría y se aplica tanto a subidas manuales como programadas. Su valor inicial es **Impresoras 3D / Otro**. La línea opcional `CATEGORIA: Categoría / Subcategoría` de `info.txt` tiene prioridad para ese diseño. Si falta o está vacía, se usa el selector. Si no coincide con una combinación disponible, el diseño se marca para revisar; no se sustituye por otra categoría. Puedes consultar las diez categorías y sus subcategorías en los selectores del módulo.
+
+### Subir también el 3MF a la Galería de Proyectos
+
+Desde [1.0.73](https://github.com/micasadomotica/CC-Tools-Dev-HA/releases/tag/v1.0.73), puedes añadir esta línea opcional al `info.txt` de cada diseño:
+
+```text
+SUBIR: Si
+```
+
+Después de entregar el Modelo 3D, Dev sube también ese 3MF a la **Galería de Proyectos** del Banco de trabajo y FlowSlicer, donde aparece en **Archivos de impresión** de tu perfil. Lo guarda como proyecto **sin enviarlo a imprimir**. Esta opción se aplica tanto a las subidas manuales como a las programadas.
+
+| Línea en `info.txt` | Resultado |
+|---|---|
+| `SUBIR: Si` | Publica el Modelo 3D y sube además el 3MF a Proyectos, salvo que esté marcada la casilla de cancelación. |
+| `SUBIR: No` | Publica únicamente el Modelo 3D. |
+| Línea ausente o `SUBIR:` vacío | Equivale a `SUBIR: No`. |
+| Otro valor o más de una línea `SUBIR:` | Marca el diseño para revisar; corrige el archivo antes de subirlo. |
+
+Se acepta también `Sí`, con tilde, y no se distinguen mayúsculas de minúsculas. Usa una sola línea `SUBIR:`; puede ir antes o después de las demás líneas de `info.txt`. Esta instrucción no se añade a la descripción ni a las etiquetas publicadas.
+
+La casilla **Cancelar subida 3MF a Proyectos**, desmarcada por defecto, tiene prioridad sobre `info.txt`: al marcarla se omite la subida adicional aunque el diseño indique `SUBIR: Si`. El Modelo 3D se sigue publicando. Desmarcarla permite subir a Proyectos los diseños que lo pidan en su archivo.
+
+Dev importa el 3MF con **Importar archivo local** y lo guarda con **Save**. Si ya hay un proyecto con el mismo nombre y tamaño, no lo duplica. El resultado queda en el historial; si falla la subida a Proyectos, la entrega del Modelo 3D se conserva.
+
+Los proyectos privados de la Galería **no cuentan para Add Make**. Para esa tarea, consulta [Valorar perfil impresión](#valorar-perfil-impresión-add-make), que utiliza perfiles de impresión de modelos publicados.
+
+### Publicación, recompensas y limpieza
 
 La subida automatiza el formulario web de Creality Cloud: carga los archivos, completa las etiquetas y la descripción y entrega el diseño como **Original, Gratis y Público**, en la categoría indicada en `info.txt` o en el selector del módulo, con licencia **CC BY-NC**. Al subir o programar autorizas que acepte la declaración de derechos de autor para esos diseños.
 
