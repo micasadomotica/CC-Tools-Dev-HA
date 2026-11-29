@@ -13,7 +13,7 @@
 // Ender-3 V3, so it does not tell the generations apart.
 export const CXY_GEN2_MODEL_PATTERNS = [
   /\bender[\s-]*3[\s-]*v3\b/i, // Ender-3 V3, V3 SE, V3 KE, V3 Plus
-  /\bk1\b/i, // K1, K1C, K1 Max, K1 SE
+  /\bk1c?\b/i, // K1, K1C, K1 Max, K1 SE
   /\bk2\b/i // K2, K2 Plus, K2 Pro
 ];
 // deviceType.internalName codes seen in Creality Cloud for gen2 printers.

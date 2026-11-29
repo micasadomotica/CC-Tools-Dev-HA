@@ -1,8 +1,13 @@
 import { withAutomationBrowser } from './browserManager.js';
 import {
   waitForAuthenticationHeaders,
+  parsePrinterResponse,
+  LIMIT_DEVICE_LIST_PATH,
+  projectMatchesPrinter,
   WORKBENCH_URL
 } from './finishPrintDiscovery.js';
+import { isCxyGen2Printer } from '../public/assets/finish-print-printers.js';
+import { launchProfilePrint, readPrintIdForTask } from './rateProfileFlow.js';
 import { observeCrealityPage } from './crealityDiagnostics.js';
 import {
   compareIncentiveProgress,
@@ -156,6 +161,7 @@ export function executeVirtualPrint({
   deviceId,
   deviceName,
   printerInterName,
+  printerModel,
   deviceType,
   telemetryId = '',
   file,
@@ -184,7 +190,18 @@ export function executeVirtualPrint({
         return { skipped: true, message: 'La recompensa diaria de impresiones ya está completada.',
           rewardVerification: { status: 'already_completed', before: incentiveBefore, after: incentiveBefore } };
       }
-      const authenticationHeaders = await workbenchAuthenticationHeaders(page, gcodeId);
+      const isProject = file.kind === '3mf';
+      const devicesResponse = page.waitForResponse((response) => response.url().includes(LIMIT_DEVICE_LIST_PATH), { timeout: 15000 })
+        .then((response) => response.json()).catch(() => null);
+      const authenticationHeaders = await workbenchAuthenticationHeaders(page);
+      const devices = parsePrinterResponse(await devicesResponse);
+      const currentPrinter = devices.find((printer) => deviceId
+        ? String(printer.deviceId) === String(deviceId)
+        : printer.deviceName === normalizedDeviceName);
+      if (currentPrinter?.connectionState === 0) {
+        throw executionError('FINISH_PRINT_PRINTER_OFFLINE', 'La impresora está desconectada. Actualiza su estado antes de imprimir.');
+      }
+      if (isProject) validateProjectPrinter(file, currentPrinter || { printerInterName, model: printerModel });
       const busy = await readPrinterBusy(page, telemetryId, authenticationHeaders);
       if (busy) {
         const minutes = Math.max(1, Math.round((new Date(busy.retryAt).getTime() - Date.now()) / 60000));
@@ -196,6 +213,17 @@ export function executeVirtualPrint({
           message: `La impresora está ${busy.paused ? 'en pausa' : 'imprimiendo'}${busy.fileName ? ` (${busy.fileName})` : ''}; `
             + `no se interrumpe y se reintentará en ${minutes} min.`
         };
+      }
+      if (isProject) {
+        const started = await launchProfilePrint(page, {
+          projectId: file.projectId || file.id.replace(/^3mf:/, ''),
+          printerAlias: printerName,
+          plateIndex: file.plateIndex || 1
+        });
+        // Persist taskId even while cloud slicing has not produced a printId.
+        return { ...started, deviceName: normalizedDeviceName, file: { ...file }, rewardVerification: {
+          status: incentiveBefore.found ? 'pending' : 'unverified', before: incentiveBefore
+        } };
       }
       const checkPayload = buildPrintCheckPayload({ deviceName: normalizedDeviceName, gcodeId });
       const check = await requestJson(
@@ -241,6 +269,15 @@ export function executeVirtualPrint({
   });
 }
 
+export function validateProjectPrinter(file, printer) {
+  if (!isCxyGen2Printer(printer)) {
+    throw executionError('FINISH_PRINT_3MF_GEN2_REQUIRED', 'Los proyectos 3MF requieren una impresora Gen2.');
+  }
+  if (!projectMatchesPrinter(file, printer)) {
+    throw executionError('FINISH_PRINT_3MF_INCOMPATIBLE', 'El proyecto 3MF no corresponde al modelo de esta impresora.');
+  }
+}
+
 // Best effort: if the telemetry cannot be read, keep the previous behaviour.
 async function readPrinterBusy(page, telemetryId, authenticationHeaders) {
   const id = String(telemetryId || '').trim();
@@ -268,12 +305,15 @@ async function readPrinterBusy(page, telemetryId, authenticationHeaders) {
     headers: authenticationHeaders,
     timeoutMs: PRINT_REQUEST_TIMEOUT_MS
   }).catch(() => [null, null]);
+  if ((attributes?.result || []).some((record) => record.key === 'connect' && Number(record.value) === 0)) {
+    throw executionError('FINISH_PRINT_PRINTER_OFFLINE', 'La impresora está desconectada.');
+  }
   return printerBusyFromTelemetry(attributes, timeseries);
 }
 
-export function verifyVirtualPrint({ printId, gcodeId, rewardBefore, timezone = 'Europe/Madrid' }) {
-  const normalizedPrintId = String(printId || '').trim();
-  if (!normalizedPrintId) {
+export function verifyVirtualPrint({ printId, taskId, deviceName, gcodeId, rewardBefore, timezone = 'Europe/Madrid' }) {
+  let normalizedPrintId = String(printId || '').trim();
+  if (!normalizedPrintId && !taskId) {
     throw executionError('FINISH_PRINT_ID_REQUIRED', 'No se guardó el identificador de la impresión pendiente.');
   }
 
@@ -282,6 +322,10 @@ export function verifyVirtualPrint({ printId, gcodeId, rewardBefore, timezone = 
     const observer = observeCrealityPage(page, 'finishPrintVerification');
     try {
       const authenticationHeaders = await workbenchAuthenticationHeaders(page, gcodeId);
+      if (!normalizedPrintId) {
+        normalizedPrintId = await readPrintIdForTask(page, authenticationHeaders, deviceName, taskId);
+        if (!normalizedPrintId) return { status: 'printing', preparing: true };
+      }
       const response = await requestJson(
         page,
         PRINT_RECORD_DETAIL_PATH,

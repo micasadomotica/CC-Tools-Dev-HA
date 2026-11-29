@@ -1668,6 +1668,7 @@ textarea {
 
 .finish-printer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   width: 100%;
   gap: 8px;
@@ -1684,6 +1685,7 @@ textarea {
 
 .finish-printer-profile {
   display: grid;
+  min-width: 0;
   gap: 14px;
   padding: 14px;
   border: 1px solid var(--line);
@@ -1693,6 +1695,7 @@ textarea {
 
 .finish-printer-profile-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   min-height: 42px;
@@ -1711,6 +1714,7 @@ textarea {
 
 .finish-printer-profile-actions {
   display: flex;
+  flex-wrap: wrap;
   flex: 0 1 auto;
   align-items: center;
   justify-content: flex-end;
@@ -1725,6 +1729,21 @@ textarea {
   font-size: 0.7rem;
   white-space: nowrap;
 }
+
+/* The modal can be narrow even on a wide desktop viewport. */
+.finish-printer-profiles,
+.finish-print-schedule-config,
+.finish-print-schedule-grid,
+.finish-files-list { min-width: 0; }
+
+.finish-printer-toolbar .finish-printer-select-field { flex: 1 1 300px; min-width: 0; }
+.finish-printer-select-field select { width: 0; min-width: 0; flex: 1 1 auto; }
+.finish-printer-status-title { flex-wrap: wrap; }
+.finish-print-schedule-config .finish-print-schedule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.finish-print-schedule-grid .inline-setting-field { min-width: 0; }
+.finish-print-schedule-grid input { min-width: 0; }
+.finish-print-schedule-config .inline-setting-field > span { min-width: 0; white-space: normal; }
+.finish-print-schedule-config .inline-setting-field input[type="number"] { flex: 0 0 60px; width: 60px; }
 
 .finish-print-mode-field {
   display: flex;

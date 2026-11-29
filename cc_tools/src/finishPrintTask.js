@@ -10,7 +10,7 @@ export async function startVirtualPrint(taskConfig = {}) {
   const file = normalizeGcodeRecords(taskConfig.cloudFileRecords)
     .find((record) => record.name === selection.file);
 
-  if (taskConfig.pendingVerification?.printId) {
+  if (taskConfig.pendingVerification?.printId || taskConfig.pendingVerification?.taskId) {
     const error = printTaskError(
       'FINISH_PRINT_VERIFICATION_PENDING',
       'Hay una impresión pendiente de finalizar y verificar.',
@@ -47,6 +47,7 @@ export async function startVirtualPrint(taskConfig = {}) {
       deviceId: taskConfig.printerDeviceId,
       deviceName: taskConfig.printerDeviceName,
       printerInterName: taskConfig.printerInterName,
+      printerModel: taskConfig.printerModel,
       deviceType: taskConfig.printerDeviceType,
       telemetryId: taskConfig.printerTelemetryId,
       file,
@@ -92,6 +93,7 @@ export function manualVirtualPrintConfig(taskConfig = {}, selection = {}) {
     printerDeviceName,
     printerTelemetryId: String(printer.telemetryId || '').trim(),
     printerInterName: String(printer.printerInterName || '').trim(),
+    printerModel: String(printer.model || printer.printerModel || '').trim(),
     printerDeviceType: printer.deviceType ?? null,
     cloudFiles: [file.name],
     cloudFileRecords: [file],
@@ -111,6 +113,7 @@ export function applyStartedVirtualPrint(finishPrint, result, source = 'manual',
   finishPrint.pendingVerification = {
     printId: details.printId,
     taskId: details.taskId,
+    ...(file.kind === '3mf' ? { deviceName: details.deviceName || finishPrint.printerDeviceName || '' } : {}),
     file,
     source,
     ...(details.printerProfileId || finishPrint.activePrinterProfileId

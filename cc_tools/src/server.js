@@ -564,8 +564,8 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
         }
       }
       const pending = task.pendingVerification;
-      status.pending = Boolean(pending?.printId && (
-        pending.printId === status.printId
+      status.pending = Boolean((pending?.printId || pending?.taskId) && (
+        (pending.printId && pending.printId === status.printId)
         || pending.printerProfileId === status.printerProfileId
         || pending.printerName === status.printerName
       ));
@@ -598,7 +598,7 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
     if (action === 'kill') {
       const task = config.tasks.finishPrint;
       const pending = task.pendingVerification;
-      if (!pending?.printId || (pending.printerName && pending.printerName !== printerName)) {
+      if ((!pending?.printId && !pending?.taskId) || (pending.printerName && pending.printerName !== printerName)) {
         return res.status(409).json({
           ok: false,
           error: 'FINISH_PRINT_PROCESS_NOT_FOUND',
@@ -729,8 +729,8 @@ app.post('/api/tasks/finish-print/run', async (req, res) => {
 
 function finishPrintKnownPrinters(profiles, task = {}) {
   const fallbackGcodeId = String(
-    task.pendingVerification?.file?.id
-    || task.cloudFileRecords?.find?.((file) => file?.id)?.id
+    (task.pendingVerification?.file?.kind !== '3mf' ? task.pendingVerification?.file?.id : '')
+    || task.cloudFileRecords?.find?.((file) => file?.id && file.kind !== '3mf')?.id
     || ''
   ).trim();
   return (Array.isArray(profiles) ? profiles : []).map((profile) => ({
@@ -738,11 +738,12 @@ function finishPrintKnownPrinters(profiles, task = {}) {
     deviceId: profile.printerDeviceId,
     deviceName: profile.printerDeviceName,
     telemetryId: profile.printerTelemetryId,
-    model: profile.printerInterName,
+    model: profile.printerModel || profile.printerInterName,
+    printerInterName: profile.printerInterName,
     imageUrl: profile.printerImageUrl,
     deviceType: profile.printerDeviceType,
     authenticationGcodeId: String(
-      profile.cloudFileRecords?.find?.((file) => file?.id)?.id || fallbackGcodeId
+      profile.cloudFileRecords?.find?.((file) => file?.id && file.kind !== '3mf')?.id || fallbackGcodeId
     ).trim()
   }));
 }
