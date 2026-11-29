@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+test('selección visible, cancelación, navegación y borrado parcial con reintento', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cc-design-bulk-'));
+  process.env.CCTOOLS_DATA_DIR = dataDir;
+  const { readConfig } = await import('../src/storage.js');
+  const config = await readConfig();
+  config.setup.assistantCompleted = true;
+  config.crealityProfile = { userId: '100', name: 'Cuenta de prueba' };
+  config.crealityFavorites = [{ userId: 'fav', name: 'Aguacatec' }];
+  const names = ['Soporte IKEA BILRESA (Extensión SKOTAT)', 'Ikea Kallsup (Estilo Marshall)', 'R2D2 (reSpeaker Flex XVF3800)', 'Habbit Desk', 'Soporte MaTouch ESP32-S3 Rotary'];
+  let records = Array.from({ length: 25 }, (_, i) => ({
+    id: String(i), title: names[i] || `Diseño de prueba ${i}`, url: `https://www.crealitycloud.com/es/model-detail/${i}`,
+    ownerUserId: i < 2 ? 'fav' : 'other', author: i < 2 ? 'Aguacatec' : 'La_R3D',
+    category: 'Aficiones y bricolaje', updatedAt: '2026-11-25T10:05:00Z',
+    likeCompleted: true, collectionCompleted: true, commentCompleted: true, boostCount: 1,
+    printProfiles: [{ id: `p${i}`, score: i % 2 ? 4 : 0 }]
+  }));
+  const calls = [], errors = [];
+  let failId = '2';
+  const browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1135, height: 900 } });
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (url.origin !== 'https://cc.test') return route.abort();
+      if (!url.pathname.startsWith('/api/')) {
+        try {
+          const filename = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+          const body = await fs.readFile(new URL(`../public/${filename}`, import.meta.url));
+          return route.fulfill({ body, contentType: filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : filename.endsWith('.html') ? 'text/html' : 'application/octet-stream' });
+        } catch { return route.fulfill({ status: 404 }); }
+      }
+      let response = { ok: true };
+      if (url.pathname === '/api/status') response = { ok: true, config, browser: { mode: 'idle' }, scheduler: { running: false } };
+      if (url.pathname === '/api/designs') {
+        const query = url.searchParams.get('q') || '';
+        const matching = records.filter(d => d.title.toLowerCase().includes(query.toLowerCase()));
+        const others = matching.filter(d => d.ownerUserId !== 'fav');
+        const totalPages = Math.max(1, Math.ceil(others.length / 20));
+        const current = Math.min(Number(url.searchParams.get('page') || 1), totalPages);
+        response = { ok: true, page: current, totalPages, total: others.length, designs: others.slice((current - 1) * 20, current * 20), favoriteDesigns: matching.filter(d => d.ownerUserId === 'fav') };
+      }
+      if (request.method() === 'DELETE') {
+        const id = url.pathname.split('/').at(-1);
+        calls.push(id);
+        if (id === failId) response = { ok: false, error: 'TEST_DELETE_FAILED' };
+        else records = records.filter(d => d.id !== id);
+      }
+      return route.fulfill({ json: response });
+    });
+    await page.goto('https://cc.test');
+    await page.locator('#nav-designs').click();
+    await page.locator('[data-delete-design="0"]').waitFor();
+    const start = () => page.locator('#start-design-selection').click();
+    const selected = () => page.locator('[data-select-design]:checked').count();
+    await start();
+    assert.equal(await page.locator('#delete-selected-designs').isDisabled(), true);
+    await page.locator('[data-select-design="0"]').check();
+    await page.locator('[data-select-design="2"]').check();
+    assert.equal(await page.locator('#select-all-designs').evaluate(el => el.indeterminate), true);
+    assert.equal(await selected(), 2);
+    assert.equal(await page.locator('[data-delete-design]:visible').count(), 0);
+    if (process.env.CCTOOLS_REVIEW_SCREENSHOT) await page.screenshot({ path: process.env.CCTOOLS_REVIEW_SCREENSHOT });
+    await page.locator('#select-all-designs').check();
+    assert.equal(await selected(), 22); // Two favorites plus the twenty paginated designs.
+    await page.locator('#select-all-designs').uncheck();
+    assert.equal(await selected(), 0);
+    await page.locator('[data-select-design="0"]').check();
+    await page.locator('#cancel-design-selection').click();
+    assert.equal(await selected(), 0);
+    assert.equal(await page.locator('[data-delete-design]:visible').count(), 22);
+    await start();
+    await page.locator('#select-all-designs').check();
+    await page.locator('#designs-next').click();
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 2 de 2');
+    assert.equal(await page.locator('#designs-bulk-toolbar').isVisible(), false);
+    await start();
+    await page.locator('#select-all-designs').check();
+    assert.equal(await selected(), 5);
+    await page.locator('#designs-search').fill('Soporte');
+    assert.equal(await selected(), 0);
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 1 de 1');
+    await page.locator('#designs-search').fill('');
+    await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 22);
+    await start();
+    await page.locator('[data-select-design="0"]').check();
+    await page.locator('[data-select-design="2"]').check();
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('#delete-selected-designs').click();
+    assert.deepEqual(calls, []);
+    assert.equal(await selected(), 2);
+    page.once('dialog', async dialog => {
+      assert.match(dialog.message(), /estos 2 diseños/);
+      await dialog.accept();
+    });
+    await page.locator('#delete-selected-designs').click();
+    await page.waitForFunction(() => document.querySelector('#designs-selection-error').textContent.includes('R2D2') && !document.querySelector('#delete-selected-designs').disabled);
+    assert.deepEqual(calls, ['0', '2']);
+    assert.equal(await selected(), 1);
+    assert.equal(await page.locator('[data-delete-design="0"]').count(), 0);
+    failId = '';
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#delete-selected-designs').click();
+    await page.waitForFunction(() => document.querySelector('#designs-bulk-toolbar').hidden);
+    assert.deepEqual(calls, ['0', '2', '2']);
+    assert.equal(await page.locator('[data-delete-design="2"]').count(), 0);
+    await start();
+    await page.locator('#select-all-designs').check();
+    await page.locator('#toggle-design-filters').click();
+    await page.locator('#designs-filter-boost').selectOption('yes');
+    await page.locator('#apply-design-filters').click();
+    await page.waitForFunction(() => document.querySelector('#designs-bulk-toolbar').hidden);
+    assert.equal(await selected(), 0);
+    await page.locator('#designs-next').click();
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 2 de 2');
+    await start();
+    await page.locator('#select-all-designs').check();
+    assert.equal(await selected(), 3);
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#delete-selected-designs').click();
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 1 de 1');
+    assert.equal(await page.locator('#designs-bulk-toolbar').isVisible(), false);
+    assert.equal(records.length, 20);
+    await page.locator('#designs-search').fill('Sin coincidencias');
+    await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 0);
+    assert.equal(await page.locator('#start-design-selection').isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});

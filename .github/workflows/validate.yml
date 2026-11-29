@@ -84,6 +84,8 @@ jobs:
         run: npm run test:favorites:browser
       - name: Test log pagination and downloads in browser
         run: npm run test:logs:browser
+      - name: Test downloaded design selection and deletion in browser
+        run: npm run test:designs:browser
       - name: Test design uploads in browser
         run: npm run test:uploads:browser
       - name: Test boost and repeat boost controls in browser

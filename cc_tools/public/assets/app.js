@@ -1144,8 +1144,10 @@ fields.commentsList.addEventListener('click', (event) => {
 
 let designsSearchTimer = null;
 let designsRequestSequence = 0;
+const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
 fields.designsSearch.addEventListener('input', () => {
   clearTimeout(designsSearchTimer);
+  resetDesignSelection();
   state.designs.query = fields.designsSearch.value.trim();
   designsSearchTimer = setTimeout(() => loadDesigns(1), 180);
 });
@@ -1179,6 +1181,7 @@ $('#clear-design-filters').addEventListener('click', async () => {
 });
 
 async function handleDesignRowClick(event) {
+  if (designSelection.busy) return;
   const deleteButton = event.target.closest('[data-delete-design]');
   if (deleteButton) {
     const design = findLoadedDesign((item) => item.id === deleteButton.dataset.deleteDesign);
@@ -1222,6 +1225,117 @@ async function handleDesignRowClick(event) {
 
 fields.designsTableBody.addEventListener('click', handleDesignRowClick);
 fields.designsFavoriteBody.addEventListener('click', handleDesignRowClick);
+
+$('#start-design-selection').addEventListener('click', () => {
+  designSelection.active = true;
+  renderDesignSelection();
+});
+$('#cancel-design-selection').addEventListener('click', resetDesignSelection);
+$('#select-all-designs').addEventListener('change', (event) => {
+  designSelection.selected = new Set(event.target.checked ? shownDesigns().map(design => design.id) : []);
+  renderDesignSelection();
+});
+$('.designs-table').addEventListener('change', (event) => {
+  const checkbox = event.target.closest('[data-select-design]');
+  if (!checkbox || designSelection.busy) return;
+  if (checkbox.checked) designSelection.selected.add(checkbox.dataset.selectDesign);
+  else designSelection.selected.delete(checkbox.dataset.selectDesign);
+  renderDesignSelection();
+});
+$('#delete-selected-designs').addEventListener('click', deleteSelectedDesigns);
+
+function shownDesigns() {
+  return [...(state.designs.favoriteItems || []), ...state.designs.items];
+}
+
+function resetDesignSelection() {
+  if (designSelection.busy) return;
+  designSelection.active = false;
+  designSelection.selected.clear();
+  designSelection.error = '';
+  renderDesignSelection();
+}
+
+function renderDesignSelection() {
+  const visible = new Set(shownDesigns().map(design => design.id));
+  designSelection.selected = new Set([...designSelection.selected].filter(id => visible.has(id)));
+  const { active, selected, busy, error } = designSelection;
+  $('#designs-bulk-toolbar').hidden = !active;
+  $('#start-design-selection').hidden = active;
+  $('#start-design-selection').disabled = !visible.size || busy;
+  const all = $('#select-all-designs');
+  all.hidden = !active;
+  all.disabled = !visible.size || busy;
+  all.checked = visible.size > 0 && selected.size === visible.size;
+  all.indeterminate = selected.size > 0 && selected.size < visible.size;
+  $('#designs-selection-count').textContent = busy ? 'Eliminando diseños…' : `${selected.size} diseños seleccionados`;
+  const remove = $('#delete-selected-designs');
+  remove.textContent = `Eliminar seleccionados (${selected.size})`;
+  remove.disabled = !selected.size || busy;
+  $('#cancel-design-selection').disabled = busy;
+  $('#designs-selection-error').hidden = !error;
+  $('#designs-selection-error').textContent = error;
+  for (const button of $$('.designs-table [data-delete-design]')) {
+    const id = button.dataset.deleteDesign;
+    button.hidden = active;
+    let checkbox = button.parentElement.querySelector('[data-select-design]');
+    if (!checkbox) {
+      checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'design-selection-checkbox';
+      checkbox.dataset.selectDesign = id;
+      const design = findLoadedDesign(item => item.id === id);
+      checkbox.setAttribute('aria-label', `Seleccionar ${design?.title || 'diseño'}`);
+      button.after(checkbox);
+    }
+    checkbox.hidden = !active;
+    checkbox.checked = selected.has(id);
+    checkbox.disabled = busy;
+    button.closest('tr').classList.toggle('is-selected', active && selected.has(id));
+  }
+}
+
+async function deleteSelectedDesigns() {
+  if (designSelection.busy) return;
+  const targets = shownDesigns().filter(design => designSelection.selected.has(design.id));
+  if (!targets.length || !confirm(`¿Eliminar estos ${targets.length} diseños de la lista? Quedarán excluidos de futuras descargas. No se puede deshacer desde la interfaz.`)) return;
+  clearTimeout(designsSearchTimer);
+  ++designsRequestSequence; // Ignore any earlier list request that is still in flight.
+  designSelection.busy = true;
+  designSelection.error = '';
+  renderDesignSelection();
+  const controls = $$('#view-designs button, #view-designs input, #view-designs select');
+  const disabled = controls.map(control => control.disabled);
+  controls.forEach(control => { control.disabled = true; });
+  const removed = new Set();
+  const failed = [];
+  try {
+    for (const design of targets) {
+      try {
+        const result = await api(`/api/designs/${encodeURIComponent(design.id)}`, { method: 'DELETE' });
+        if (!result.ok && result.error !== 'DESIGN_NOT_FOUND') throw new Error(errorMessage(result.error, result));
+        removed.add(design.id);
+        designSelection.selected.delete(design.id);
+      } catch {
+        failed.push(design.title || design.id);
+      }
+    }
+    state.designs.items = state.designs.items.filter(design => !removed.has(design.id));
+    state.designs.favoriteItems = (state.designs.favoriteItems || []).filter(design => !removed.has(design.id));
+    if (failed.length) designSelection.error = `No se pudieron eliminar: ${failed.join(', ')}. Siguen seleccionados para reintentar.`;
+    else designSelection.active = false;
+    const refreshed = await loadDesigns(state.designs.page, { preserveSelection: true }).catch(() => false);
+    if (!refreshed) {
+      designSelection.active = true;
+      designSelection.error += ' No se pudo actualizar la lista. Vuelve a cargarla antes de continuar.';
+    }
+    toast(`${removed.size} diseños eliminados de la lista.${failed.length ? ` ${failed.length} pendientes.` : ''}`);
+  } finally {
+    designSelection.busy = false;
+    controls.forEach((control, index) => { control.disabled = disabled[index]; });
+    renderDesigns();
+  }
+}
 
 $('.designs-table thead').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-design-sort]');
@@ -2683,7 +2797,9 @@ function finishPrintUsageCount(file) {
   return Math.max(0, Number(counts[id] ?? counts[name]) || 0);
 }
 
-async function loadDesigns(page = state.designs.page) {
+async function loadDesigns(page = state.designs.page, { preserveSelection = false } = {}) {
+  if (designSelection.busy && !preserveSelection) return false;
+  if (!preserveSelection) resetDesignSelection();
   const sequence = ++designsRequestSequence;
   const query = state.designs.query || '';
   const filters = state.designs.filters || emptyDesignFilters();
@@ -2693,7 +2809,7 @@ async function loadDesigns(page = state.designs.page) {
   if (sequence !== designsRequestSequence) return;
   if (!result.ok) {
     toast(result.error || 'No se pudieron cargar los diseños.');
-    return;
+    return false;
   }
   state.designs = {
     page: result.page,
@@ -2709,6 +2825,7 @@ async function loadDesigns(page = state.designs.page) {
     filters
   };
   renderDesigns();
+  return true;
 }
 
 function emptyDesignFilters() {
@@ -4159,6 +4276,7 @@ function renderDesigns() {
   fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
   $('#designs-prev').disabled = state.designs.page <= 1;
   $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+  renderDesignSelection();
 }
 
 function findLoadedDesign(predicate) {

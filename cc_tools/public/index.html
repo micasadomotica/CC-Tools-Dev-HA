@@ -295,6 +295,12 @@
               <button id="apply-design-filters" type="button">Aplicar</button>
             </div>
           </div>
+          <div id="designs-bulk-toolbar" class="designs-bulk-toolbar" hidden>
+            <span id="designs-selection-count" role="status" aria-live="polite"></span>
+            <button id="delete-selected-designs" class="designs-bulk-delete" type="button" disabled>Eliminar seleccionados (0)</button>
+            <button id="cancel-design-selection" class="secondary" type="button">Cancelar</button>
+            <p id="designs-selection-error" role="alert" hidden></p>
+          </div>
           <div class="table-wrap">
             <table class="designs-table">
               <thead>
@@ -308,7 +314,10 @@
                   <th data-design-sort-column="comment"><button class="design-sort-button" type="button" data-design-sort="comment"><span>Comentario</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th data-design-sort-column="boost"><button class="design-sort-button" type="button" data-design-sort="boost"><span>Boost</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th title="Perfiles de impresión del diseño. Estrella vacía: ningún perfil tiene valoraciones; media: algunos; llena: todos. En verde si has valorado alguno."><span>Perfil</span></th>
-                  <th class="design-delete-column"><span class="sr-only">Eliminar</span></th>
+                  <th class="design-delete-column">
+                    <button id="start-design-selection" class="favorite-profile-remove design-delete-button" type="button" title="Seleccionar varios diseños para eliminar" aria-label="Seleccionar varios diseños para eliminar"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button>
+                    <input id="select-all-designs" class="design-selection-checkbox" type="checkbox" title="Seleccionar todos los diseños mostrados, incluidos los favoritos" aria-label="Seleccionar todos los diseños mostrados, incluidos los favoritos" hidden>
+                  </th>
                 </tr>
               </thead>
               <tbody id="designs-favorite-body" class="designs-favorite-body" hidden></tbody>
