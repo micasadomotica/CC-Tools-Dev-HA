@@ -61,6 +61,20 @@ No se guardan tokens ni credenciales. La web añade a cada petición las cabecer
 - **Lectura posterior:** la web la consulta con `POST /api/cxy/comment/commentInfo {id}`.
 - **En el código:** `postComment` ya se usa para los comentarios (`modelBoostTask.js`), así que se puede reutilizar sin pasar por la interfaz.
 
+## Búsqueda de modelos con perfil para una impresora
+
+El usuario propuso (29/11/2026) usar el filtro de la comunidad como fuente de candidatos:
+
+`https://www.crealitycloud.com/es/model-category/3d-printers?printTime=1&hasCubeMeModel=1&hasCfgFile=1&filterType=10&printers=F001&nozzleDiameter=0.4&filamentTypes=PLA`
+
+- `printers=F001`: código interno de la impresora (el `printerInterName` de la impresora elegida).
+- `hasCfgFile=1`: solo modelos con perfil de impresión («Configuración de impresión»).
+- `nozzleDiameter=0.4` y `filamentTypes=PLA`: boquilla y filamento.
+- `printTime=1`: parece limitar a impresiones cortas (por confirmar).
+- `hasCubeMeModel=1` y `filterType=10`: por confirmar.
+
+Posibles usos: alimentar «Valorar perfil impresión» cuando no queden perfiles sin valorar en los diseños descargados, o hacer que Descubrir diseños priorice modelos con perfil para la impresora elegida. Hay que capturar qué llamada a la API hace esa página.
+
 ## Pendiente
 
 - **Cuenta no miembro:** respuesta de `getUserSliceRight` y comportamiento al agotar los 3 usos de laminado acelerado (si sigue laminando sin acelerar o lo bloquea).
