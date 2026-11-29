@@ -3931,6 +3931,8 @@ textarea {
 
 .designs-table {
   width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.78rem;
 }
@@ -4010,33 +4012,36 @@ textarea {
 }
 
 .designs-table th:nth-child(1),
-.designs-table th:nth-child(5),
-.designs-table th:nth-child(6),
-.designs-table th:nth-child(7),
-.designs-table th:nth-child(8),
-.designs-table td:nth-child(1),
-.designs-table td:nth-child(5),
-.designs-table td:nth-child(6),
-.designs-table td:nth-child(7),
-.designs-table td:nth-child(8) {
-  width: 1%;
+.designs-table td:nth-child(1) {
+  width: 106px;
   white-space: nowrap;
 }
 
+/* Reserve space for every action, including Perfil and Eliminar. */
+.designs-table th:nth-child(5) { width: 86px; }
+.designs-table th:nth-child(6) { width: 86px; }
+.designs-table th:nth-child(7) { width: 100px; }
+.designs-table th:nth-child(8) { width: 64px; }
+.designs-table th:nth-child(9) { width: 54px; text-align: center; }
+.designs-table td:nth-child(9) { text-align: center; }
+.designs-table .design-delete-column { width: 50px; text-align: center; }
+
 .designs-table th:nth-child(2),
 .designs-table td:nth-child(2) {
-  width: 52%;
+  width: auto;
+  overflow-wrap: anywhere;
 }
 
 .designs-table th:nth-child(3),
 .designs-table td:nth-child(3) {
-  width: 24%;
+  width: 14%;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
 .designs-table th:nth-child(4),
 .designs-table td:nth-child(4) {
-  width: 24%;
+  width: 16%;
   text-align: center;
 }
 
@@ -4067,7 +4072,7 @@ textarea {
 
 .design-category {
   display: inline-block;
-  max-width: 180px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
