@@ -6,10 +6,35 @@ import {
   looksLikePrinterLogin,
   mergeKnownPrinters,
   parsePrinterTelemetry,
+  pendingProjectStatus,
   printerSessionTargetUrl,
   printerStateLabel,
   recordsByKey
 } from '../src/finishPrintStatus.js';
+
+test('un 3MF pendiente no hereda el error ni el nombre de la impresión anterior', () => {
+  const pending = { taskId: 'new-task', deviceName: 'device', file: { kind: '3mf', name: 'Caja.3mf' } };
+  const old = { deviceName: 'device', connected: true, printId: 'old', state: 4,
+    printError: 42, gcodeName: 'tetra', canStop: true };
+  const preparing = pendingProjectStatus(old, pending);
+  assert.equal(preparing.stateLabel, 'Preparando 3MF');
+  assert.equal(preparing.gcodeName, 'Caja.3mf');
+  assert.equal(preparing.printError, 0);
+  assert.equal(preparing.canStop, false);
+  assert.equal(preparing.printId, '');
+  assert.equal(pendingProjectStatus({ ...old, deviceName: 'other' }, pending).printError, 42);
+  const record = { printId: 'new', printState: 1, stateLabel: 'Imprimiendo', active: true, printError: 0 };
+  const printing = pendingProjectStatus(old, pending, 'new', record);
+  assert.equal(printing.preparing, false);
+  assert.equal(printing.state, 1);
+  assert.equal(printing.printId, 'new');
+  assert.equal(printing.gcodeName, 'Caja.3mf');
+  const failed = pendingProjectStatus(old, pending, 'new', { ...record, printState: 3, printError: 7 });
+  assert.equal(failed.printError, 7);
+  const offline = pendingProjectStatus({ ...old, connected: false }, pending, 'new', record);
+  assert.equal(offline.stateLabel, 'Desconectada');
+  assert.equal(offline.active, false);
+});
 
 test('distingue una sesión no iniciada de un fallo del Banco de trabajo', () => {
   assert.equal(looksLikePrinterLogin({ url: 'https://www.crealitycloud.com/es/login?redirect=workbench' }), true);

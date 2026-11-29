@@ -543,7 +543,7 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
     const config = await readConfig();
     const task = config.tasks.finishPrint;
     const profiles = normalizeFinishPrintProfiles(task);
-    const statuses = await readPrinterStatuses(finishPrintKnownPrinters(profiles, task));
+    const statuses = await readPrinterStatuses(finishPrintKnownPrinters(profiles, task), task.pendingVerification);
     let changed = false;
     for (const status of statuses) {
       const profile = profiles.find((item) => item.printerName === status.printerName
@@ -570,7 +570,8 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
         || pending.printerName === status.printerName
       ));
       if (status.pending) {
-        status.canStop = Boolean(status.telemetryId);
+        status.canStop = !status.preparing && status.connected !== false && Boolean(status.telemetryId)
+          && (pending.file?.kind !== '3mf' || status.canStop);
         if (!status.gcodeName) status.gcodeName = pending.file?.name || '';
       }
     }

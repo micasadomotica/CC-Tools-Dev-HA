@@ -2141,7 +2141,7 @@ function renderFinishPrinterStatuses() {
     const showProgress = printer.active || successfullyFinished;
     const progressMarkup = showProgress
       ? `<span style="width:${progress}%"></span><strong><small>${printer.active ? `Restante: ${escapeHtml(formatDuration(printer.remainingSeconds))}` : 'Finalizada'}</small><b>${Math.round(progress)}%</b></strong>`
-      : '<em>Sin impresión en curso</em>';
+      : printer.preparing && !disconnected ? '<em>Esperando al Banco de trabajo</em>' : '<em>Sin impresión en curso</em>';
     const pauseLabel = printer.paused ? 'Reanudar impresión' : 'Pausar impresión';
     const pauseIcon = printer.paused
       ? '<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M424.4 214.7 72.4 6.6C43.8-10.3 0 6.1 0 47.9V464c0 37.5 40.7 60.6 72.4 41.3l352-208c31.4-18.5 31.5-64.1 0-82.6z"/></svg>'
@@ -2178,7 +2178,7 @@ function renderFinishPrinterStatuses() {
       <div class="finish-printer-image">${image}</div>
       <div class="finish-printer-status-content">
         <div class="finish-printer-status-heading">
-          <div class="finish-printer-status-title"><h4>${escapeHtml(printer.printerName)}</h4>${gen2 ? '<span class="finish-printer-state">Gen2</span>' : ''}<span class="finish-printer-state">${disconnected ? 'Desconectado' : printer.connected === true ? 'En línea' : 'Conexión desconocida'}</span><span class="finish-printer-state" ${disconnected ? 'hidden' : ''}>${escapeHtml(`${printer.stateLabel || 'No disponible'}${printer.pending && !printer.active ? ' · verificación pendiente' : ''}`)}</span>${hasError ? '<button class="finish-printer-error-badge" type="button" data-printer-error title="Ver detalle del error">Error</button>' : ''}</div>
+          <div class="finish-printer-status-title"><h4>${escapeHtml(printer.printerName)}</h4>${gen2 ? '<span class="finish-printer-state">Gen2</span>' : ''}<span class="finish-printer-state">${disconnected ? 'Desconectado' : printer.connected === true ? 'En línea' : 'Conexión desconocida'}</span><span class="finish-printer-state" ${disconnected ? 'hidden' : ''}>${escapeHtml(`${printer.stateLabel || 'No disponible'}${printer.pending && !printer.active && !printer.preparing ? ' · verificación pendiente' : ''}`)}</span>${hasError ? '<button class="finish-printer-error-badge" type="button" data-printer-error title="Ver detalle del error">Error</button>' : ''}</div>
           <div class="finish-printer-progress ${showProgress ? '' : 'is-empty'}" ${showProgress ? `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"` : 'role="status"'}>${progressMarkup}</div>
         </div>
         <div class="finish-printer-operation-row">
