@@ -249,6 +249,8 @@ const fields = {
   designsFilterLike: $('#designs-filter-like'),
   designsFilterCollection: $('#designs-filter-collection'),
   designsFilterComment: $('#designs-filter-comment'),
+  designsFilterBoost: $('#designs-filter-boost'),
+  designsFilterProfile: $('#designs-filter-profile'),
   designsFilterFavoriteAuthor: $('#designs-filter-favorite-author'),
   toolConfigModal: $('#tool-config-modal'),
   modelsConfigModal: $('#models-config-modal'),
@@ -2710,7 +2712,7 @@ async function loadDesigns(page = state.designs.page) {
 }
 
 function emptyDesignFilters() {
-  return { from: '', to: '', like: 'all', collection: 'all', comment: 'all', favoriteAuthor: 'all' };
+  return { from: '', to: '', like: 'all', collection: 'all', comment: 'all', boost: 'all', profile: 'all', favoriteAuthor: 'all' };
 }
 
 function readDesignFilters() {
@@ -2720,6 +2722,8 @@ function readDesignFilters() {
     like: fields.designsFilterLike.value,
     collection: fields.designsFilterCollection.value,
     comment: fields.designsFilterComment.value,
+    boost: fields.designsFilterBoost.value,
+    profile: fields.designsFilterProfile.value,
     favoriteAuthor: fields.designsFilterFavoriteAuthor.value
   };
 }
@@ -2730,6 +2734,8 @@ function setDesignFilterFields(filters) {
   fields.designsFilterLike.value = filters.like || 'all';
   fields.designsFilterCollection.value = filters.collection || 'all';
   fields.designsFilterComment.value = filters.comment || 'all';
+  fields.designsFilterBoost.value = filters.boost || 'all';
+  fields.designsFilterProfile.value = filters.profile || 'all';
   fields.designsFilterFavoriteAuthor.value = filters.favoriteAuthor || 'all';
 }
 
@@ -2738,6 +2744,8 @@ function designFiltersAreActive(filters = state.designs.filters) {
     || filters?.like !== 'all'
     || filters?.collection !== 'all'
     || filters?.comment !== 'all'
+    || (filters?.boost || 'all') !== 'all'
+    || (filters?.profile || 'all') !== 'all'
     || filters?.favoriteAuthor !== 'all');
 }
 

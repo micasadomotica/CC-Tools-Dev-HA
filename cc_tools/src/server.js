@@ -1246,6 +1246,8 @@ app.get('/api/designs', async (req, res) => {
     like: String(req.query.like || 'all'),
     collection: String(req.query.collection || 'all'),
     comment: String(req.query.comment || 'all'),
+    boost: String(req.query.boost || 'all'),
+    profile: String(req.query.profile || 'all'),
     favoriteAuthor: String(req.query.favoriteAuthor || 'all'),
     timezone: config.timezone || 'Europe/Madrid'
   };
