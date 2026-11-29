@@ -70,7 +70,7 @@ export function discoverGcodeFiles(printer = {}) {
   if (!printerInterName || !Number.isFinite(deviceType)) {
     throw discoveryError(
       'FINISH_PRINT_PRINTER_METADATA_REQUIRED',
-      'Actualiza las impresoras y vuelve a seleccionar la impresora virtual.'
+      'Actualiza las impresoras y vuelve a seleccionar la impresora.'
     );
   }
 

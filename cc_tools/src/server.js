@@ -679,7 +679,7 @@ app.post('/api/tasks/finish-print/run', async (req, res) => {
     res.status(409).json({
       ok: false,
       error: error.code || 'FINISH_PRINT_EXECUTION_FAILED',
-      message: error.message || 'No se pudo iniciar la impresión virtual.'
+      message: error.message || 'No se pudo iniciar la impresión.'
     });
   }
 });
@@ -717,7 +717,7 @@ app.post('/api/tasks/finish-print/run-selected', async (req, res) => {
     res.status(409).json({
       ok: false,
       error: error.code || 'FINISH_PRINT_EXECUTION_FAILED',
-      message: error.message || 'No se pudo iniciar la impresión virtual.'
+      message: error.message || 'No se pudo iniciar la impresión.'
     });
   }
 });

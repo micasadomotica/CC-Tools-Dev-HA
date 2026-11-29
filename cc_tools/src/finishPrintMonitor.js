@@ -163,8 +163,8 @@ export async function checkPendingFinishPrint() {
       : freshConfig.telegram.notifyOnFinishPrintError !== false;
     if (notificationEnabled) {
       const message = credited
-        ? `🎉 CC Tools Dev: Impresión virtual completada\n${file.name || 'G-code'}\nRecompensa verificada.`
-        : `❌ CC Tools Dev: Impresión virtual sin recompensa\n${file.name || 'G-code'}\nSe conserva el archivo seleccionado. Revisa la impresión y su recompensa.`;
+        ? `🎉 CC Tools Dev: Impresión completada\n${file.name || 'G-code'}\nRecompensa verificada.`
+        : `❌ CC Tools Dev: Impresión sin recompensa\n${file.name || 'G-code'}\nSe conserva el archivo seleccionado. Revisa la impresión y su recompensa.`;
       await sendTelegram(freshConfig, message).catch((error) => {
         console.error('[telegram]', error.message);
       });

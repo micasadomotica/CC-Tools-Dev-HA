@@ -2475,7 +2475,7 @@ function renderFinishFiles(files, selectedFiles = []) {
     const usage = document.createElement('strong');
     usage.className = `finish-file-usage ${usageCount < 50 ? 'is-low' : usageCount <= 100 ? 'is-medium' : 'is-high'}`;
     usage.textContent = `x${usageCount}`;
-    usage.title = usageCount === 1 ? '1 impresión virtual' : `${usageCount} impresiones virtuales`;
+    usage.title = usageCount === 1 ? '1 impresión' : `${usageCount} impresiones`;
     usage.setAttribute('aria-label', usage.title);
     label.append(input, text, duration, usage);
     fields.finishFilesList.append(label);

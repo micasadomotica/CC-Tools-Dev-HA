@@ -49,7 +49,7 @@ export function validatePrintCheck(response, context = {}) {
   if (Number(response?.result?.printable) !== 1) {
     throw printCheckError(
       'FINISH_PRINT_NOT_PRINTABLE',
-      'El G-code seleccionado no se puede imprimir en la impresora virtual.',
+      'El G-code seleccionado no se puede imprimir en la impresora.',
       response,
       context
     );
@@ -134,7 +134,7 @@ export function executeVirtualPrint({
   const fileName = String(file?.name || '').trim();
   const normalizedDeviceName = String(deviceName || '').trim();
   if (!normalizedDeviceName) {
-    throw executionError('FINISH_PRINT_DEVICE_REQUIRED', 'Actualiza las impresoras y vuelve a guardar la impresora virtual.');
+    throw executionError('FINISH_PRINT_DEVICE_REQUIRED', 'Actualiza las impresoras y vuelve a guardar la impresora.');
   }
   if (!gcodeId || !fileName) {
     throw executionError('FINISH_PRINT_GCODE_ID_REQUIRED', 'Actualiza los archivos G-code y vuelve a guardar la selección.');
