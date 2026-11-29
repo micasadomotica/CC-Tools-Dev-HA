@@ -75,7 +75,17 @@ El usuario propuso (29/11/2026) usar el filtro de la comunidad como fuente de ca
 
 Posibles usos: alimentar «Valorar perfil impresión» cuando no queden perfiles sin valorar en los diseños descargados, o hacer que Descubrir diseños priorice modelos con perfil para la impresora elegida. Hay que capturar qué llamada a la API hace esa página.
 
+## Cuenta no miembro (captura del 29/11/2026)
+
+Perfil «PETG | Every printer!» (K2 Plus) del modelo «Creality Printer Scraper Tool», enviado a la impresora virtual «HAb - Ender-3 V3» de esa cuenta.
+
+- **`getUserSliceRight`** devuelve `{"isVip": false, "sliceUserRight": {"isVip": false, "year": "2026", "month": "11", "remainingSpeedUpCount": 2, "usedSpeedUpCount": 1}}`.
+  - Los no miembros tienen **3 laminados acelerados al mes**. La web lo avisa: «Non-members have N trial uses left this month».
+- **El flujo es el mismo** que con la cuenta miembro: `createConvenientPrint` con `isSpeedUp: true`, `fileKey` del 3MF adaptado y `processPreset` de la Ender-3 V3. La impresión arrancó.
+- **Descarga del 3MF:** `3mfDownload` devuelve una URL de `oss-us-east-1.aliyuncs.com`, sin acelerar (con la cuenta miembro, `oss-accelerate`). La primera vez falló con «Model download failed» y «Retry» no la recuperó, hubo que **recargar la página**. El módulo debe reintentar recargando.
+- **Sin comprobar:** qué pasa con `remainingSpeedUpCount: 0`, es decir, si se envía con `isSpeedUp: false` y lamina sin acelerar o si la web lo bloquea. El módulo debería leer `getUserSliceRight` antes de lanzar y avisar si no quedan laminados acelerados.
+
 ## Pendiente
 
-- **Cuenta no miembro:** respuesta de `getUserSliceRight` y comportamiento al agotar los 3 usos de laminado acelerado (si sigue laminando sin acelerar o lo bloquea).
+- **Cuenta no miembro con 0 laminados acelerados:** comprobar si se puede seguir imprimiendo.
 - **Perfil hecho para la Ender-3 V3** (`pInternalName` F001): comprobar si se salta el paso de adaptar y subir el 3MF.
