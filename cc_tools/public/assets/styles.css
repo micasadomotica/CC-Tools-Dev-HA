@@ -4857,6 +4857,16 @@ textarea {
   font-size: 0.9rem;
 }
 
+.comment-library-item.ratemake-comment-item {
+  grid-template-columns: minmax(0, 1fr) auto 32px;
+  align-items: start;
+}
+
+.ratemake-comment-item .comment-library-copy strong {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* «Impresiones y puntuación» links stay inactive until the Creality user is known. */
 .print-record-link[aria-disabled="true"] {
   pointer-events: none;
