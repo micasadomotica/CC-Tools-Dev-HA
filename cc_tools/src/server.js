@@ -50,7 +50,10 @@ import {
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
-import { checkDesignPrintProfiles } from './designPrintProfileCheck.js';
+import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
+import { gen2PrinterProfiles, rateProfilePrinter } from './rateProfilePrinter.js';
+import { normalizeRatingComments } from './rateProfileComments.js';
+import { startRateProfileMonitor, stopRateProfileMonitor } from './rateProfileMonitor.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles, parseFavoriteProfileUrl } from './favoriteProfiles.js';
@@ -115,6 +118,7 @@ const shutdown = installShutdownHandlers({
   server,
   stopWork: () => {
     stopFinishPrintMonitor();
+    stopRateProfileMonitor();
     stopFavoriteModelIndex();
     stopDesignMetadataRepair();
     return stopScheduler();
@@ -831,6 +835,19 @@ app.post('/api/tasks/makenow/refresh-capacity', async (_req, res) => {
   }
 });
 
+app.post('/api/tasks/ratemake/run', async (req, res) => {
+  try {
+    const result = await runTaskNow('rateMake', 'manual');
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(409).json({
+      ok: false,
+      error: error.code || 'RATEMAKE_EXECUTION_FAILED',
+      message: error.message || 'No se pudo ejecutar «Valorar perfil impresión». Revisa el diagnóstico en Logs.'
+    });
+  }
+});
+
 app.post('/api/tasks/makenow/run', async (req, res) => {
   try {
     const result = await runTaskNow('makeNow', 'manual');
@@ -901,6 +918,10 @@ app.patch('/api/config', async (req, res) => {
     config.telegram.notifyOnMakeNow = input.telegram.notifyOnMakeNow !== false;
     config.telegram.notifyOnMakeNowError = input.telegram.notifyOnMakeNowError !== false;
     config.telegram.notifyOnMakeNowToolFull = input.telegram.notifyOnMakeNowToolFull !== false;
+    config.telegram.notifyOnRateMake = input.telegram.notifyOnRateMake !== false;
+    config.telegram.notifyOnRateMakeError = input.telegram.notifyOnRateMakeError !== false;
+    config.telegram.notifyOnRateMakeWarning = input.telegram.notifyOnRateMakeWarning !== false;
+    config.telegram.notifyOnDesignCompleted = input.telegram.notifyOnDesignCompleted !== false;
     config.telegram.notifyOnModelBoost = input.telegram.notifyOnModelBoost !== false;
     config.telegram.notifyOnModelBoostError = input.telegram.notifyOnModelBoostError !== false;
     config.telegram.notifyOnShopRedemption = input.telegram.notifyOnShopRedemption !== false;
@@ -1070,13 +1091,20 @@ app.patch('/api/config', async (req, res) => {
 
   if (input.rateMake) {
     const task = config.tasks.rateMake;
-    // The rating action is not available yet: keep the schedule off.
-    task.enabled = false;
     task.windowStart = validClock(input.rateMake.windowStart, task.windowStart);
     task.windowEnd = validClock(input.rateMake.windowEnd, task.windowEnd);
     task.timezone = config.timezone || 'Europe/Madrid';
     task.dailyLimit = 2;
-    task.nextRunAt = '';
+    if (input.rateMake.printerProfileId !== undefined) {
+      // Only a gen2 printer saved in «Mis impresoras» can be chosen.
+      const requested = String(input.rateMake.printerProfileId || '').trim();
+      task.printerProfileId = gen2PrinterProfiles(config).some((profile) => profile.id === requested) ? requested : '';
+    }
+    if (input.rateMake.ratingScore !== undefined) task.ratingScore = clamp(Number(input.rateMake.ratingScore), 1, 5, 5);
+    if (Array.isArray(input.rateMake.ratingComments)) task.ratingComments = normalizeRatingComments(input.rateMake.ratingComments, task.ratingComments);
+    // The schedule needs a gen2 printer to print the profiles on.
+    if (input.rateMake.enabled !== undefined) task.enabled = Boolean(input.rateMake.enabled) && Boolean(rateProfilePrinter(config));
+    task.nextRunAt = task.enabled ? scheduleNextRun(task) : '';
   }
 
   if (input.modelBoosts) {
@@ -1242,6 +1270,10 @@ app.get('/api/designs', async (req, res) => {
     designs: designs.slice(start, start + pageSize),
     favoriteDesigns
   });
+});
+
+app.get('/api/designs/print-profiles/pending', async (_req, res) => {
+  res.json({ ok: true, pending: designsNeedingProfileCheck(await readDesigns()).length });
 });
 
 app.post('/api/designs/print-profiles/check', async (req, res) => {
@@ -1532,6 +1564,7 @@ await recoverStalePendingFinishPrint();
 if (!shutdown.isStopping()) {
   startScheduler();
   startFinishPrintMonitor();
+  startRateProfileMonitor(runTaskNow);
   startFavoriteModelIndex();
   startDesignMetadataRepair();
   server.listen(port, host, () => {

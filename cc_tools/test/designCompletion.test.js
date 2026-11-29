@@ -14,16 +14,18 @@ const allGreen = {
   printProfiles: [ender('a', 5)]
 };
 
+const F001 = ['F001'];
+
 test('un diseño con todas las columnas en verde está completado', () => {
-  assert.equal(designIsCompleted(allGreen), true);
+  assert.equal(designIsCompleted(allGreen, F001), true);
 });
 
 test('falta cualquier columna: no está completado', () => {
   for (const field of ['likeCompleted', 'collectionCompleted', 'commentCompleted']) {
-    assert.equal(designIsCompleted({ ...allGreen, [field]: false }), false, field);
+    assert.equal(designIsCompleted({ ...allGreen, [field]: false }, F001), false, field);
   }
-  assert.equal(designIsCompleted({ ...allGreen, boostCount: 0 }), false);
-  assert.equal(designIsCompleted({ ...allGreen, indexedOnly: true }), false);
+  assert.equal(designIsCompleted({ ...allGreen, boostCount: 0 }, F001), false);
+  assert.equal(designIsCompleted({ ...allGreen, indexedOnly: true }, F001), false);
 });
 
 test('perfil: sin perfiles cuenta como completo; sin comprobar, no', () => {
@@ -32,11 +34,18 @@ test('perfil: sin perfiles cuenta como completo; sin comprobar, no', () => {
   assert.equal(designProfileCompleted({}), false);
 });
 
-test('perfil: hace falta una valoración tuya y ningún perfil de Ender-3 V3 sin valorar', () => {
-  assert.equal(designProfileCompleted({ printProfiles: [ender('a')] }), false);
-  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5), ender('b')] }), false);
-  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5), k2Only('b')] }), true);
-  assert.equal(designProfileCompleted({ printProfiles: [ender('a')], ratedProfileIds: ['a'] }), true);
+test('perfil: hace falta una valoración tuya y ningún perfil de la impresora elegida sin valorar', () => {
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a')] }, F001), false);
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5), ender('b')] }, F001), false);
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5), k2Only('b')] }, F001), true);
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a')], ratedProfileIds: ['a'] }, F001), true);
+  // Con una K2 Plus (F008) elegida, el perfil sin valorar de K2 Plus impide borrar.
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5), k2Only('b')] }, ['F008']), false);
+});
+
+test('sin impresora gen2 elegida no se borran diseños con perfil, sí los que no tienen', () => {
+  assert.equal(designProfileCompleted({ printProfiles: [ender('a', 5)] }, []), false);
+  assert.equal(designIsCompleted({ ...allGreen, printProfiles: [] }, []), true);
 });
 
 test('los diseños de autores favoritos se separan del resto conservando el orden', () => {

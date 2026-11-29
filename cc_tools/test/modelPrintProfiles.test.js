@@ -64,6 +64,7 @@ test('lee los perfiles de impresión y el modelGroupId del payload de Nuxt', () 
     printerInternalName: 'F008',
     supportInternalNames: ['F039', 'F008', 'F001'],
     canPrint: true,
+    plateCount: 0,
     score: 5,
     myScore: 0
   });
@@ -83,12 +84,15 @@ test('la valoración propia sale de las reseñas con el userId del usuario, no d
   assert.equal(otherUser.myScore, 0);
 });
 
-test('un perfil es compatible con la Ender-3 V3 si su lista de impresoras incluye F001', () => {
+test('un perfil es compatible con una impresora si su lista de impresoras incluye su código interno', () => {
   const [k2, ender] = parseModelPrintProfiles(nuxtData);
-  assert.equal(profileSupportsPrinter(k2), true);
-  assert.equal(profileSupportsPrinter(ender), true);
-  assert.equal(profileSupportsPrinter({ ...k2, supportInternalNames: ['F008'] }), false);
-  assert.equal(profileSupportsPrinter({ ...ender, canPrint: false }), false);
+  assert.equal(profileSupportsPrinter(k2, 'F001'), true);
+  assert.equal(profileSupportsPrinter(ender, 'F001'), true);
+  assert.equal(profileSupportsPrinter(ender, 'F008'), false);
+  assert.equal(profileSupportsPrinter(k2, 'F008'), true);
+  assert.equal(profileSupportsPrinter({ ...k2, supportInternalNames: ['F008'] }, 'F001'), false);
+  assert.equal(profileSupportsPrinter({ ...ender, canPrint: false }, 'F001'), false);
+  assert.equal(profileSupportsPrinter(ender, ''), false);
 });
 
 test('valorado por alguien (score) y valorado por mí (myScore o lista local)', () => {

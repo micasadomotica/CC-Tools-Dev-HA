@@ -103,12 +103,16 @@ const DEFAULT_CONFIG = {
     notifyOnModelBoostError: true,
     notifyOnShopRedemption: true,
     notifyOnShopRedemptionError: true,
-    notifyOnShopOrderShipped: true
+    notifyOnShopOrderShipped: true,
+    notifyOnRateMake: true,
+    notifyOnRateMakeError: true,
+    notifyOnRateMakeWarning: true,
+    notifyOnDesignCompleted: true
   },
   tasks: {
     // "Valorar perfil impresión" (Creality's daily task "Add Make"). The action is not
     // implemented yet: the schedule stays off and only the window is stored.
-    rateMake: { enabled: false, dailyLimit: 2, windowStart: '08:00', windowEnd: '22:00', timezone: 'Europe/Madrid', nextRunAt: '', lastRunAt: '', lastStatus: 'never', lastMessage: '' },
+    rateMake: { enabled: false, dailyLimit: 2, windowStart: '08:00', windowEnd: '22:00', timezone: 'Europe/Madrid', nextRunAt: '', lastRunAt: '', lastStatus: 'never', lastMessage: '', printerProfileId: '', pending: null, skippedProfileIds: [], ratingScore: 5, ratingComments: [] },
     uploadDesigns: { enabled: false, cleanupEnabled: false, projectUploadCancelled: false, cleanupCheckedDay: '', dailyLimit: 5, windowStart: '08:00', windowEnd: '12:00', timezone: 'Europe/Madrid', accountId: '', nextRunAt: '', lastRunAt: '', lastStatus: 'never', lastMessage: '' },
     creality: {
       enabled: false,
@@ -601,6 +605,22 @@ export async function updateDesignMetadata(designId, metadata = {}, ownUserId = 
     if (ownerUserId) {
       design.ownerUserId = ownerUserId;
       design.isOwnModel = ownerUserId === String(ownUserId || '').trim();
+    }
+    await writeJsonAtomic(DESIGNS_PATH, designs);
+    return design;
+  });
+}
+
+// Records that the user rated a print profile of a design («Valorar perfil impresión»).
+export async function markDesignProfileRated(designId, profileId, score = 5) {
+  return enqueue('designs', async () => {
+    const designs = await readDesignsInternal(false);
+    const design = designs.find((item) => item.id === designId);
+    if (!design) return null;
+    const id = String(profileId || '');
+    design.ratedProfileIds = [...new Set([...(Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : []), id])];
+    if (Array.isArray(design.printProfiles)) {
+      design.printProfiles = design.printProfiles.map((profile) => (profile.id === id ? { ...profile, myScore: score } : profile));
     }
     await writeJsonAtomic(DESIGNS_PATH, designs);
     return design;

@@ -4,9 +4,11 @@ import { uploadLibrary } from './uploadDesignLibrary.js';
 import { synchronizeDailyProgress, pauseProgressSync, waitForProgressSync } from './progressSync.js';
 import { runUploadDesigns } from './uploadDesignTask.js';
 import { runMakeNow } from './makeNowTask.js';
+import { runRateProfile } from './rateProfileTask.js';
 import { MAKENOW_HOME } from './makeNowProjects.js';
 import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
 import { designIsCompleted } from './designCompletion.js';
+import { rateProfileInternalNames } from './rateProfilePrinter.js';
 import { runCrealityCheckin } from './crealityTask.js';
 import { runModelDownloads } from './modelDownloadTask.js';
 import { actionInfo, runModelAction } from './modelActionTask.js';
@@ -48,7 +50,7 @@ import { attemptAutomaticSessionRecovery, sessionClosedNotification } from './se
 import { challengeClock, browserChallengeState } from './browserChallenge.js';
 import { withBrowserTrace } from './browserTrace.js';
 
-const TASK_IDS = ['creality', 'finishPrint', 'modelDownloads', 'comments', 'modelBoosts', 'modelLikes', 'modelCollections', 'makeNow', 'uploadDesigns'];
+const TASK_IDS = ['creality', 'finishPrint', 'modelDownloads', 'comments', 'modelBoosts', 'modelLikes', 'modelCollections', 'makeNow', 'uploadDesigns', 'rateMake'];
 const MIN_AUTOMATION_GAP_MINUTES = 10;
 const SECURITY_CHALLENGE_RECHECK_MS = 5 * 60 * 1000;
 let securityChallengeRecheckRunning = false;
@@ -102,9 +104,14 @@ const DESIGN_TASK_IDS = new Set(['modelDownloads', 'comments', 'modelBoosts', 'm
 // not downloaded again. Never fails the task that triggered it.
 export async function removeCompletedDesigns() {
   try {
-    const removed = await excludeCompletedDesigns(designIsCompleted);
+    const internalNames = rateProfileInternalNames(await readConfig());
+    const removed = await excludeCompletedDesigns((design) => designIsCompleted(design, internalNames));
     if (removed.length) {
       console.log(`[designs] ${removed.length} diseño(s) completado(s) quitado(s) de la lista: ${removed.map((design) => design.title).join(', ')}`);
+      const config = await readConfig();
+      if (config.telegram?.notifyOnDesignCompleted !== false) {
+        await sendTelegram(config, completedDesignsNotification(removed)).catch((error) => console.error('[telegram]', error.message));
+      }
     }
     return removed;
   } catch (error) {
@@ -843,6 +850,21 @@ export function updateNextRunAfterExecution(taskConfig, taskId, source, result, 
     return;
   }
 
+  if (taskId === 'rateMake') {
+    // The monitor only rates finished prints: it keeps the schedule. A launch, a rating
+    // or a print still running leave the day open for the next profile (2 a day).
+    if (source === 'monitor') return;
+    const status = result.details?.rateProfile?.status;
+    const reason = result.details?.reason;
+    if (status === 'launched' || status === 'rated' || [
+      'RATE_PROFILE_PRINTING', 'RATE_PROFILE_RECORD_PENDING', 'RATE_PROFILE_NOT_AVAILABLE',
+      'RATE_PROFILE_PRINTER_BUSY', 'RATE_PROFILE_PRINT_FAILED'
+    ].includes(reason)) {
+      taskConfig.nextRunAt = scheduleNextRunInCurrentWindow(taskConfig, now, status === 'rated' ? 5 : 30);
+      return;
+    }
+  }
+
   if (result.details?.retryableToday) {
     taskConfig.nextRunAt = scheduleNextRunInCurrentWindow(taskConfig, now, 60);
     return;
@@ -1098,6 +1120,7 @@ function taskDisplayName(taskId) {
     modelLikes: 'Dar me gusta',
     uploadDesigns: 'Subir diseños',
     makeNow: 'Crear un proyecto',
+    rateMake: 'Valorar perfil impresión',
     modelCollections: 'Añadir a la colección',
     shopOrders: 'Seguimiento de pedidos',
     shopRedemption: 'Canje de objetivo'
@@ -1346,7 +1369,7 @@ async function executePendingTask(taskId, taskConfig, options, config) {
       details: { reason: 'BOOST_DAILY_LIMIT', synchronized: true, dailyCount: progress.counters.modelBoosts } };
   }
   if (!(taskId === 'makeNow' && options.source === 'manual')
-    && !options.cleanupOnly && !options.refreshCapacityOnly && progress.counters[taskId] > 0 && progress.remaining[taskId] === 0) {
+    && !options.cleanupOnly && !options.refreshCapacityOnly && !options.rateOnly && progress.counters[taskId] > 0 && progress.remaining[taskId] === 0) {
     return { success: true, skipped: true, message: 'El objetivo diario ya está completado según el progreso sincronizado.',
       details: { synchronized: true, dailyCount: progress.counters[taskId] } };
   }
@@ -1365,6 +1388,7 @@ function executeTask(taskId, taskConfig, options, config) {
   const ownershipOptions = { ...options, ownUserId: config.crealityProfile?.userId || '' };
   if (taskId === 'uploadDesigns') return runUploadDesigns(taskConfig, ownershipOptions);
   if (taskId === 'makeNow') return runMakeNow(taskConfig, options);
+  if (taskId === 'rateMake') return runRateProfile(taskConfig, options);
   if (taskId === 'creality') return runCrealityCheckin({ ...options, timezone: taskConfig.timezone });
   if (taskId === 'finishPrint') {
     return startVirtualPrint(options.finishPrintSelection
@@ -1409,6 +1433,13 @@ function formatRunMessage(taskId, status, result) {
 }
 
 export async function notifyTaskResult(config, taskId, status, result, healthEvent = {}) {
+  if (taskId === 'rateMake' && status === 'skipped') {
+    const warning = rateProfileWarning(result);
+    if (warning && config.telegram.notifyOnRateMakeWarning !== false) {
+      await sendTelegram(config, warning).catch((error) => console.error('[telegram]', error.message));
+    }
+    return;
+  }
   if (status === 'skipped') return;
 
 
@@ -1452,6 +1483,22 @@ export async function notifyTaskResult(config, taskId, status, result, healthEve
       await sendTelegram(config, '❌ CC Tools Dev: Falló Subir un diseño\n' +
         (failures.map(item => `${item.name || 'Diseño'}: ${item.message || item.error || 'Error desconocido'}`).join('\n') || result.message || 'Revisa el Log.'))
         .catch(error => console.error('[telegram]', error.message));
+    }
+    return;
+  }
+
+  if (taskId === 'rateMake') {
+    const notify = status === 'success' ? config.telegram.notifyOnRateMake : config.telegram.notifyOnRateMakeError;
+    if (notify !== false) {
+      const launched = result.details?.rateProfile?.status === 'launched';
+      const icon = status !== 'success' ? '❌' : launched ? '🖨️' : '⭐';
+      await sendTelegram(config, `${icon} CC Tools Dev: ${result.message || 'Valorar perfil impresión fallido. Revisa el Log.'}`)
+        .catch((error) => console.error('[telegram]', error.message));
+    }
+    const quota = result.details?.rateProfile?.sliceRight;
+    if (quota && !quota.isVip && quota.remainingSpeedUpCount === 0 && config.telegram.notifyOnRateMakeWarning !== false) {
+      await sendTelegram(config, '⚠️ CC Tools Dev: Se han agotado los laminados acelerados de este mes (cuenta no miembro de Creality Cloud). Las próximas impresiones de perfiles pueden tardar más o no laminarse.')
+        .catch((error) => console.error('[telegram]', error.message));
     }
     return;
   }
@@ -1970,7 +2017,22 @@ function shouldNotifyIncident(config, taskId) {
   if (taskId === 'modelBoosts') return config.telegram.notifyOnModelBoostError !== false;
   if (taskId === 'modelCollections') return config.telegram.notifyOnModelCollectionError !== false;
   if (taskId === 'uploadDesigns') return config.telegram.notifyOnUploadDesignError !== false;
+  if (taskId === 'rateMake') return config.telegram.notifyOnRateMakeError !== false;
   return false;
+}
+
+// Skipped runs of «Valorar perfil impresión» that need the user: nothing left to print.
+export function rateProfileWarning(result = {}) {
+  if (result.details?.reason === 'RATE_PROFILE_NO_CANDIDATE') return `⚠️ CC Tools Dev: ${result.message}`;
+  return '';
+}
+
+export function completedDesignsNotification(designs = []) {
+  if (!designs.length) return '';
+  const titles = designs.slice(0, 15).map((design) => `• ${design.title || 'Diseño sin título'}`);
+  if (designs.length > 15) titles.push(`… y ${designs.length - 15} más`);
+  const heading = designs.length === 1 ? 'Diseño completado quitado' : `${designs.length} diseños completados quitados`;
+  return [`✅ CC Tools Dev: ${heading} de la lista (Me gusta, Colección, Comentario, Boost y Perfil en verde)`, ...titles].join('\n');
 }
 
 function publicError(failure = {}) {

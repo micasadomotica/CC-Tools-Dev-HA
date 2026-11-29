@@ -166,8 +166,19 @@ const fields = {
   rateMakeWindowStart: $('#ratemake-window-start'),
   rateMakeWindowEnd: $('#ratemake-window-end'),
   rateMakeConfigModal: $('#ratemake-config-modal'),
+  rateMakeEnabled: $('#ratemake-enabled'),
+  rateMakeScore: $('#ratemake-score'),
+  rateMakeCommentsList: $('#ratemake-comments-list'),
+  rateMakeCommentText: $('#ratemake-comment-text'),
+  rateMakePrinter: $('#ratemake-printer'),
+  rateMakePrinterWarning: $('#ratemake-printer-warning'),
+  rateMakeCardWarning: $('#ratemake-card-warning'),
   notifyMakeNow: $('#notify-makenow'),
   notifyMakeNowError: $('#notify-makenow-error'),
+  notifyRateMake: $('#notify-ratemake'),
+  notifyRateMakeError: $('#notify-ratemake-error'),
+  notifyRateMakeWarning: $('#notify-ratemake-warning'),
+  notifyDesignCompleted: $('#notify-design-completed'),
   collectionsLastRun: $('#collections-last-run'),
   collectionsNextRun: $('#collections-next-run'),
   collectionsEnabled: $('#collections-enabled'),
@@ -802,13 +813,106 @@ fields.likesConfigModal.addEventListener('click', (event) => {
 fields.makeNowEnabled.addEventListener('change', async () => {
   if (await saveConfig({ includeMakeNow: true })) toast(fields.makeNowEnabled.checked ? 'Crear un proyecto activado.' : 'Crear un proyecto desactivado.');
 });
-$('#open-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = false; });
+$('#open-ratemake-config').addEventListener('click', () => {
+  const stored = state.config?.tasks?.rateMake?.ratingComments;
+  state.rateMakeComments = structuredClone(Array.isArray(stored) ? stored : []);
+  renderRateMakeComments();
+  fields.rateMakeConfigModal.hidden = false;
+});
 $('#close-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = true; });
 fields.rateMakeConfigModal.addEventListener('click', (event) => {
   if (event.target === fields.rateMakeConfigModal) fields.rateMakeConfigModal.hidden = true;
 });
+// Rating comments of «Valorar perfil impresión»: a plain list with a usage counter.
+function renderRateMakeComments() {
+  const comments = state.rateMakeComments || [];
+  fields.rateMakeCommentsList.innerHTML = comments.length ? '' : '<p class="muted">Sin comentarios: solo se pondrán las estrellas.</p>';
+  for (const comment of comments) {
+    const count = Math.max(0, Number(comment.usageCount) || 0);
+    const row = document.createElement('div');
+    row.className = 'comment-library-item ratemake-comment-item';
+    row.innerHTML = `
+      <div class="comment-library-copy"><strong title="${escapeHtml(comment.text)}">${escapeHtml(comment.text)}</strong></div>
+      <span class="comment-usage-badge" title="${escapeHtml(`Usado en ${count} valoración${count === 1 ? '' : 'es'}`)}">x${count}</span>
+      <button class="comment-delete-button" type="button" data-ratemake-comment-delete="${escapeHtml(comment.id)}" title="Eliminar comentario" aria-label="Eliminar comentario">×</button>
+    `;
+    fields.rateMakeCommentsList.append(row);
+  }
+}
+
+$('#add-ratemake-comment').addEventListener('click', () => {
+  const text = fields.rateMakeCommentText.value.trim();
+  if (!text) {
+    toast('Escribe un comentario.');
+    return;
+  }
+  state.rateMakeComments = [...(state.rateMakeComments || []), { id: createClientId('rating'), text, usageCount: 0 }];
+  fields.rateMakeCommentText.value = '';
+  renderRateMakeComments();
+});
+
+fields.rateMakeCommentsList.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-ratemake-comment-delete]');
+  if (!button) return;
+  state.rateMakeComments = (state.rateMakeComments || []).filter((comment) => comment.id !== button.dataset.ratemakeCommentDelete);
+  renderRateMakeComments();
+});
+
+// Before printing profiles, every downloaded design must have its print profiles read.
+// New downloads already have them; older ones are checked here (20 per request).
+async function ensureDesignProfilesChecked() {
+  const status = await api('/api/designs/print-profiles/pending');
+  const pending = Number(status?.pending) || 0;
+  if (!pending) return true;
+  const minutes = Math.max(1, Math.round((pending * 5) / 60));
+  if (!window.confirm(`Hay ${pending} diseños descargados sin comprobar. Antes de valorar perfiles se comprobarán todos (unos ${minutes} min). ¿Comprobarlos ahora?`)) return false;
+  let remaining = pending;
+  while (remaining > 0) {
+    toast(`Comprobando perfiles de impresión... quedan ${remaining}.`);
+    const result = await api('/api/designs/print-profiles/check', { method: 'POST', body: {} });
+    if (!result.ok) {
+      toast(errorMessage(result.error, result));
+      return false;
+    }
+    if (!result.checked && result.pending >= remaining) break;
+    remaining = Number(result.pending) || 0;
+  }
+  toast('Perfiles de impresión comprobados.');
+  if (typeof loadDesigns === 'function') await loadDesigns().catch(() => {});
+  return true;
+}
+
+fields.rateMakeEnabled.addEventListener('change', async () => {
+  if (fields.rateMakeEnabled.checked && !rateMakeSelectedPrinter()) {
+    fields.rateMakeEnabled.checked = false;
+    toast('Elige primero una impresora gen2 en la configuración de Valorar perfil impresión.');
+    return;
+  }
+  if (fields.rateMakeEnabled.checked && !(await ensureDesignProfilesChecked())) {
+    fields.rateMakeEnabled.checked = false;
+    return;
+  }
+  if (await saveConfig({ includeRateMake: true })) toast(fields.rateMakeEnabled.checked ? 'Valorar perfil impresión activado.' : 'Valorar perfil impresión desactivado.');
+});
+
+$('#run-ratemake-now').addEventListener('click', async () => {
+  if (!rateMakeSelectedPrinter()) {
+    toast('Elige primero una impresora gen2 de Mis impresoras.');
+    return;
+  }
+  if (!(await saveConfig({ includeRateMake: true }))) return;
+  if (!(await ensureDesignProfilesChecked())) return;
+  fields.rateMakeConfigModal.hidden = true;
+  await runWithProgress({
+    title: 'Valorar perfil impresión',
+    steps: ['Eligiendo un perfil sin valorar', 'Lanzando o valorando la impresión', 'Verificando'],
+    activeMessage: 'Si hay una impresión pendiente y ha terminado, se valora; si no, se lanza un perfil nuevo en FlowSlicer (puede tardar unos minutos)...',
+    endpoint: '/api/tasks/ratemake/run'
+  });
+});
+
 $('#save-ratemake-config').addEventListener('click', async () => {
-  if (await saveConfig({ includeRateMake: true })) toast('Horario de Valorar perfil impresión guardado.');
+  if (await saveConfig({ includeRateMake: true })) toast('Configuración de Valorar perfil impresión guardada.');
 });
 $('#open-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = false; });
 $('#close-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = true; });
@@ -1286,8 +1390,12 @@ async function saveConfig(options = {}) {
 
   if (options.includeRateMake) {
     body.rateMake = {
+      enabled: fields.rateMakeEnabled.checked,
       windowStart: fields.rateMakeWindowStart.value,
-      windowEnd: fields.rateMakeWindowEnd.value
+      windowEnd: fields.rateMakeWindowEnd.value,
+      printerProfileId: fields.rateMakePrinter.value,
+      ratingScore: Number(fields.rateMakeScore.value) || 5,
+      ratingComments: state.rateMakeComments || []
     };
   }
 
@@ -1353,6 +1461,10 @@ async function saveConfig(options = {}) {
       notifyOnMakeNowToolFull: fields.notifyMakeNowToolFull.checked,
       notifyOnMakeNow: fields.notifyMakeNow.checked,
       notifyOnMakeNowError: fields.notifyMakeNowError.checked,
+      notifyOnRateMake: fields.notifyRateMake.checked,
+      notifyOnRateMakeError: fields.notifyRateMakeError.checked,
+      notifyOnRateMakeWarning: fields.notifyRateMakeWarning.checked,
+      notifyOnDesignCompleted: fields.notifyDesignCompleted.checked,
       notifyOnModelBoost: fields.notifyModelBoost.checked,
       notifyOnModelBoostError: fields.notifyModelBoostError.checked,
       notifyOnShopRedemption: fields.notifyShopRedemption.checked,
@@ -3005,6 +3117,14 @@ function render() {
   renderLastExecution(fields.rateMakeLastRun, rateMake);
   fields.rateMakeWindowStart.value = rateMake.windowStart || '08:00';
   fields.rateMakeWindowEnd.value = rateMake.windowEnd || '22:00';
+  renderRateMakePrinter(rateMake);
+  fields.rateMakeScore.value = String(rateMake.ratingScore || 5);
+  if (fields.rateMakeConfigModal.hidden) {
+    state.rateMakeComments = structuredClone(Array.isArray(rateMake.ratingComments) ? rateMake.ratingComments : []);
+    renderRateMakeComments();
+  }
+  fields.rateMakeEnabled.checked = rateMake.enabled === true;
+  fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId);
@@ -3048,6 +3168,10 @@ function render() {
   fields.notifyMakeNowToolFull.checked = state.config.telegram.notifyOnMakeNowToolFull !== false;
   fields.notifyMakeNow.checked = state.config.telegram.notifyOnMakeNow !== false;
   fields.notifyMakeNowError.checked = state.config.telegram.notifyOnMakeNowError !== false;
+  fields.notifyRateMake.checked = state.config.telegram.notifyOnRateMake !== false;
+  fields.notifyRateMakeError.checked = state.config.telegram.notifyOnRateMakeError !== false;
+  fields.notifyRateMakeWarning.checked = state.config.telegram.notifyOnRateMakeWarning !== false;
+  fields.notifyDesignCompleted.checked = state.config.telegram.notifyOnDesignCompleted !== false;
   fields.notifyModelBoost.checked = state.config.telegram.notifyOnModelBoost !== false;
   fields.notifyModelBoostError.checked = state.config.telegram.notifyOnModelBoostError !== false;
   fields.notifyShopRedemption.checked = state.config.telegram.notifyOnShopRedemption !== false;
@@ -3071,6 +3195,7 @@ function renderNextExecutions() {
   fields.boostsNextRun.textContent = formatDate(next.modelBoosts);
   fields.likesNextRun.textContent = formatDate(next.modelLikes);
   fields.makeNowNextRun.textContent = formatDate(next.makeNow);
+  fields.rateMakeNextRun.textContent = formatDate(next.rateMake);
   fields.collectionsNextRun.textContent = formatDate(next.modelCollections);
 }
 
@@ -3116,6 +3241,8 @@ function notificationSuccessFields() {
     fields.notifyFinishPrint,
     fields.notifyComment,
     fields.notifyMakeNow,
+    fields.notifyRateMake,
+    fields.notifyDesignCompleted,
     fields.notifyModelCollection,
     fields.notifyUploadDesign,
     fields.notifyModelBoost,
@@ -3132,6 +3259,8 @@ function notificationErrorFields() {
     fields.notifyFinishPrintError,
     fields.notifyCommentError,
     fields.notifyMakeNowError,
+    fields.notifyRateMakeError,
+    fields.notifyRateMakeWarning,
     fields.notifyModelCollectionError,
     fields.notifyUploadDesignError,
     fields.notifyModelBoostError,
@@ -3333,6 +3462,7 @@ function renderCrealityProfile(profile = {}) {
     fields.crealityProfileLink.removeAttribute('href');
     fields.crealityProfileLink.setAttribute('aria-disabled', 'true');
   }
+  updatePrintRecordLinks(userId);
   if (!avatarUrl) {
     fields.crealityUserAvatarImage.hidden = true;
     fields.crealityUserAvatarImage.removeAttribute('src');
@@ -4510,6 +4640,36 @@ function boostStatusIcon(count) {
   return `<span class="design-status boost-status-icon is-static ${total ? 'is-done' : ''}" title="${title}" aria-label="${title}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 32C174 78 128 166 128 272v72l-56 56 40 40 64-40v56l48-32 32 56 32-56 48 32v-56l64 40 40-40-56-56v-72C384 166 338 78 256 32Zm0 112a48 48 0 1 1 0 96 48 48 0 0 1 0-96Z"></path></svg></span>`;
 }
 
+// Gen2 printers of «Mis impresoras» for «Valorar perfil impresión». Mirrors
+// src/rateProfilePrinter.js: with a single gen2 printer it is chosen automatically.
+function rateMakeGen2Printers() {
+  return finishPrintProfilesFromConfig()
+    .filter((profile) => isCxyGen2Printer(profile) && String(profile.printerInterName || '').trim());
+}
+
+function rateMakeSelectedPrinter() {
+  const printers = rateMakeGen2Printers();
+  const chosenId = String(state.config?.tasks?.rateMake?.printerProfileId || '');
+  return printers.find((profile) => profile.id === chosenId) || (printers.length === 1 ? printers[0] : null);
+}
+
+function renderRateMakePrinter(rateMake = {}) {
+  const printers = rateMakeGen2Printers();
+  const selected = rateMakeSelectedPrinter();
+  fields.rateMakePrinter.replaceChildren(...(printers.length ? printers : [null]).map((profile) => {
+    const option = document.createElement('option');
+    option.value = profile?.id || '';
+    option.textContent = profile
+      ? `${profile.printerName || profile.printerDeviceName || 'Impresora'} (${profile.printerModel || profile.printerInterName})`
+      : 'Sin impresoras gen2';
+    return option;
+  }));
+  fields.rateMakePrinter.value = selected?.id || '';
+  fields.rateMakePrinter.disabled = printers.length === 0;
+  fields.rateMakePrinterWarning.hidden = printers.length > 0;
+  fields.rateMakeCardWarning.hidden = printers.length > 0;
+}
+
 // Print profile («Configuración de impresión») of the design. Mirrors
 // designPrintProfileStar() in src/modelPrintProfiles.js: the fill says how many profiles
 // have ratings (empty / half / full) and green means at least one is rated by the user.
@@ -4521,8 +4681,11 @@ function printProfileStatusIcon(design = {}) {
   const ratedIds = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
   const byMe = (profile) => Number(profile?.myScore) > 0 || ratedIds.includes(profile?.id);
   const rated = (profile) => Number(profile?.score) > 0 || byMe(profile);
-  const fitsEnder3V3 = (profile) => profile?.canPrint !== false
-    && (profile?.printerInternalName === 'F001' || (profile?.supportInternalNames || []).includes('F001'));
+  const printer = rateMakeSelectedPrinter();
+  const printerCode = String(printer?.printerInterName || '').trim();
+  const printerLabel = printer ? (printer.printerName || printer.printerModel || printerCode) : '';
+  const fitsPrinter = (profile) => Boolean(printerCode) && profile?.canPrint !== false
+    && (profile?.printerInternalName === printerCode || (profile?.supportInternalNames || []).includes(printerCode));
   let fill;
   let mine = false;
   let title;
@@ -4535,11 +4698,14 @@ function printProfileStatusIcon(design = {}) {
   } else {
     const ratedCount = profiles.filter(rated).length;
     const mineCount = profiles.filter(byMe).length;
-    const compatible = profiles.filter(fitsEnder3V3).length;
+    const compatible = profiles.filter(fitsPrinter).length;
     fill = ratedCount === 0 ? 'empty' : ratedCount < profiles.length ? 'half' : 'full';
     mine = mineCount > 0;
     const plural = (count, word) => `${count} ${word}${count === 1 ? '' : (word.endsWith('l') ? 'es' : 's')}`;
-    title = `${plural(profiles.length, 'perfil')} de impresión (${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3): `
+    const compatibility = printer
+      ? `${compatible} compatible${compatible === 1 ? '' : 's'} con ${printerLabel}`
+      : 'sin impresora gen2 elegida';
+    title = `${plural(profiles.length, 'perfil')} de impresión (${compatibility}): `
       + `${ratedCount} con valoraciones, ${mineCount} valorado${mineCount === 1 ? '' : 's'} por ti`;
     const lines = profiles.map((profile) => `• ${profile.summary || profile.id}${byMe(profile) ? ' — valorado por ti' : rated(profile) ? ` — ${profile.score} ★` : ''}`);
     title += ['', ...lines].join(String.fromCharCode(10));
@@ -4625,3 +4791,16 @@ function escapeHtml(value) {
 }
 
 window.addEventListener('uploads-changed', () => refresh());
+
+// «Impresiones y puntuación» of the signed-in user (prints and their ratings).
+function updatePrintRecordLinks(userId) {
+  for (const link of $$('.print-record-link')) {
+    if (userId) {
+      link.href = `https://www.crealitycloud.com/es/user/${encodeURIComponent(userId)}/print-record`;
+      link.setAttribute('aria-disabled', 'false');
+    } else {
+      link.setAttribute('href', '#');
+      link.setAttribute('aria-disabled', 'true');
+    }
+  }
+}
