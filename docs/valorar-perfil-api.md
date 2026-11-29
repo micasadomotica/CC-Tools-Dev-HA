@@ -75,6 +75,27 @@ El usuario propuso (29/11/2026) usar el filtro de la comunidad como fuente de ca
 
 Posibles usos: alimentar «Valorar perfil impresión» cuando no queden perfiles sin valorar en los diseños descargados, o hacer que Descubrir diseños priorice modelos con perfil para la impresora elegida. Hay que capturar qué llamada a la API hace esa página.
 
+## Impresiones pendientes de valorar («Impresiones y puntuación»)
+
+La página `/es/user/<usuario o id>/print-record` carga `POST /api/cxy/v3/print/record/list {page, pageSize}`. Cada registro trae `id` (el `printId`), `displayVersion`, `id3mf` (el perfil), `printState`, `commentId`, `modelGroupId`, `modelGroupName`, `printer` (la impresora usada) y `model3mfInfo` (`model3mfName` y `printerInternalName`, la impresora del perfil).
+
+- **Botón verde «Calificaciones»:** `displayVersion = "cxy-gen2"`, `id3mf` con valor, `printState = 2` y `commentId` vacío.
+- **Botón gris «Ver calificaciones»:** el registro ya tiene `commentId`.
+
+**Valorar desde esa página** (captura del 29/11/2026, cuenta no miembro, con comentario): el diálogo «Calificaciones» (5 estrellas, comentario y «Confirmar») es de la propia página, no de un iframe, y llama a la misma `POST /api/cxy/comment/postComment`:
+
+```json
+{"item": {"type": 1, "targetId": "<modelGroupId>", "avgScore": 5,
+          "content": "Se ha impreso perfecto.",
+          "contentItems": [{"type": -1, "label": "", "text": "Se ha impreso perfecto."}],
+          "pictures": []},
+ "printId": "<printId>"}
+```
+
+La diferencia con FlowSlicer es que no manda `printerInfo` ni `topScore` y sí manda el texto. Las dos formas funcionan. Tras confirmar, el registro pasa a «Ver calificaciones» (`commentId` con valor). Antes de abrir el diálogo, la página consulta `record/list {page: 1, pageSize: 2, id3mf}`.
+
+El módulo, antes de lanzar un perfil nuevo, valora la impresión pendiente más reciente con `postComment` (`printId`, `modelGroupId` y `model3mfInfo.printerInternalName`).
+
 ## Cuenta no miembro (captura del 29/11/2026)
 
 Perfil «PETG | Every printer!» (K2 Plus) del modelo «Creality Printer Scraper Tool», enviado a la impresora virtual «HAb - Ender-3 V3» de esa cuenta.

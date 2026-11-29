@@ -231,15 +231,56 @@ export async function readPrintIdForTask(page, headers, deviceName, taskId) {
   return String(result.printInfo?.id || '').trim();
 }
 
-export function buildProfileRatingPayload({ printId, modelGroupId, printerInternalName, score = 5 }) {
+// «Impresiones y puntuación» (/user/<id>/print-record) lists the print records. A record
+// shows the green «Calificaciones» button when it printed a published print profile
+// (cxy-gen2 with id3mf), finished (printState 2) and has no rating yet (commentId "").
+export const PRINT_RECORD_LIST_PATH = '/api/cxy/v3/print/record/list';
+const RECORD_PAGE_SIZE = 20;
+const RECORD_MAX_PAGES = 3;
+
+export function unratedProfileRecords(records = []) {
+  return records
+    .filter((record) => record?.displayVersion === 'cxy-gen2'
+      && String(record.id3mf || '').trim()
+      && Number(record.printState) === 2
+      && !String(record.commentId || '').trim()
+      && String(record.modelGroupId || '').trim())
+    .map((record) => ({
+      printId: String(record.id),
+      profileId: String(record.id3mf),
+      modelGroupId: String(record.modelGroupId),
+      title: String(record.modelGroupName || record.name || ''),
+      profileSummary: String(record.model3mfInfo?.model3mfName || ''),
+      profilePrinterInternalName: String(record.model3mfInfo?.printerInternalName || ''),
+      printEndTime: Number(record.printEndTime) || 0
+    }))
+    .sort((left, right) => right.printEndTime - left.printEndTime);
+}
+
+export async function readUnratedProfileRecords(page, headers) {
+  const records = [];
+  for (let pageNumber = 1; pageNumber <= RECORD_MAX_PAGES; pageNumber += 1) {
+    const response = await postCrealityJson(page, PRINT_RECORD_LIST_PATH, { page: pageNumber, pageSize: RECORD_PAGE_SIZE }, headers);
+    if (response?.code !== 0) throw rateProfileError('RATE_PROFILE_RECORDS_FAILED', `Creality Cloud no devolvió las impresiones: ${response?.msg || 'respuesta inesperada'}.`);
+    const list = Array.isArray(response.result?.list) ? response.result.list : [];
+    records.push(...list);
+    if (list.length < RECORD_PAGE_SIZE) break;
+  }
+  return unratedProfileRecords(records);
+}
+
+// Same body FlowSlicer sends; with a comment, the text goes in `content` and
+// `contentItems` like the «Calificaciones» dialog of «Impresiones y puntuación».
+export function buildProfileRatingPayload({ printId, modelGroupId, printerInternalName, score = 5, comment = '' }) {
+  const text = String(comment || '').trim();
   return {
     item: {
       avgScore: score,
-      content: '',
+      content: text,
       pictures: [],
       targetId: String(modelGroupId || ''),
       type: 1,
-      contentItems: [],
+      contentItems: text ? [{ type: -1, label: '', text }] : [],
       printerInfo: { id: 0, name: '', internalName: String(printerInternalName || ''), wikiUrl: '', workbenchEntries: [] },
       topScore: 0
     },

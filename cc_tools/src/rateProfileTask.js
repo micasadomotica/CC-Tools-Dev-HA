@@ -12,7 +12,7 @@ import { captureDiagnosticScreenshot, diagnoseTaskError, observeCrealityPage } f
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
 import { compareIncentiveProgress, readIncentiveProgress, waitForIncentiveProgress } from './incentiveTasks.js';
 import { readModelPrintProfiles, profileRatedByMe } from './modelPrintProfiles.js';
-import { crealityApiHeaders, launchProfilePrint, rateProfileError, rateProfilePrint, readPrintIdForTask, readProfilePrintRecord } from './rateProfileFlow.js';
+import { crealityApiHeaders, launchProfilePrint, rateProfileError, rateProfilePrint, readPrintIdForTask, readProfilePrintRecord, readUnratedProfileRecords } from './rateProfileFlow.js';
 import { rateProfilePrinter } from './rateProfilePrinter.js';
 import { profileModelUrl, selectRateProfileCandidate } from './rateProfileSelection.js';
 import { markDesignProfileRated, readConfig, readDesigns, writeConfig } from './storage.js';
@@ -35,7 +35,70 @@ export async function runRateProfile(taskConfig = {}, options = {}) {
   if (options.rateOnly) {
     return { success: true, skipped: true, message: 'No hay ninguna impresión de perfil pendiente de valorar.', details: { reason: 'RATE_PROFILE_NOTHING_PENDING' } };
   }
+  // Finished profile prints not rated yet («Calificaciones» in «Impresiones y
+  // puntuación»): rating them earns Add Make without printing again.
+  const fromRecords = await rateUnratedRecord(config);
+  if (fromRecords) return fromRecords;
   return launchNextProfile(printer, config, options);
+}
+
+async function rateUnratedRecord(config) {
+  return withAutomationBrowser({ diagnosticSource: 'rateMake' }, async (context) => {
+    const page = context.pages()[0] || await context.newPage();
+    const observer = observeCrealityPage(page, 'rateMake');
+    let record = null;
+    try {
+      const headers = await crealityApiHeaders(page);
+      [record] = await readUnratedProfileRecords(page, headers);
+      if (!record) return null;
+      const { rating, rewardVerification } = await rateAndVerify(page, observer, headers, config, {
+        printId: record.printId, modelGroupId: record.modelGroupId, printerInternalName: record.profilePrinterInternalName
+      });
+      await markProfileRatedInDesigns(record.profileId);
+      const credited = rewardVerification.status === 'credited';
+      return {
+        success: true,
+        message: `Impresión pendiente de valorar valorada con 5 estrellas: «${record.title}» (${record.profileSummary}). ${credited ? 'Recompensa Add Make confirmada.' : 'La recompensa Add Make todavía no se ha podido confirmar.'}`,
+        details: { rateProfile: { status: 'rated', source: 'printRecords', ...record, rating }, rewardVerification }
+      };
+    } catch (error) {
+      if (error.silentRetry) throw error;
+      const diagnostic = await diagnoseTaskError(error, page, observer, {
+        code: error.code || 'RATE_PROFILE_RATING_FAILED', category: error.category || 'action',
+        systemic: Boolean(error.systemic), message: error.message
+      });
+      return {
+        success: false,
+        message: record
+          ? `No se pudo valorar la impresión pendiente «${record.title}»: ${error.message}`
+          : `No se pudieron leer las impresiones pendientes de valorar: ${error.message}`,
+        details: { diagnostics: [diagnostic], incident: diagnostic?.systemic ? diagnostic : null }
+      };
+    } finally {
+      observer.stop();
+    }
+  });
+}
+
+// Rates a finished print with 5 stars and compares the Add Make progress before/after.
+async function rateAndVerify(page, observer, headers, config, { printId, modelGroupId, printerInternalName }) {
+  const timezone = config.tasks.rateMake?.timezone || config.timezone || 'Europe/Madrid';
+  const before = await readIncentiveProgress(page, observer, ADD_MAKE_TITLE, { timezone, includePoints: false, requireTaskList: true }).catch(() => null);
+  const rating = await rateProfilePrint(page, headers, { printId, modelGroupId, printerInternalName, score: 5 });
+  let rewardVerification = { status: 'unverified', before };
+  if (before?.found) {
+    const after = await waitForIncentiveProgress(page, observer, ADD_MAKE_TITLE, before, [0, 10000, 15000, 20000], { timezone }).catch(() => null);
+    if (after) rewardVerification = compareIncentiveProgress(before, after);
+  }
+  return { rating, rewardVerification };
+}
+
+async function markProfileRatedInDesigns(profileId) {
+  for (const design of await readDesigns()) {
+    if ((design.printProfiles || []).some((profile) => profile.id === profileId)) {
+      await markDesignProfileRated(design.id, profileId, 5);
+    }
+  }
 }
 
 async function launchNextProfile(printer, config, options) {
@@ -164,24 +227,13 @@ async function ratePendingPrint(pending, printer, config, options) {
         return { success: true, skipped: true, message: `La impresión del perfil «${pending.profileSummary}» sigue en curso.`, details: { reason: 'RATE_PROFILE_PRINTING', printRecord: record } };
       }
 
-      const timezone = config.tasks.rateMake?.timezone || config.timezone || 'Europe/Madrid';
-      const before = await readIncentiveProgress(page, observer, ADD_MAKE_TITLE, { timezone, includePoints: false, requireTaskList: true }).catch(() => null);
       const modelGroupId = pending.modelGroupId || record.modelGroupId || '';
       if (!modelGroupId) throw rateProfileError('RATE_PROFILE_MODEL_GROUP_MISSING', 'No se conoce el modelo de la impresión para valorarla.');
-      const rating = await rateProfilePrint(page, headers, {
-        printId,
-        modelGroupId,
-        printerInternalName: pending.profilePrinterInternalName,
-        score: 5
+      const { rating, rewardVerification } = await rateAndVerify(page, observer, headers, config, {
+        printId, modelGroupId, printerInternalName: pending.profilePrinterInternalName
       });
       await markDesignProfileRated(pending.designId, pending.profileId, 5);
       await clearPending();
-
-      let rewardVerification = { status: 'unverified', before };
-      if (before?.found) {
-        const after = await waitForIncentiveProgress(page, observer, ADD_MAKE_TITLE, before, [0, 10000, 15000, 20000], { timezone }).catch(() => null);
-        if (after) rewardVerification = compareIncentiveProgress(before, after);
-      }
       const credited = rewardVerification.status === 'credited';
       return {
         success: true,

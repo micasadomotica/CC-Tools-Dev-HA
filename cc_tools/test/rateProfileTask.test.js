@@ -79,3 +79,31 @@ test('tras lanzar o valorar, la siguiente ejecución queda en la ventana de hoy;
   updateNextRunAfterExecution(monitored, 'rateMake', 'monitor', { details: { rateProfile: { status: 'rated' } } }, now);
   assert.equal(monitored.nextRunAt, 'kept');
 });
+
+test('impresiones pendientes de valorar: cxy-gen2 con perfil, terminadas y sin comentario', async () => {
+  const { unratedProfileRecords } = await import('../src/rateProfileFlow.js');
+  const record = (id, overrides = {}) => ({
+    id, displayVersion: 'cxy-gen2', id3mf: `profile-${id}`, printState: 2, commentId: '', modelGroupId: `group-${id}`,
+    modelGroupName: `Modelo ${id}`, printEndTime: 100,
+    model3mfInfo: { model3mfName: 'PETG | Every printer!', printerInternalName: 'F008' }, ...overrides
+  });
+  const result = unratedProfileRecords([
+    record('ok'),
+    record('newer', { printEndTime: 200 }),
+    record('rated', { commentId: 'c1' }),
+    record('gcode', { displayVersion: 'cxy-old', id3mf: '' }),
+    record('printing', { printState: 1 }),
+    record('failed', { printState: 3 })
+  ]);
+  assert.deepEqual(result.map((item) => item.printId), ['newer', 'ok']);
+  assert.deepEqual(result[1], {
+    printId: 'ok', profileId: 'profile-ok', modelGroupId: 'group-ok', title: 'Modelo ok',
+    profileSummary: 'PETG | Every printer!', profilePrinterInternalName: 'F008', printEndTime: 100
+  });
+});
+
+test('con comentario, el texto va en content y contentItems como en «Calificaciones»', () => {
+  const payload = buildProfileRatingPayload({ printId: 'p', modelGroupId: 'g', printerInternalName: 'F008', comment: ' Se ha impreso perfecto. ' });
+  assert.equal(payload.item.content, 'Se ha impreso perfecto.');
+  assert.deepEqual(payload.item.contentItems, [{ type: -1, label: '', text: 'Se ha impreso perfecto.' }]);
+});
