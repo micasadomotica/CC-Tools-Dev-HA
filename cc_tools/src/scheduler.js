@@ -1469,7 +1469,7 @@ export async function notifyTaskResult(config, taskId, status, result, healthEve
       const fileName = result.details?.file?.name || 'G-code';
       await sendTelegram(
         config,
-        `❌ CC Tools Dev: Error al enviar una impresión virtual\n${fileName}\n${publicError(failure)}`
+        `❌ CC Tools Dev: Error al enviar una impresión\n${fileName}\n${publicError(failure)}`
       ).catch((error) => {
         console.error('[telegram]', error.message);
       });
