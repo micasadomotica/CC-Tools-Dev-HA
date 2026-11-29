@@ -4281,6 +4281,12 @@ textarea {
 .designs-pagination { flex-wrap: wrap; }
 
 #design-profile-check-form { width: min(520px, 100%); }
+#ratemake-profile-check-dialog {
+  width: min(580px, calc(100% - 32px));
+  color: var(--text);
+}
+#ratemake-profile-check-dialog:not([open]) { display: none; }
+#ratemake-profile-check-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
 .design-profile-check-label { display: block; margin-bottom: 8px; }
 #design-profile-check-scope {
   width: 100%;

@@ -27,10 +27,10 @@ test('Valorar perfil impresión mantiene su comprobación global sin enviar el g
   assert.ok(start >= 0 && end > start);
   const requests = [];
   const context = vm.createContext({
-    window: { confirm: () => true }, toast: () => {},
+    askRateProfileCheck: async () => 'accept', toast: () => {},
     api: async (url, options) => {
       requests.push({ url, options });
-      return options ? { ok: true, checked: 1, pending: 0 } : { pending: 1 };
+      return options ? { ok: true, checked: 1, pending: 0 } : { ok: true, pending: 1, total: 10 };
     }
   });
   vm.runInContext(source.slice(start, end), context);
@@ -39,6 +39,32 @@ test('Valorar perfil impresión mantiene su comprobación global sin enviar el g
   assert.equal(requests[1].url, '/api/designs/print-profiles/check');
   assert.equal(requests[1].options.method, 'POST');
   assert.equal(JSON.stringify(requests[1].options.body), '{}');
+});
+
+test('cancelar o ir a diseños no inicia la comprobación ni continúa la valoración', async () => {
+  const source = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function ensureDesignProfilesChecked()');
+  const end = source.indexOf("fields.rateMakeEnabled.addEventListener", start);
+  for (const decision of ['cancel', 'designs']) {
+    const requests = [], navigation = [];
+    const context = vm.createContext({
+      toast: () => {},
+      fields: { rateMakeConfigModal: { hidden: false } },
+      askRateProfileCheck: async details => {
+        assert.equal(details.pending, 678);
+        assert.equal(details.total, 900);
+        return decision;
+      },
+      showView: view => navigation.push(view),
+      loadDesigns: async page => navigation.push(page),
+      api: async url => { requests.push(url); return { ok: true, pending: 678, total: 900 }; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+    assert.equal(await context.ensureDesignProfilesChecked(), false);
+    assert.deepEqual(requests, ['/api/designs/print-profiles/pending']);
+    assert.deepEqual(navigation, decision === 'designs' ? ['designs', 1] : []);
+    assert.equal(context.fields.rateMakeConfigModal.hidden, decision === 'designs');
+  }
 });
 
 test('la comprobación manual limita el lote al grupo y mantiene todos por defecto para Valorar perfil impresión', () => {

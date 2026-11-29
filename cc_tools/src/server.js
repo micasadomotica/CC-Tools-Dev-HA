@@ -1275,7 +1275,8 @@ app.get('/api/designs', async (req, res) => {
 });
 
 app.get('/api/designs/print-profiles/pending', async (_req, res) => {
-  res.json({ ok: true, pending: designsNeedingProfileCheck(await readDesigns()).length });
+  const designs = (await readDesigns()).filter(design => design.indexedOnly !== true);
+  res.json({ ok: true, pending: designsNeedingProfileCheck(designs).length, total: designs.length });
 });
 
 app.post('/api/designs/print-profiles/check', async (req, res) => {

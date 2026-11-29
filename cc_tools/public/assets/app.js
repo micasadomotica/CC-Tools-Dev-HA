@@ -862,12 +862,35 @@ fields.rateMakeCommentsList.addEventListener('click', (event) => {
 
 // Before printing profiles, every downloaded design must have its print profiles read.
 // New downloads already have them; older ones are checked here (20 per request).
+function askRateProfileCheck({ pending, total, minutes }) {
+  const dialog = $('#ratemake-profile-check-dialog');
+  if (dialog.open) return Promise.resolve('cancel');
+  $('#ratemake-profile-check-summary').textContent = `Hay ${pending} diseños descargados sin comprobar de ${total} en total.`;
+  $('#ratemake-profile-check-estimate').textContent = `Antes de valorar perfiles se comprobarán los pendientes (unos ${minutes} min). ¿Comprobarlos ahora?`;
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(['accept', 'designs'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel'), { once: true });
+    dialog.showModal();
+  });
+}
+
 async function ensureDesignProfilesChecked() {
   const status = await api('/api/designs/print-profiles/pending');
+  if (!status?.ok) {
+    toast('No se pudo consultar cuántos diseños quedan sin comprobar. Vuelve a intentarlo.');
+    return false;
+  }
   const pending = Number(status?.pending) || 0;
   if (!pending) return true;
   const minutes = Math.max(1, Math.round((pending * 5) / 60));
-  if (!window.confirm(`Hay ${pending} diseños descargados sin comprobar. Antes de valorar perfiles se comprobarán todos (unos ${minutes} min). ¿Comprobarlos ahora?`)) return false;
+  const decision = await askRateProfileCheck({ pending, total: Number(status.total) || pending, minutes });
+  if (decision === 'designs') {
+    fields.rateMakeConfigModal.hidden = true;
+    showView('designs');
+    await loadDesigns(1);
+    return false;
+  }
+  if (decision !== 'accept') return false;
   let remaining = pending;
   while (remaining > 0) {
     toast(`Comprobando perfiles de impresión... quedan ${remaining}.`);
