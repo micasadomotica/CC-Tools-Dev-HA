@@ -5,6 +5,52 @@ import { mergeProgressObservations, progressSyncDue, readCheckinProgress } from 
 
 const now = new Date('2026-10-04T10:00:00Z');
 const date = '2026-10-04';
+
+test('Add Make corrige 2/2 a 1/2 con la última lectura, aunque haya registros y puntos anteriores', () => {
+  const old = { found: true, title: 'Add Make', done: 2, valid: 2, checkedAt: '2026-10-04T08:00:00Z' };
+  const current = { ...old, done: 1, checkedAt: '2026-10-04T09:00:00Z' };
+  const c = config({ rateMake: old });
+  c.tasks.rateMake = { enabled: true, dailyLimit: 2 };
+  c.points.transactions = [
+    { date, time: '08:01:00', amount: 55, sourceType: 'Add Make' },
+    { date, time: '08:02:00', amount: 55, sourceType: 'Add Make' }
+  ];
+  c.dailyProgress.tasks = mergeProgressObservations(c.dailyProgress.tasks, { rateMake: current }, c.timezone);
+  assert.equal(c.dailyProgress.tasks.rateMake.done, 1);
+  const run = { taskId: 'rateMake', finishedAt: old.checkedAt, details: { rewardVerification: { before: old, after: old } } };
+  const progress = dailyProgress(c, [run], now);
+  assert.equal(progress.counters.rateMake, 1);
+  assert.equal(progress.limits.rateMake, 2);
+  assert.equal(progress.remaining.rateMake, 1);
+  applyRewardResult(c, 'rateMake', { details: { rewardVerification: { before: old } } }, now);
+  assert.equal(c.dailyProgress.tasks.rateMake.done, 1, 'un resultado más antiguo no restablece el 2/2');
+  const zero = { ...current, done: 0, checkedAt: now.toISOString() };
+  applyRewardResult(c, 'rateMake', { details: { rewardVerification: { before: current, after: zero } } }, now);
+  assert.equal(c.dailyProgress.tasks.rateMake.done, 0);
+  assert.equal(dailyProgress(c, [run], now).counters.rateMake, 0);
+  assert.equal(mergeProgressObservations(c.dailyProgress.tasks, { rateMake: old }).rateMake.done, 0);
+});
+
+test('Add Make elige la observación más reciente de los logs sin depender de su orden', () => {
+  const observation = (done, hour) => ({ found: true, title: 'Add Make', done, valid: 2, checkedAt: `2026-10-04T0${hour}:00:00Z` });
+  const run = (done, hour) => ({ taskId: 'rateMake', finishedAt: `2026-10-04T0${hour}:01:00Z`, details: { rewardVerification: { after: observation(done, hour) } } });
+  for (const runs of [[run(2, 8), run(1, 9)], [run(1, 9), run(2, 8)]]) {
+    assert.equal(dailyProgress(config(), runs, now).counters.rateMake, 1);
+  }
+});
+
+test('Add Make descarta el día anterior al cruzar medianoche de Madrid y no infiere el contador de puntos', () => {
+  const midnight = new Date('2026-11-28T23:05:00Z'); // 29 de noviembre, 00:05 en Madrid.
+  const previous = { found: true, title: 'Add Make', done: 2, valid: 2, checkedAt: '2026-11-28T22:59:00Z' };
+  const c = config({ rateMake: previous });
+  c.points.transactions = [{ date: '2026-11-29', time: '00:01:00', amount: 55, sourceType: 'Add Make' }];
+  const runs = [{ taskId: 'rateMake', finishedAt: previous.checkedAt, details: { rewardVerification: { after: previous } } }];
+  assert.equal(dailyProgress(c, runs, midnight).counters.rateMake, 0);
+  const current = { ...previous, done: 1, checkedAt: midnight.toISOString() };
+  c.dailyProgress.tasks = mergeProgressObservations(c.dailyProgress.tasks, { rateMake: current }, c.timezone);
+  assert.equal(dailyProgress(c, runs, midnight).counters.rateMake, 1);
+});
+
 const observed = (done, valid, checkedAt = now.toISOString()) => ({ found: true, done, valid, checkedAt });
 const slots = count => Array.from({ length: count }, (_, index) => new Date(now.getTime() + (index + 1) * 600000).toISOString());
 function config(tasks = {}) {

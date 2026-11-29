@@ -11,6 +11,29 @@
 // Completed designs are removed from the list and excluded, so discovery does not
 // download them again.
 import { profileRatedByMe, profileSupportsAnyPrinter } from './modelPrintProfiles.js';
+import { rateProfileInternalNames } from './rateProfilePrinter.js';
+
+export function designCleanupSettings(config = {}) {
+  return { enabled: config.designCleanup?.enabled !== false, scope: config.designCleanup?.scope === 'others' ? 'others' : 'all' };
+}
+
+export function designCleanupPredicate(config = {}) {
+  const settings = designCleanupSettings(config);
+  const internalNames = rateProfileInternalNames(config);
+  const favorites = new Set((config.crealityFavorites || []).map(profile => String(profile.userId || '').trim()).filter(Boolean));
+  return design => settings.enabled
+    && (settings.scope === 'all' || !favorites.has(String(design.ownerUserId || design.favoriteProfileId || '').trim()))
+    && designIsCompleted(design, internalNames);
+}
+
+// Serialize settings changes with automatic cleanup so a completed disable is
+// never followed by deletion using an earlier configuration snapshot.
+let cleanupQueue = Promise.resolve();
+export function withDesignCleanupLock(action) {
+  const result = cleanupQueue.then(action);
+  cleanupQueue = result.catch(() => {});
+  return result;
+}
 
 export function designProfileCompleted(design = {}, internalNames = []) {
   if (!Array.isArray(design.printProfiles)) return false;

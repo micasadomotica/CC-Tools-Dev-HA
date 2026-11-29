@@ -1,3 +1,5 @@
+import { designPrintProfileStar } from './modelPrintProfiles.js';
+
 export function filterDesigns(designs, query, filters = {}) {
   const normalizedQuery = normalizeSearchText(query);
   const from = validDateFilter(filters.from);
@@ -12,12 +14,25 @@ export function filterDesigns(designs, query, filters = {}) {
     if (!matchesCompletion(design?.likeCompleted, filters.like)) return false;
     if (!matchesCompletion(design?.collectionCompleted, filters.collection)) return false;
     if (!matchesCompletion(design?.commentCompleted, filters.comment)) return false;
+    if (!matchesCompletion(Number(design?.boostCount) > 0, filters.boost)) return false;
+    if (!matchesProfile(design, filters.profile)) return false;
     if (filters.favoriteAuthor && filters.favoriteAuthor !== 'all') {
       const authorId = String(design?.ownerUserId || design?.favoriteProfileId || '');
       if (authorId !== String(filters.favoriteAuthor)) return false;
     }
     return true;
   });
+}
+
+function matchesProfile(design, filter) {
+  if (!filter || filter === 'all') return true;
+  const { fill, mine } = designPrintProfileStar(design);
+  if (filter === 'unchecked') return fill === 'unknown';
+  if (filter === 'checked') return fill !== 'unknown';
+  if (filter === 'rated') return fill === 'half' || fill === 'full';
+  if (filter === 'unrated') return fill === 'empty';
+  if (filter === 'mine') return mine;
+  return true;
 }
 
 // Splits already filtered and sorted designs into the ones by favorite authors (shown

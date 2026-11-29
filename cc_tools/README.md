@@ -134,6 +134,8 @@ Los perfiles se consultan al descargar cada diseño. Para los diseños anteriore
 
 La app retira de la lista los diseños con Me gusta, Colección, Comentario y Boost completados cuando también se ha completado la parte de Perfil, y los excluye de futuras descargas. Conserva los diseños sin comprobar, los que aún tienen un perfil compatible sin valorar y los que tienen perfiles mientras no hayas elegido una impresora de nueva generación. Un diseño comprobado sin perfiles puede retirarse cuando complete las demás acciones.
 
+Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
+
 ## Realizar una impresión
 
 Desde 1.0.73, antes de una impresión programada se comprueba si la impresora está imprimiendo o en pausa. Si está ocupada, el turno y el resto del plan del día se aplazan hasta el final previsto más 2 minutos, con un aplazamiento mínimo de 10 minutos y máximo de 3 horas. El intento queda como omitido en Logs y no consume el límite diario.

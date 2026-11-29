@@ -7,8 +7,7 @@ import { runMakeNow } from './makeNowTask.js';
 import { runRateProfile } from './rateProfileTask.js';
 import { MAKENOW_HOME } from './makeNowProjects.js';
 import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
-import { designIsCompleted } from './designCompletion.js';
-import { rateProfileInternalNames } from './rateProfilePrinter.js';
+import { designCleanupPredicate, withDesignCleanupLock } from './designCompletion.js';
 import { runCrealityCheckin } from './crealityTask.js';
 import { runModelDownloads } from './modelDownloadTask.js';
 import { actionInfo, runModelAction } from './modelActionTask.js';
@@ -104,8 +103,10 @@ const DESIGN_TASK_IDS = new Set(['modelDownloads', 'comments', 'modelBoosts', 'm
 // not downloaded again. Never fails the task that triggered it.
 export async function removeCompletedDesigns() {
   try {
-    const internalNames = rateProfileInternalNames(await readConfig());
-    const removed = await excludeCompletedDesigns((design) => designIsCompleted(design, internalNames));
+    const removed = await withDesignCleanupLock(async () => {
+      const config = await readConfig();
+      return excludeCompletedDesigns(designCleanupPredicate(config));
+    });
     if (removed.length) {
       console.log(`[designs] ${removed.length} diseño(s) completado(s) quitado(s) de la lista: ${removed.map((design) => design.title).join(', ')}`);
       const config = await readConfig();

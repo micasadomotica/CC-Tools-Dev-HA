@@ -126,7 +126,7 @@ export function mergeProgressObservations(current = {}, incoming = {}, timezone 
     if (Date.parse(value.checkedAt) >= (Date.parse(current[key]?.checkedAt) || 0)) {
       const previous = current[key];
       const sameDay = previous?.checkedAt && progressDay(timezone, new Date(previous.checkedAt)) === progressDay(timezone, new Date(value.checkedAt));
-      merged[key] = { ...value, done: sameDay && key !== 'makeNow' ? Math.max(value.done, previous.done) : value.done };
+      merged[key] = { ...value, done: sameDay && !['makeNow', 'rateMake'].includes(key) ? Math.max(value.done, previous.done) : value.done };
     }
   }
   return merged;

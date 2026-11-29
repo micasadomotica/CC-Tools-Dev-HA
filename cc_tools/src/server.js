@@ -1,4 +1,5 @@
 import { dailyProgress, reconcileDailyPlans } from './dailyProgress.js';
+import { designCleanupRoutes } from './designCleanupRoutes.js';
 import { synchronizeDailyProgress } from './progressSync.js';
 import { countMakeNowRun } from './makeNowTask.js';
 import { uploadScheduleItems } from './uploadDesignSchedule.js';
@@ -1234,6 +1235,8 @@ app.post('/api/tasks/model-collections/run', async (req, res) => {
   }
 });
 
+app.use('/api/designs/cleanup', designCleanupRoutes({ readConfig, writeConfig, readDesigns, removeCompletedDesigns }));
+
 app.get('/api/designs', async (req, res) => {
   const page = clamp(Number(req.query.page), 1, Number.MAX_SAFE_INTEGER, 1);
   const pageSize = 20;
@@ -1246,6 +1249,8 @@ app.get('/api/designs', async (req, res) => {
     like: String(req.query.like || 'all'),
     collection: String(req.query.collection || 'all'),
     comment: String(req.query.comment || 'all'),
+    boost: String(req.query.boost || 'all'),
+    profile: String(req.query.profile || 'all'),
     favoriteAuthor: String(req.query.favoriteAuthor || 'all'),
     timezone: config.timezone || 'Europe/Madrid'
   };
@@ -1273,19 +1278,23 @@ app.get('/api/designs', async (req, res) => {
 });
 
 app.get('/api/designs/print-profiles/pending', async (_req, res) => {
-  res.json({ ok: true, pending: designsNeedingProfileCheck(await readDesigns()).length });
+  const designs = (await readDesigns()).filter(design => design.indexedOnly !== true);
+  res.json({ ok: true, pending: designsNeedingProfileCheck(designs).length, total: designs.length });
 });
 
 app.post('/api/designs/print-profiles/check', async (req, res) => {
   try {
-    const result = await checkDesignPrintProfiles({ limit: req.body?.limit });
+    const scope = req.body?.scope ?? 'all';
+    const result = await checkDesignPrintProfiles({ limit: req.body?.limit, scope });
     const removed = await removeCompletedDesigns();
-    const parts = [`Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
+    const group = ({ all: 'Todos', favorites: 'Autores favoritos', others: 'Resto de diseños' })[scope];
+    const parts = [`${group}. Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
     if (result.failed) parts.push(`${result.failed} no se pudieron leer.`);
-    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar.');
+    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar en este grupo: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar en este grupo.');
     if (removed.length) parts.push(`${removed.length} diseño(s) con todas las columnas en verde se han quitado de la lista.`);
     res.json({ ok: true, ...result, removed: removed.length, message: parts.join(' ') });
   } catch (error) {
+    if (error.code === 'INVALID_PROFILE_CHECK_SCOPE') return res.status(400).json({ ok: false, error: error.code, message: error.message });
     if (error.code === 'LOGIN_REQUIRED') await pauseForLoginAndNotify('designPrintProfiles', error);
     res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
   }

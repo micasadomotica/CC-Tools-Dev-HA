@@ -276,7 +276,7 @@
               <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M0 64C0 46.3 14.3 32 32 32H480c17.7 0 32 14.3 32 32c0 7.1-2.4 14-6.7 19.6L320 322.7V448c0 9.7-4.4 18.8-12 24.9l-64 48c-9.7 7.3-22.7 8.4-33.5 3S192 507.4 192 495.3V322.7L6.7 83.6C2.4 78 0 71.1 0 64z"/></svg>
               <span>Filtros</span>
             </button>
-            <button id="check-design-profiles" class="secondary designs-filter-button" type="button" title="Abre los diseños sin comprobar (20 por vez) y guarda si tienen perfil de impresión y si ya lo has valorado">
+            <button id="check-design-profiles" class="secondary designs-filter-button" type="button" title="Elige Autores favoritos, Resto de diseños o Todos para comprobar sus perfiles (20 por vez)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
               <span>Comprobar perfiles</span>
             </button>
@@ -287,11 +287,25 @@
             <label><span>Me gusta</span><select id="designs-filter-like"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
             <label><span>Colección</span><select id="designs-filter-collection"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
             <label><span>Comentario</span><select id="designs-filter-comment"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
+            <label><span>Boost</span><select id="designs-filter-boost"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
+            <label><span>Perfil</span><select id="designs-filter-profile" title="Comprobado incluye diseños sin perfiles. Sin valoraciones incluye perfiles comprobados que aún no tienen valoraciones."><option value="all">Todos</option><option value="unchecked">Sin comprobar</option><option value="checked">Comprobado</option><option value="rated">Con valoraciones</option><option value="unrated">Sin valoraciones</option><option value="mine">Valorado por ti</option></select></label>
             <label><span>Autor favorito</span><select id="designs-filter-favorite-author"><option value="all">Todos</option></select></label>
             <div class="designs-filter-actions">
               <button id="clear-design-filters" class="secondary" type="button">Limpiar</button>
               <button id="apply-design-filters" type="button">Aplicar</button>
             </div>
+          </div>
+          <div class="designs-cleanup-settings">
+            <label class="designs-cleanup-enabled"><input id="designs-cleanup-enabled" type="checkbox" checked><span>Eliminar automáticamente los diseños completados</span></label>
+            <label class="designs-cleanup-scope"><span>Aplicar a</span><select id="designs-cleanup-scope"><option value="all">Todos los diseños</option><option value="others">Solo el resto de diseños</option></select></label>
+            <p class="muted">Se eliminan de la lista cuando todas las acciones están completadas y no quedan perfiles compatibles pendientes de valorar. Los diseños eliminados no vuelven a descargarse.</p>
+            <span id="designs-cleanup-status" class="muted" role="status" aria-live="polite"></span>
+          </div>
+          <div id="designs-bulk-toolbar" class="designs-bulk-toolbar" hidden>
+            <span id="designs-selection-count" role="status" aria-live="polite"></span>
+            <button id="delete-selected-designs" class="designs-bulk-delete" type="button" disabled>Eliminar seleccionados (0)</button>
+            <button id="cancel-design-selection" class="secondary" type="button">Cancelar</button>
+            <p id="designs-selection-error" role="alert" hidden></p>
           </div>
           <div class="table-wrap">
             <table class="designs-table">
@@ -306,17 +320,25 @@
                   <th data-design-sort-column="comment"><button class="design-sort-button" type="button" data-design-sort="comment"><span>Comentario</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th data-design-sort-column="boost"><button class="design-sort-button" type="button" data-design-sort="boost"><span>Boost</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th title="Perfiles de impresión del diseño. Estrella vacía: ningún perfil tiene valoraciones; media: algunos; llena: todos. En verde si has valorado alguno."><span>Perfil</span></th>
-                  <th class="design-delete-column"><span class="sr-only">Eliminar</span></th>
+                  <th class="design-delete-column">
+                    <button id="start-design-selection" class="favorite-profile-remove design-delete-button" type="button" title="Seleccionar varios diseños para eliminar" aria-label="Seleccionar varios diseños para eliminar"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button>
+                    <input id="select-all-designs" class="design-selection-checkbox" type="checkbox" title="Seleccionar todos los diseños mostrados, incluidos los favoritos" aria-label="Seleccionar todos los diseños mostrados, incluidos los favoritos" hidden>
+                  </th>
                 </tr>
               </thead>
               <tbody id="designs-favorite-body" class="designs-favorite-body" hidden></tbody>
               <tbody id="designs-table-body"></tbody>
             </table>
           </div>
-          <div class="pagination">
+          <div class="pagination designs-pagination">
             <button id="designs-prev" class="secondary" type="button">Anterior</button>
             <span id="designs-page">Página 1 de 1</span>
             <button id="designs-next" class="secondary" type="button">Siguiente</button>
+            <form id="designs-page-form" class="designs-page-jump">
+              <label for="designs-page-number">Ir a página</label>
+              <input id="designs-page-number" type="number" min="1" max="1" step="1" value="1" required inputmode="numeric" aria-describedby="designs-page">
+              <button id="designs-page-go" class="secondary" type="submit">Ir</button>
+            </form>
           </div>
         </section>
       </section>
@@ -1053,6 +1075,38 @@
         </div>
       </div>
     </div>
+
+    <div id="design-profile-check-modal" class="modal" hidden>
+      <form id="design-profile-check-form" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="design-profile-check-title">
+        <h2 id="design-profile-check-title">Comprobar perfiles</h2>
+        <label class="design-profile-check-label" for="design-profile-check-scope">Diseños que quieres comprobar</label>
+        <select id="design-profile-check-scope">
+          <option value="all">Todos</option>
+          <option value="favorites">Autores favoritos</option>
+          <option value="others">Resto de diseños</option>
+        </select>
+        <p class="muted">Comprueba hasta 20 diseños del grupo elegido, de todas las páginas, aunque los favoritos estén contraídos. La búsqueda y los filtros de la tabla no limitan esta comprobación.</p>
+        <p class="muted">Primero revisa los diseños sin comprobar. Si quedan plazas, actualiza las valoraciones de los perfiles pendientes de valorar por ti.</p>
+        <div class="button-row modal-actions">
+          <button id="cancel-design-profile-check" class="secondary" type="button">Cancelar</button>
+          <button id="run-design-profile-check" type="submit">Comprobar</button>
+        </div>
+      </form>
+    </div>
+
+    <dialog id="ratemake-profile-check-dialog" class="modal-card" aria-labelledby="ratemake-profile-check-title" aria-describedby="ratemake-profile-check-summary ratemake-profile-check-estimate ratemake-profile-check-help">
+      <form method="dialog">
+        <h2 id="ratemake-profile-check-title">Diseños pendientes de comprobar</h2>
+        <p id="ratemake-profile-check-summary"></p>
+        <p id="ratemake-profile-check-estimate" class="muted"></p>
+        <p id="ratemake-profile-check-help">Si quieres revisarlos y borrar diseños antes de comprobarlos, pulsa «Ir a Diseños descargados».</p>
+        <div class="button-row modal-actions">
+          <button value="designs" class="secondary" type="submit">Ir a Diseños descargados</button>
+          <button value="cancel" class="secondary" type="submit" autofocus>Cancelar</button>
+          <button value="accept" type="submit">Aceptar</button>
+        </div>
+      </form>
+    </dialog>
 
     <div id="ratemake-config-modal" class="modal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="ratemake-config-title">

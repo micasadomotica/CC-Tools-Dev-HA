@@ -15,6 +15,7 @@
     "test:setup:browser": "node --test scripts/setup.browser.mjs",
     "test:uploads:browser": "node --test scripts/uploadDesigns.browser.mjs scripts/uploadDesignForm.browser.mjs",
     "test:logs:browser": "node --test scripts/logs.browser.mjs",
+    "test:designs:browser": "node --test scripts/designBulkDelete.browser.mjs",
     "test:boosts:browser": "node --test scripts/modelBoost.browser.mjs",
     "test:session:browser": "node --test scripts/authenticatedSession.browser.mjs",
     "test:challenge:browser": "node --test scripts/browserChallenge.browser.mjs scripts/browserReuse.browser.mjs"
