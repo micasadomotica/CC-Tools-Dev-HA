@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.75 — Impresión 3MF, gestión de Diseños y ajustes de valoración
+
+**Realizar una impresión (PR #33)**
+- Mis impresoras identifica las Gen2 y muestra En línea o Desconectado junto al estado de impresión.
+- Las Gen2 ofrecen un único selector de G-code y proyectos 3MF compatibles de la Galería de Proyectos, con el botón Imprimir ahora.
+- Los proyectos 3MF se pueden programar en los modos Aleatorio, En orden y Cantidades. Se conservan los datos del proyecto al guardar y cambiar la programación.
+- El envío usa FlowSlicer y la placa 1 por defecto. La tarea queda pendiente mientras la nube lamina, evitando nuevos envíos durante ese intervalo.
+- Las impresoras desconectadas no se pueden elegir del listado. Antes del envío se vuelve a comprobar la conexión y la compatibilidad del proyecto.
+- Corregida la distribución de Programar impresiones para que los botones y campos numéricos no sobresalgan del modal.
+
+**Diseños descargados y Valorar perfil impresión (PR #32)**
+- Nuevos filtros Boost y Perfil, selección múltiple y borrado por grupos con confirmación y reintento de los fallos.
+- Navegación por número de página y grupos de autores favoritos plegables. Los favoritos ocultos no se incluyen en el borrado múltiple.
+- Comprobar perfiles permite elegir Autores favoritos, Resto de diseños o Todos, en lotes de 20.
+- El aviso previo a la valoración muestra pendientes y total descargado, permite ir a Diseños descargados y bloquea la valoración si la comprobación no avanza.
+- Borrado automático configurable: Todos, solo el resto de diseños o desactivado. Conserva la protección de perfiles pendientes; por defecto mantiene Todos.
+- Corregidos el espacio de los comentarios de valoración y la visibilidad de Perfil y Eliminar en la tabla.
+- El contador Add Make usa la lectura válida más reciente, incluso cuando baja de 2/2 a 1/2.
+
+**Prueba de impresión 3MF**
+- Tras actualizar, pulsa Actualizar impresoras. En una Gen2, selecciona un proyecto compatible y pulsa Imprimir ahora; para programarlo, utiliza Buscar 3MF y marca el proyecto.
+- Los proyectos privados de la Galería no cuentan para valorar perfiles comunitarios (Add Make).
+- El envío completo de un 3MF y la actualización en una instalación real de Home Assistant quedan pendientes de prueba. La validación automatizada no inicia impresiones reales.
+
+
 ## 1.0.74 — Valorar perfil impresión, perfiles en Diseños y limpieza de diseños completados
 
 **Valorar perfil impresión** (tarea «Add Make», 2 al día)
