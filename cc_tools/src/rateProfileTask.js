@@ -9,7 +9,6 @@
 import { withAutomationBrowser } from './browserManager.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
 import { captureDiagnosticScreenshot, diagnoseTaskError, observeCrealityPage } from './crealityDiagnostics.js';
-import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
 import { compareIncentiveProgress, readIncentiveProgress, waitForIncentiveProgress } from './incentiveTasks.js';
 import { readModelPrintProfiles, profileRatedByMe } from './modelPrintProfiles.js';
 import { crealityApiHeaders, launchProfilePrint, rateProfileError, rateProfilePrint, readPrintIdForTask, readProfilePrintRecord, readUnratedProfileRecords } from './rateProfileFlow.js';
@@ -119,10 +118,6 @@ async function markProfileRatedInDesigns(profileId, score = 5) {
 }
 
 async function launchNextProfile(printer, config, options) {
-  // Designs downloaded before the «Perfil» column existed are checked first.
-  if (designsNeedingProfileCheck(await readDesigns()).length) {
-    await checkDesignPrintProfiles({ limit: 20 });
-  }
   const designs = await readDesigns();
   const skipped = config.tasks.rateMake?.skippedProfileIds || [];
   const candidate = selectRateProfileCandidate(designs, {

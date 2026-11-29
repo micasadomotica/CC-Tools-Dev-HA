@@ -100,9 +100,9 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.addScriptTag({ content: `(() => {
       const $ = selector => document.querySelector(selector);
       ${appSource.slice(promptStart, promptEnd)}
-      window.openProfilePrompt = () => { window.profilePromptResult = null; askRateProfileCheck({pending:678,total:900,minutes:57}).then(value => window.profilePromptResult = value); };
+      window.openProfilePrompt = () => { window.profilePromptResult = null; askRateProfileCheck({pending:678,total:900,available:3}).then(value => window.profilePromptResult = value); };
     })();` });
-    for (const decision of ['cancel', 'designs', 'accept', 'escape']) {
+    for (const decision of ['cancel', 'designs', 'check', 'continue', 'escape']) {
       await page.evaluate(() => window.openProfilePrompt());
       assert.equal(await page.locator('#ratemake-profile-check-summary').innerText(), 'Hay 678 diseños descargados sin comprobar de 900 en total.');
       if (decision === 'cancel' && process.env.CCTOOLS_RATE_PROMPT_SCREENSHOT) await page.locator('#ratemake-profile-check-dialog').screenshot({ path: process.env.CCTOOLS_RATE_PROMPT_SCREENSHOT });
