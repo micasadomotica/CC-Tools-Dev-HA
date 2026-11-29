@@ -229,6 +229,7 @@ const fields = {
   favoriteProfileUrl: $('#favorite-profile-url'),
   favoriteProfilesList: $('#favorite-profiles-list'),
   designsTableBody: $('#designs-table-body'),
+  designsFavoriteBody: $('#designs-favorite-body'),
   designsPage: $('#designs-page'),
   designsSearch: $('#designs-search'),
   designsFilterPanel: $('#designs-filter-panel'),
@@ -1043,6 +1044,15 @@ fields.designsSearch.addEventListener('input', () => {
   designsSearchTimer = setTimeout(() => loadDesigns(1), 180);
 });
 
+$('#check-design-profiles').addEventListener('click', () => runWithProgress({
+  title: 'Comprobar perfiles de impresión',
+  steps: ['Preparar el navegador', 'Abrir los diseños sin comprobar', 'Guardar los perfiles'],
+  activeMessage: 'Abriendo cada diseño sin comprobar en Creality Cloud (hasta 20 por vez)...',
+  endpoint: '/api/designs/print-profiles/check',
+  body: {},
+  after: () => loadDesigns()
+}));
+
 $('#toggle-design-filters').addEventListener('click', () => {
   const expanded = fields.designsFilterPanel.hidden;
   fields.designsFilterPanel.hidden = !expanded;
@@ -1062,10 +1072,10 @@ $('#clear-design-filters').addEventListener('click', async () => {
   await loadDesigns(1);
 });
 
-fields.designsTableBody.addEventListener('click', async (event) => {
+async function handleDesignRowClick(event) {
   const deleteButton = event.target.closest('[data-delete-design]');
   if (deleteButton) {
-    const design = state.designs.items.find((item) => item.id === deleteButton.dataset.deleteDesign);
+    const design = findLoadedDesign((item) => item.id === deleteButton.dataset.deleteDesign);
     if (!design) return;
     const title = design.title || 'este diseño';
     if (!confirm(`¿Quieres eliminar «${title}» de Modelos descargados? CC Tools Dev no volverá a añadirlo ni lo usará en Me gusta, Colección, Comentarios o Boost. No se puede deshacer desde la interfaz.`)) return;
@@ -1083,7 +1093,7 @@ fields.designsTableBody.addEventListener('click', async (event) => {
 
   const actionButton = event.target.closest('[data-design-action]');
   if (actionButton) {
-    const design = state.designs.items.find((item) => item.id === actionButton.dataset.designId);
+    const design = findLoadedDesign((item) => item.id === actionButton.dataset.designId);
     const action = actionButton.dataset.designAction;
     if (!design || !['like', 'collection'].includes(action)) return;
 
@@ -1102,7 +1112,10 @@ fields.designsTableBody.addEventListener('click', async (event) => {
     await loadDesigns(1);
     toast(result.design[completedField] ? 'Tarea marcada como completada.' : 'Tarea marcada como pendiente.');
   }
-});
+}
+
+fields.designsTableBody.addEventListener('click', handleDesignRowClick);
+fields.designsFavoriteBody.addEventListener('click', handleDesignRowClick);
 
 $('.designs-table thead').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-design-sort]');
@@ -2573,6 +2586,7 @@ async function loadDesigns(page = state.designs.page) {
     totalPages: result.totalPages,
     total: result.total,
     items: result.designs,
+    favoriteItems: Array.isArray(result.favoriteDesigns) ? result.favoriteDesigns : [],
     query,
     sort: {
       key: result.sort || sort.key,
@@ -3977,10 +3991,46 @@ function renderDesigns() {
     heading.querySelector('.design-sort-button')?.classList.toggle('is-active', active);
   }
 
-  for (const design of state.designs.items) {
-    const row = document.createElement('tr');
-    row.classList.toggle('is-favorite-author', designBelongsToFavoriteAuthor(design));
-    row.innerHTML = `
+  // Designs by favorite authors: own box (tbody) above the rest, unpaginated.
+  const favoriteItems = state.designs.favoriteItems || [];
+  fields.designsFavoriteBody.innerHTML = '';
+  fields.designsFavoriteBody.hidden = favoriteItems.length === 0;
+  if (favoriteItems.length) {
+    const heading = document.createElement('tr');
+    heading.className = 'designs-group-heading';
+    heading.innerHTML = `<td colspan="10">Autores favoritos (${favoriteItems.length})</td>`;
+    fields.designsFavoriteBody.append(heading);
+    for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
+    if (state.designs.items.length) {
+      const rest = document.createElement('tr');
+      rest.className = 'designs-group-heading is-rest';
+      rest.innerHTML = `<td colspan="10">Resto de diseños (${state.designs.total})</td>`;
+      fields.designsTableBody.append(rest);
+    }
+  }
+
+  for (const design of state.designs.items) fields.designsTableBody.append(designRow(design));
+
+  if (!state.designs.items.length && !favoriteItems.length) {
+    const message = state.designs.query || designFiltersAreActive()
+      ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
+      : 'Todavía no hay diseños descargados.';
+    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
+  }
+
+  fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
+  $('#designs-prev').disabled = state.designs.page <= 1;
+  $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+}
+
+function findLoadedDesign(predicate) {
+  return state.designs.items.find(predicate) || (state.designs.favoriteItems || []).find(predicate);
+}
+
+function designRow(design) {
+  const row = document.createElement('tr');
+  row.classList.toggle('is-favorite-author', designBelongsToFavoriteAuthor(design));
+  row.innerHTML = `
       <td>${formatShortDate(design.updatedAt || design.downloadedAt)}</td>
       <td><a href="${escapeHtml(design.url)}" target="_blank" rel="noreferrer">${escapeHtml(design.title || 'Diseño sin título')}</a></td>
       <td>${designAuthorCell(design)}</td>
@@ -3989,21 +4039,10 @@ function renderDesigns() {
       <td>${statusIcon('bookmark', design.collectionCompleted, design.collectionActionState, design.id, 'collection')}</td>
       <td>${commentStatusIcon(design.commentCompleted)}</td>
       <td>${boostStatusIcon(design.boostCount)}</td>
+      <td>${printProfileStatusIcon(design)}</td>
       <td class="design-delete-column"><button class="favorite-profile-remove design-delete-button" type="button" data-delete-design="${escapeHtml(design.id)}" title="Eliminar de la lista" aria-label="Eliminar ${escapeHtml(design.title || 'diseño')} de la lista"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button></td>
     `;
-    fields.designsTableBody.append(row);
-  }
-
-  if (!state.designs.items.length) {
-    const message = state.designs.query || designFiltersAreActive()
-      ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
-      : 'Todavía no hay diseños descargados.';
-    fields.designsTableBody.innerHTML = `<tr><td colspan="9">${message}</td></tr>`;
-  }
-
-  fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
-  $('#designs-prev').disabled = state.designs.page <= 1;
-  $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+  return row;
 }
 
 function designBelongsToFavoriteAuthor(design = {}) {
@@ -4469,6 +4508,45 @@ function boostStatusIcon(count) {
   const total = Math.max(0, Number(count) || 0);
   const title = total ? `Este diseño ha recibido ${total} boost${total === 1 ? '' : 's'}` : 'Este diseño todavía no ha recibido ningún boost';
   return `<span class="design-status boost-status-icon is-static ${total ? 'is-done' : ''}" title="${title}" aria-label="${title}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 32C174 78 128 166 128 272v72l-56 56 40 40 64-40v56l48-32 32 56 32-56 48 32v-56l64 40 40-40-56-56v-72C384 166 338 78 256 32Zm0 112a48 48 0 1 1 0 96 48 48 0 0 1 0-96Z"></path></svg></span>`;
+}
+
+// Print profile («Configuración de impresión») of the design. Mirrors
+// designPrintProfileStar() in src/modelPrintProfiles.js: the fill says how many profiles
+// have ratings (empty / half / full) and green means at least one is rated by the user.
+const PROFILE_STAR_PATH = 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
+const PROFILE_HALF_STAR_PATH = 'M12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27z';
+
+function printProfileStatusIcon(design = {}) {
+  const profiles = Array.isArray(design.printProfiles) ? design.printProfiles : null;
+  const ratedIds = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
+  const byMe = (profile) => Number(profile?.myScore) > 0 || ratedIds.includes(profile?.id);
+  const rated = (profile) => Number(profile?.score) > 0 || byMe(profile);
+  const fitsEnder3V3 = (profile) => profile?.canPrint !== false
+    && (profile?.printerInternalName === 'F001' || (profile?.supportInternalNames || []).includes('F001'));
+  let fill;
+  let mine = false;
+  let title;
+  if (!profiles) {
+    fill = 'unknown';
+    title = 'Perfil de impresión sin comprobar';
+  } else if (!profiles.length) {
+    fill = 'none';
+    title = 'El diseño no tiene perfil de impresión';
+  } else {
+    const ratedCount = profiles.filter(rated).length;
+    const mineCount = profiles.filter(byMe).length;
+    const compatible = profiles.filter(fitsEnder3V3).length;
+    fill = ratedCount === 0 ? 'empty' : ratedCount < profiles.length ? 'half' : 'full';
+    mine = mineCount > 0;
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : (word.endsWith('l') ? 'es' : 's')}`;
+    title = `${plural(profiles.length, 'perfil')} de impresión (${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3): `
+      + `${ratedCount} con valoraciones, ${mineCount} valorado${mineCount === 1 ? '' : 's'} por ti`;
+    const lines = profiles.map((profile) => `• ${profile.summary || profile.id}${byMe(profile) ? ' — valorado por ti' : rated(profile) ? ` — ${profile.score} ★` : ''}`);
+    title += ['', ...lines].join(String.fromCharCode(10));
+  }
+  const label = escapeHtml(title);
+  const half = fill === 'half' ? `<path class="star-fill" d="${PROFILE_HALF_STAR_PATH}"/>` : '';
+  return `<span class="design-status profile-status-icon is-static is-${fill}${mine ? ' is-mine' : ''}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${half}<path class="star-shape" d="${PROFILE_STAR_PATH}"/></svg></span>`;
 }
 
 function formatDate(value) {

@@ -31,7 +31,7 @@ import {
   tempDownloadsDir,
   writeConfig
 } from './storage.js';
-import { cancelRunningTask, startScheduler, stopScheduler, runTaskNow, schedulerState } from './scheduler.js';
+import { cancelRunningTask, removeCompletedDesigns, startScheduler, stopScheduler, runTaskNow, schedulerState } from './scheduler.js';
 import { acknowledgeMigrationReview } from './migrationReview.js';
 import { generateDownloadPlan, scheduleNextRun } from './timeWindow.js';
 import { sendTelegram } from './telegram.js';
@@ -50,6 +50,7 @@ import {
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
+import { checkDesignPrintProfiles } from './designPrintProfileCheck.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles, parseFavoriteProfileUrl } from './favoriteProfiles.js';
@@ -76,7 +77,7 @@ import {
   normalizeGcodeFiles,
   normalizeGcodeRecords
 } from './finishPrintSelection.js';
-import { filterDesigns, normalizeDesignSort, sortDesigns } from './designSearch.js';
+import { filterDesigns, normalizeDesignSort, sortDesigns, splitFavoriteAuthorDesigns } from './designSearch.js';
 import { buildCommentKindPlan, countTodayComments, normalizeComments } from './modelCommentTask.js';
 import {
   commentMaxUses, enforceCommentUsageLimit, MAX_COMMENT_MAX_USES, MIN_COMMENT_MAX_USES, resetReenabledComments
@@ -1221,7 +1222,10 @@ app.get('/api/designs', async (req, res) => {
     timezone: config.timezone || 'Europe/Madrid'
   };
   const allDesigns = (await readDesigns()).filter((design) => design.indexedOnly !== true);
-  const designs = sortDesigns(filterDesigns(allDesigns, query, filters), sorting.key, sorting.direction);
+  const matching = sortDesigns(filterDesigns(allDesigns, query, filters), sorting.key, sorting.direction);
+  // Designs by favorite authors go in their own box above the table, unpaginated; the
+  // search and filters apply to both.
+  const { favorite: favoriteDesigns, others: designs } = splitFavoriteAuthorDesigns(matching, config.crealityFavorites);
   const totalPages = Math.max(1, Math.ceil(designs.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
@@ -1235,8 +1239,24 @@ app.get('/api/designs', async (req, res) => {
     filters,
     sort: sorting.key,
     direction: sorting.direction,
-    designs: designs.slice(start, start + pageSize)
+    designs: designs.slice(start, start + pageSize),
+    favoriteDesigns
   });
+});
+
+app.post('/api/designs/print-profiles/check', async (req, res) => {
+  try {
+    const result = await checkDesignPrintProfiles({ limit: req.body?.limit });
+    const removed = await removeCompletedDesigns();
+    const parts = [`Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
+    if (result.failed) parts.push(`${result.failed} no se pudieron leer.`);
+    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar.');
+    if (removed.length) parts.push(`${removed.length} diseño(s) con todas las columnas en verde se han quitado de la lista.`);
+    res.json({ ok: true, ...result, removed: removed.length, message: parts.join(' ') });
+  } catch (error) {
+    if (error.code === 'LOGIN_REQUIRED') await pauseForLoginAndNotify('designPrintProfiles', error);
+    res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
+  }
 });
 
 app.delete('/api/designs/:id', async (req, res) => {

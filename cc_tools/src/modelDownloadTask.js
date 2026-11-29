@@ -35,6 +35,7 @@ import {
 } from './incentiveTasks.js';
 import { isOwnModel, normalizeModelOwnership, readModelOwnership } from './modelOwnership.js';
 import { selectFavoriteCandidates } from './favoriteModelIndex.js';
+import { readModelPrintProfiles } from './modelPrintProfiles.js';
 
 const CATALOG_URL = 'https://www.crealitycloud.com/es/model-category/3d-print-all';
 export const CATALOG_CATEGORIES = Object.freeze([
@@ -215,6 +216,8 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
                 source: candidate.source || 'random',
                 downloadMethod: result.downloadMethod || '',
                 downloadVerified: true,
+                printProfiles: result.printProfiles ?? null,
+                printProfilesCheckedAt: result.printProfilesCheckedAt || '',
                 rewardStatus: rewardVerification.status,
                 rewardVerification
               });
@@ -261,6 +264,8 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
               source: candidate.source || 'random',
               downloadMethod: result.downloadMethod || '',
               downloadVerified: true,
+              printProfiles: result.printProfiles ?? null,
+              printProfilesCheckedAt: result.printProfilesCheckedAt || '',
               rewardStatus: 'credited',
               rewardVerification
             });
@@ -560,7 +565,10 @@ async function downloadModel(page, candidate, batchDir, observer, ownUserId = ''
   const title = await getModelTitle(page, candidate);
   const author = await readModelOwnership(page);
   const category = await readModelCategory(page);
-  const metadata = { ...author, category };
+  // null when the page payload could not be read, so the design stays "unchecked".
+  const printProfiles = await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null);
+  const printProfilesCheckedAt = Array.isArray(printProfiles) ? new Date().toISOString() : '';
+  const metadata = { ...author, category, printProfiles, printProfilesCheckedAt };
   if (isOwnModel(author, ownUserId)) {
     return {
       skipped: true,

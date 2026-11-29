@@ -459,6 +459,11 @@ export async function appendDesign(design) {
         existing.favoriteActive = true;
         changed = true;
       }
+      if (Array.isArray(incoming.printProfiles)) {
+        existing.printProfiles = incoming.printProfiles;
+        existing.printProfilesCheckedAt = incoming.printProfilesCheckedAt;
+        changed = true;
+      }
       if (changed) await writeJsonAtomic(DESIGNS_PATH, designs);
       return { record: existing, created: false };
     }
@@ -597,6 +602,18 @@ export async function updateDesignMetadata(designId, metadata = {}, ownUserId = 
       design.ownerUserId = ownerUserId;
       design.isOwnModel = ownerUserId === String(ownUserId || '').trim();
     }
+    await writeJsonAtomic(DESIGNS_PATH, designs);
+    return design;
+  });
+}
+
+export async function updateDesignPrintProfiles(designId, printProfiles, checkedAt = new Date().toISOString()) {
+  return enqueue('designs', async () => {
+    const designs = await readDesignsInternal(false);
+    const design = designs.find((item) => item.id === designId);
+    if (!design) return null;
+    design.printProfiles = Array.isArray(printProfiles) ? printProfiles : null;
+    design.printProfilesCheckedAt = String(checkedAt || '');
     await writeJsonAtomic(DESIGNS_PATH, designs);
     return design;
   });
@@ -759,6 +776,34 @@ export async function excludeDesign(designId) {
     }
     await writeJsonAtomic(DESIGNS_PATH, designs);
     return design;
+  });
+}
+
+// Removes every design whose columns are all green (see designCompletion.js) and adds it
+// to the exclusion list, in one write. Returns the removed designs.
+export async function excludeCompletedDesigns(isCompleted) {
+  return enqueue('designs', async () => {
+    const designs = await readDesignsInternal(false);
+    const completed = designs.filter((design) => isCompleted(design));
+    if (!completed.length) return [];
+    const excluded = await readJsonArray(EXCLUDED_DESIGNS_PATH);
+    const excludedAt = new Date().toISOString();
+    for (const design of completed) {
+      if (excluded.some((item) => sameModelIdentity(item, design))) continue;
+      excluded.unshift({
+        id: design.id,
+        title: design.title,
+        url: design.url,
+        modelKey: design.modelKey || modelKeyFromUrl(design.url),
+        modelSlug: design.modelSlug || modelSlugFromUrl(design.url),
+        reason: 'completed',
+        excludedAt
+      });
+    }
+    const removedIds = new Set(completed.map((design) => design.id));
+    await writeJsonAtomic(EXCLUDED_DESIGNS_PATH, excluded);
+    await writeJsonAtomic(DESIGNS_PATH, designs.filter((design) => !removedIds.has(design.id)));
+    return completed;
   });
 }
 
@@ -1057,6 +1102,9 @@ function newDesignRecord(incoming) {
     commentLastAttemptAt: '',
     boostCount: 0,
     boostLastAt: '',
+    printProfiles: null,
+    printProfilesCheckedAt: '',
+    ratedProfileIds: [],
     indexedOnly: false,
     favoriteActive: false,
     favoriteAvailability: '',
@@ -1237,6 +1285,18 @@ function normalizeDesignRecord(design) {
   }
   if (typeof record.boostLastAt !== 'string') {
     record.boostLastAt = '';
+    changed = true;
+  }
+  if (record.printProfiles !== null && !Array.isArray(record.printProfiles)) {
+    record.printProfiles = null;
+    changed = true;
+  }
+  if (typeof record.printProfilesCheckedAt !== 'string') {
+    record.printProfilesCheckedAt = '';
+    changed = true;
+  }
+  if (!Array.isArray(record.ratedProfileIds)) {
+    record.ratedProfileIds = [];
     changed = true;
   }
   if (typeof record.updatedAt !== 'string' || !record.updatedAt) {

@@ -20,6 +20,21 @@ export function filterDesigns(designs, query, filters = {}) {
   });
 }
 
+// Splits already filtered and sorted designs into the ones by favorite authors (shown
+// all together above the table) and the rest (paginated as before).
+export function splitFavoriteAuthorDesigns(designs = [], favorites = []) {
+  const favoriteIds = new Set((favorites || [])
+    .map((profile) => String(profile?.userId || '').trim())
+    .filter(Boolean));
+  const favorite = [];
+  const others = [];
+  for (const design of designs) {
+    const authorId = String(design?.ownerUserId || design?.favoriteProfileId || '').trim();
+    (authorId && favoriteIds.has(authorId) ? favorite : others).push(design);
+  }
+  return { favorite, others };
+}
+
 export function sortDesignsByActivity(designs = []) {
   return sortDesigns(designs, 'date', 'desc');
 }
