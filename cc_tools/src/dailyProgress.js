@@ -79,10 +79,20 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   }
   // Only unambiguous individual history entries supplement task progress; never treat a sum of points as an action count.
   const history = {};
+  // The points page is sometimes read before it switches its times from UTC to
+  // local time, so the same credit can be stored twice, a whole number of hours
+  // apart (e.g. 10:47:11 and 11:47:11). Count those copies once.
+  const seenCredits = new Set();
   for (const transaction of config.points?.transactions || []) {
     if (transaction.date !== today || !(transaction.amount > 0)) continue;
     const title = String(transaction.sourceType || '').toLowerCase();
     const key = Object.keys(REWARD_TITLES).find(id => REWARD_TITLES[id].toLowerCase() === title);
+    const minuteSecond = /^\d{1,2}:(\d{2}:\d{2})$/.exec(String(transaction.time || ''))?.[1];
+    if (key && minuteSecond) {
+      const creditKey = `${key}|${transaction.amount}|${minuteSecond}`;
+      if (seenCredits.has(creditKey)) continue;
+      seenCredits.add(creditKey);
+    }
     // MakeNow credits can be issued after approval, on a different day from the action.
     if (key && !['makeNow', 'uploadDesigns'].includes(key)) history[key] = (history[key] || 0) + 1;
     if (transaction.type === 'Check-in diario') history.creality = 1;

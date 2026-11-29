@@ -101,7 +101,10 @@ export async function readPointsSummary(page, {
       }
     }
     if (!latest) return unavailableSummary(timezone, checkedAt, 'No se pudo leer el saldo de puntos.');
-    const transactions = mergePointTransactions([], collectedTransactions);
+    // A full history needs every scrolled read. A normal read keeps only the
+    // last, settled one: earlier reads can catch the page before it switches
+    // its times from UTC to local time, which stored every credit twice.
+    const transactions = mergePointTransactions([], fullHistory ? collectedTransactions : latest.transactions);
     const todayTransactions = transactions.filter((transaction) => transaction.date === latest.date && transaction.amount > 0);
     return {
       ...latest,
@@ -218,7 +221,9 @@ function pointTransactionSourceLabel(value) {
     /^.*Standard Points\s*[\d.,]+\s*/i,
     /^.*[\d.,]+\s+Standard Points\s*/i,
     /^.*Puntos totales(?:\s+Ver reglas)?\s*[\d.,]+\s*/i,
-    /^.*Total Points(?:\s+View Rules)?\s*[\d.,]+\s*/i
+    /^.*Total Points(?:\s+View Rules)?\s*[\d.,]+\s*/i,
+    // Half-loaded page: "Tienda de regalos 0 Puntos … Ingresos: 6,659 Gastos: 0 Finish a Print".
+    /^.*(?:Gastos|Expenses):\s*[\d.,]+\s*/i
   ];
   for (const pattern of balancePrefixes) {
     label = label.replace(pattern, '');
@@ -270,8 +275,35 @@ export function mergePointTransactions(current = [], incoming = []) {
       legacyKeysByOccurrence.set(occurrenceKey, keys);
     }
   }
-  return [...merged.values()]
+  return dropHourShiftedCopies([...merged.values()])
     .sort((left, right) => `${left.date}|${left.time}|${left.type}`.localeCompare(`${right.date}|${right.time}|${right.type}`));
+}
+
+// The same credit read once in UTC and once in local time (Europe/Madrid is
+// UTC+1 or UTC+2) differs only in the hour. Keep the later, local copy.
+function dropHourShiftedCopies(transactions) {
+  const groups = new Map();
+  for (const transaction of transactions) {
+    const match = /^(\d{1,2}):(\d{2}:\d{2})$/.exec(transaction.time);
+    if (!match) continue;
+    const key = [
+      transaction.date, transaction.amount, transaction.type,
+      pointTransactionIdentity(transaction.type, transaction.sourceType), match[2]
+    ].join('|');
+    const group = groups.get(key) || [];
+    group.push({ transaction, hour: Number(match[1]) });
+    groups.set(key, group);
+  }
+  const dropped = new Set();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const kept = [];
+    for (const item of group.sort((left, right) => right.hour - left.hour)) {
+      if (kept.some((other) => [1, 2].includes(other.hour - item.hour))) dropped.add(item.transaction);
+      else kept.push(item);
+    }
+  }
+  return dropped.size ? transactions.filter((transaction) => !dropped.has(transaction)) : transactions;
 }
 
 function pointTransactionIdentity(type, sourceType) {
