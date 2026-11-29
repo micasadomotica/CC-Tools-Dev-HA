@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parsePrinterResponse, printerConnectionState } from '../src/finishPrintDiscovery.js';
 import {
   latestTimeseriesValue,
   looksLikePrinterLogin,
@@ -68,6 +69,39 @@ test('normaliza atributos y selecciona la muestra temporal más reciente', () =>
 
 test('muestra una impresora en reposo como inactiva', () => {
   assert.equal(printerStateLabel(0), 'Inactiva');
+});
+
+test('deviceState -1 prevalece sobre connect=1 antiguo: caso Ender-3 desconectada', () => {
+  const [printer] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'ender-3', aliasName: 'Ender-3', deviceState: -1, connect: 1, idleState: 0
+  }] } });
+  assert.equal(printer.connectionState, 0);
+  const status = parsePrinterTelemetry(printer, { result: [
+    { key: 'connect', value: 1, lastUpdateTs: 1789723499283 },
+    { key: 'active', value: false, lastUpdateTs: 1789723499283 },
+    { key: 'state', value: 0, lastUpdateTs: 1789723499283 }
+  ] }, null);
+  assert.equal(status.connected, false);
+  assert.equal(status.stateLabel, 'Desconectada');
+  assert.equal(status.active, false);
+  assert.equal(status.canPause, false);
+  assert.equal(status.canStop, false);
+  // Even a mixed or saved record with connectionState=1 cannot override -1.
+  assert.equal(parsePrinterTelemetry({ ...printer, connectionState: 1 }, null, null).connected, false);
+  assert.equal(printerConnectionState({ deviceState: '-1', connect: '1' }), 0);
+});
+
+test('una Gen2 conectada permanece en línea y una reconexión sustituye el estado anterior', () => {
+  const [offline] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'printer', aliasName: 'Ender-3', deviceState: -1, connect: 1, idleState: 0
+  }] } });
+  const [online] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'printer', aliasName: 'Ender-3', deviceState: 4, connect: 1, idleState: 0
+  }] } });
+  const [reconnected] = mergeKnownPrinters([online], [offline]);
+  assert.equal(parsePrinterTelemetry(reconnected, null, null).connected, true);
+  assert.equal(parsePrinterTelemetry(reconnected, null, null).stateLabel, 'Inactiva');
+  assert.equal(printerConnectionState({}), null);
 });
 
 test('convierte la telemetría oficial en el estado mostrado por la interfaz', () => {

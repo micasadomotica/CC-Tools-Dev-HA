@@ -4,6 +4,7 @@ import {
   WORKBENCH_URL,
   forwardAuthenticationHeaders,
   hasCrealityAuthentication,
+  printerConnectionState,
   parsePrinterResponse
 } from './finishPrintDiscovery.js';
 import { buildSelectDeviceUrl, parsePrintRecord } from './finishPrintExecution.js';
@@ -44,7 +45,7 @@ export function latestTimeseriesValue(payload, key) {
 export function parsePrinterTelemetry(printer, attributesPayload, timeseriesPayload, printRecord = null) {
   const attributes = recordsByKey(attributesPayload?.result);
   const timeseries = timeseriesPayload?.result || {};
-  const deviceConnectionState = finiteNumber(printer.connectionState, null);
+  const deviceConnectionState = printerConnectionState(printer);
   const telemetryConnectionState = finiteNumber(attributes.connect, null);
   const connected = deviceConnectionState !== null
     ? deviceConnectionState !== 0
@@ -146,7 +147,7 @@ export function readPrinterStatuses(knownPrinters = []) {
         ]);
         const attributeMap = recordsByKey(attributes?.result);
         const printId = String(attributeMap.printId || '').trim();
-        const connectionState = finiteNumber(printer.connectionState, attributeMap.connect, null);
+        const connectionState = finiteNumber(printerConnectionState(printer), attributeMap.connect, null);
         const telemetryState = finiteNumber(attributeMap.state, null);
         const inactive = connectionState !== 0
           && finiteNumber(printer.idleState, null) === 0
