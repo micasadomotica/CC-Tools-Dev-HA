@@ -166,6 +166,9 @@ const fields = {
   rateMakeWindowStart: $('#ratemake-window-start'),
   rateMakeWindowEnd: $('#ratemake-window-end'),
   rateMakeConfigModal: $('#ratemake-config-modal'),
+  rateMakePrinter: $('#ratemake-printer'),
+  rateMakePrinterWarning: $('#ratemake-printer-warning'),
+  rateMakeCardWarning: $('#ratemake-card-warning'),
   notifyMakeNow: $('#notify-makenow'),
   notifyMakeNowError: $('#notify-makenow-error'),
   collectionsLastRun: $('#collections-last-run'),
@@ -1287,7 +1290,8 @@ async function saveConfig(options = {}) {
   if (options.includeRateMake) {
     body.rateMake = {
       windowStart: fields.rateMakeWindowStart.value,
-      windowEnd: fields.rateMakeWindowEnd.value
+      windowEnd: fields.rateMakeWindowEnd.value,
+      printerProfileId: fields.rateMakePrinter.value
     };
   }
 
@@ -3005,6 +3009,7 @@ function render() {
   renderLastExecution(fields.rateMakeLastRun, rateMake);
   fields.rateMakeWindowStart.value = rateMake.windowStart || '08:00';
   fields.rateMakeWindowEnd.value = rateMake.windowEnd || '22:00';
+  renderRateMakePrinter(rateMake);
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId);
@@ -4510,6 +4515,36 @@ function boostStatusIcon(count) {
   return `<span class="design-status boost-status-icon is-static ${total ? 'is-done' : ''}" title="${title}" aria-label="${title}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 32C174 78 128 166 128 272v72l-56 56 40 40 64-40v56l48-32 32 56 32-56 48 32v-56l64 40 40-40-56-56v-72C384 166 338 78 256 32Zm0 112a48 48 0 1 1 0 96 48 48 0 0 1 0-96Z"></path></svg></span>`;
 }
 
+// Gen2 printers of «Mis impresoras» for «Valorar perfil impresión». Mirrors
+// src/rateProfilePrinter.js: with a single gen2 printer it is chosen automatically.
+function rateMakeGen2Printers() {
+  return finishPrintProfilesFromConfig()
+    .filter((profile) => isCxyGen2Printer(profile) && String(profile.printerInterName || '').trim());
+}
+
+function rateMakeSelectedPrinter() {
+  const printers = rateMakeGen2Printers();
+  const chosenId = String(state.config?.tasks?.rateMake?.printerProfileId || '');
+  return printers.find((profile) => profile.id === chosenId) || (printers.length === 1 ? printers[0] : null);
+}
+
+function renderRateMakePrinter(rateMake = {}) {
+  const printers = rateMakeGen2Printers();
+  const selected = rateMakeSelectedPrinter();
+  fields.rateMakePrinter.replaceChildren(...(printers.length ? printers : [null]).map((profile) => {
+    const option = document.createElement('option');
+    option.value = profile?.id || '';
+    option.textContent = profile
+      ? `${profile.printerName || profile.printerDeviceName || 'Impresora'} (${profile.printerModel || profile.printerInterName})`
+      : 'Sin impresoras gen2';
+    return option;
+  }));
+  fields.rateMakePrinter.value = selected?.id || '';
+  fields.rateMakePrinter.disabled = printers.length === 0;
+  fields.rateMakePrinterWarning.hidden = printers.length > 0;
+  fields.rateMakeCardWarning.hidden = printers.length > 0;
+}
+
 // Print profile («Configuración de impresión») of the design. Mirrors
 // designPrintProfileStar() in src/modelPrintProfiles.js: the fill says how many profiles
 // have ratings (empty / half / full) and green means at least one is rated by the user.
@@ -4521,8 +4556,11 @@ function printProfileStatusIcon(design = {}) {
   const ratedIds = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
   const byMe = (profile) => Number(profile?.myScore) > 0 || ratedIds.includes(profile?.id);
   const rated = (profile) => Number(profile?.score) > 0 || byMe(profile);
-  const fitsEnder3V3 = (profile) => profile?.canPrint !== false
-    && (profile?.printerInternalName === 'F001' || (profile?.supportInternalNames || []).includes('F001'));
+  const printer = rateMakeSelectedPrinter();
+  const printerCode = String(printer?.printerInterName || '').trim();
+  const printerLabel = printer ? (printer.printerName || printer.printerModel || printerCode) : '';
+  const fitsPrinter = (profile) => Boolean(printerCode) && profile?.canPrint !== false
+    && (profile?.printerInternalName === printerCode || (profile?.supportInternalNames || []).includes(printerCode));
   let fill;
   let mine = false;
   let title;
@@ -4535,11 +4573,14 @@ function printProfileStatusIcon(design = {}) {
   } else {
     const ratedCount = profiles.filter(rated).length;
     const mineCount = profiles.filter(byMe).length;
-    const compatible = profiles.filter(fitsEnder3V3).length;
+    const compatible = profiles.filter(fitsPrinter).length;
     fill = ratedCount === 0 ? 'empty' : ratedCount < profiles.length ? 'half' : 'full';
     mine = mineCount > 0;
     const plural = (count, word) => `${count} ${word}${count === 1 ? '' : (word.endsWith('l') ? 'es' : 's')}`;
-    title = `${plural(profiles.length, 'perfil')} de impresión (${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3): `
+    const compatibility = printer
+      ? `${compatible} compatible${compatible === 1 ? '' : 's'} con ${printerLabel}`
+      : 'sin impresora gen2 elegida';
+    title = `${plural(profiles.length, 'perfil')} de impresión (${compatibility}): `
       + `${ratedCount} con valoraciones, ${mineCount} valorado${mineCount === 1 ? '' : 's'} por ti`;
     const lines = profiles.map((profile) => `• ${profile.summary || profile.id}${byMe(profile) ? ' — valorado por ti' : rated(profile) ? ` — ${profile.score} ★` : ''}`);
     title += ['', ...lines].join(String.fromCharCode(10));

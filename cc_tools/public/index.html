@@ -248,6 +248,7 @@
             <h2 class="tool-title"><svg class="tool-title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span>Valorar perfil impresión</span></h2>
             <span class="soon-pill">Próximamente</span>
             <p>Imprime un perfil de impresión publicado en tu impresora y valóralo al terminar para la recompensa diaria de Add Make. Cada perfil solo se puede valorar una vez.</p>
+            <p id="ratemake-card-warning" class="ratemake-card-warning" hidden>Añade una impresora gen2 en Mis impresoras (Realizar una impresión).</p>
             <div class="tool-meta"><span>Última ejecución:</span><strong id="ratemake-last-run">-</strong><span>Próxima ejecución:</span><strong id="ratemake-next-run">-</strong></div>
           </div>
           <label class="switch tool-switch" title="Valorar perfil impresión estará disponible próximamente"><input id="ratemake-enabled" type="checkbox" aria-label="Activar programación de Valorar perfil impresión" disabled><span></span></label>
@@ -1052,6 +1053,13 @@
             <span>Ventana fin</span>
             <input id="ratemake-window-end" type="time" value="22:00">
           </label>
+        </div>
+        <div class="form-grid single">
+          <label>
+            <span>Impresora</span>
+            <select id="ratemake-printer"></select>
+          </label>
+          <p id="ratemake-printer-warning" class="muted ratemake-printer-warning" hidden>No tienes ninguna impresora gen2 (Ender-3 V3, K1, K2…) en <strong>Mis impresoras</strong>. Añádela en <strong>Realizar una impresión</strong> para poder valorar perfiles. Mientras tanto, los diseños con perfil de impresión no se quitan de la lista.</p>
         </div>
         <div class="form-grid single">
           <label>

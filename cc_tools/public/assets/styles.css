@@ -4840,3 +4840,14 @@ textarea {
   text-transform: uppercase;
   white-space: nowrap;
 }
+
+/* «Valorar perfil impresión» without a gen2 printer in «Mis impresoras». */
+.ratemake-card-warning,
+.ratemake-printer-warning {
+  color: #f0a020;
+}
+
+.ratemake-card-warning {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+}

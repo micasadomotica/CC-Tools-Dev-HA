@@ -13,7 +13,6 @@
 // Only prints launched from one of these profiles can be rated for Creality's
 // "Add Make" task, once per profile.
 
-export const ENDER3_V3_INTERNAL_NAME = 'F001';
 export const MODEL_FEED_PATH = '/api/cxy/comment/modelFeedList';
 const FEED_PAGE_SIZE = 20;
 const FEED_MAX_PAGES = 5;
@@ -101,11 +100,17 @@ async function readModelFeed(page, modelGroupId) {
   }, { path: MODEL_FEED_PATH, modelGroupId, pageSize: FEED_PAGE_SIZE, maxPages: FEED_MAX_PAGES });
 }
 
-export function profileSupportsPrinter(profile = {}, internalName = ENDER3_V3_INTERNAL_NAME) {
+// True when the profile can be printed on a printer with this internal name
+// (deviceType.internalName of the printer, e.g. F001 for the Ender-3 V3).
+export function profileSupportsPrinter(profile = {}, internalName = '') {
   const target = String(internalName || '').trim();
   if (!target || profile.canPrint === false) return false;
   if (profile.printerInternalName === target) return true;
   return Array.isArray(profile.supportInternalNames) && profile.supportInternalNames.includes(target);
+}
+
+export function profileSupportsAnyPrinter(profile = {}, internalNames = []) {
+  return internalNames.some((name) => profileSupportsPrinter(profile, name));
 }
 
 // Rated by anybody (it has an average score) / rated by the user.

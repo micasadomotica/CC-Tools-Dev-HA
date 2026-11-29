@@ -51,6 +51,7 @@ import {
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
 import { checkDesignPrintProfiles } from './designPrintProfileCheck.js';
+import { gen2PrinterProfiles } from './rateProfilePrinter.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles, parseFavoriteProfileUrl } from './favoriteProfiles.js';
@@ -1077,6 +1078,11 @@ app.patch('/api/config', async (req, res) => {
     task.timezone = config.timezone || 'Europe/Madrid';
     task.dailyLimit = 2;
     task.nextRunAt = '';
+    if (input.rateMake.printerProfileId !== undefined) {
+      // Only a gen2 printer saved in «Mis impresoras» can be chosen.
+      const requested = String(input.rateMake.printerProfileId || '').trim();
+      task.printerProfileId = gen2PrinterProfiles(config).some((profile) => profile.id === requested) ? requested : '';
+    }
   }
 
   if (input.modelBoosts) {
