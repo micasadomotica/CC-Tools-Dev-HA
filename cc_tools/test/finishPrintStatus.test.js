@@ -1,14 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parsePrinterResponse, printerConnectionState } from '../src/finishPrintDiscovery.js';
 import {
   latestTimeseriesValue,
   looksLikePrinterLogin,
   mergeKnownPrinters,
   parsePrinterTelemetry,
+  pendingProjectStatus,
   printerSessionTargetUrl,
   printerStateLabel,
   recordsByKey
 } from '../src/finishPrintStatus.js';
+
+test('un 3MF pendiente no hereda el error ni el nombre de la impresión anterior', () => {
+  const pending = { taskId: 'new-task', deviceName: 'device', file: { kind: '3mf', name: 'Caja.3mf' } };
+  const old = { deviceName: 'device', connected: true, printId: 'old', state: 4,
+    printError: 42, gcodeName: 'tetra', canStop: true };
+  const preparing = pendingProjectStatus(old, pending);
+  assert.equal(preparing.stateLabel, 'Preparando 3MF');
+  assert.equal(preparing.gcodeName, 'Caja.3mf');
+  assert.equal(preparing.printError, 0);
+  assert.equal(preparing.canStop, false);
+  assert.equal(preparing.printId, '');
+  assert.equal(pendingProjectStatus({ ...old, deviceName: 'other' }, pending).printError, 42);
+  const record = { printId: 'new', printState: 1, stateLabel: 'Imprimiendo', active: true, printError: 0 };
+  const printing = pendingProjectStatus(old, pending, 'new', record);
+  assert.equal(printing.preparing, false);
+  assert.equal(printing.state, 1);
+  assert.equal(printing.printId, 'new');
+  assert.equal(printing.gcodeName, 'Caja.3mf');
+  const failed = pendingProjectStatus(old, pending, 'new', { ...record, printState: 3, printError: 7 });
+  assert.equal(failed.printError, 7);
+  const offline = pendingProjectStatus({ ...old, connected: false }, pending, 'new', record);
+  assert.equal(offline.stateLabel, 'Desconectada');
+  assert.equal(offline.active, false);
+});
 
 test('distingue una sesión no iniciada de un fallo del Banco de trabajo', () => {
   assert.equal(looksLikePrinterLogin({ url: 'https://www.crealitycloud.com/es/login?redirect=workbench' }), true);
@@ -68,6 +94,39 @@ test('normaliza atributos y selecciona la muestra temporal más reciente', () =>
 
 test('muestra una impresora en reposo como inactiva', () => {
   assert.equal(printerStateLabel(0), 'Inactiva');
+});
+
+test('deviceState -1 prevalece sobre connect=1 antiguo: caso Ender-3 desconectada', () => {
+  const [printer] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'ender-3', aliasName: 'Ender-3', deviceState: -1, connect: 1, idleState: 0
+  }] } });
+  assert.equal(printer.connectionState, 0);
+  const status = parsePrinterTelemetry(printer, { result: [
+    { key: 'connect', value: 1, lastUpdateTs: 1789723499283 },
+    { key: 'active', value: false, lastUpdateTs: 1789723499283 },
+    { key: 'state', value: 0, lastUpdateTs: 1789723499283 }
+  ] }, null);
+  assert.equal(status.connected, false);
+  assert.equal(status.stateLabel, 'Desconectada');
+  assert.equal(status.active, false);
+  assert.equal(status.canPause, false);
+  assert.equal(status.canStop, false);
+  // Even a mixed or saved record with connectionState=1 cannot override -1.
+  assert.equal(parsePrinterTelemetry({ ...printer, connectionState: 1 }, null, null).connected, false);
+  assert.equal(printerConnectionState({ deviceState: '-1', connect: '1' }), 0);
+});
+
+test('una Gen2 conectada permanece en línea y una reconexión sustituye el estado anterior', () => {
+  const [offline] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'printer', aliasName: 'Ender-3', deviceState: -1, connect: 1, idleState: 0
+  }] } });
+  const [online] = parsePrinterResponse({ result: { deviceList: [{
+    deviceId: 'printer', aliasName: 'Ender-3', deviceState: 4, connect: 1, idleState: 0
+  }] } });
+  const [reconnected] = mergeKnownPrinters([online], [offline]);
+  assert.equal(parsePrinterTelemetry(reconnected, null, null).connected, true);
+  assert.equal(parsePrinterTelemetry(reconnected, null, null).stateLabel, 'Inactiva');
+  assert.equal(printerConnectionState({}), null);
 });
 
 test('convierte la telemetría oficial en el estado mostrado por la interfaz', () => {

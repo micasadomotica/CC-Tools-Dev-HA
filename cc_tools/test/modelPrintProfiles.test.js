@@ -28,7 +28,7 @@ test('no inicia la valoración si la comprobación deja pendientes sin avanzar',
     const messages = [];
     let calls = 0;
     const context = vm.createContext({
-      askRateProfileCheck: async () => 'accept', toast: text => messages.push(text),
+      askRateProfileCheck: async () => 'check', toast: text => messages.push(text),
       api: async (_url, options) => {
         calls++;
         assert.ok(calls <= 2, 'no repite indefinidamente el mismo lote');
@@ -37,29 +37,30 @@ test('no inicia la valoración si la comprobación deja pendientes sin avanzar',
     });
     vm.runInContext(source.slice(start, end), context);
     assert.equal(await context.ensureDesignProfilesChecked(), false);
-    assert.match(messages.at(-1), /Quedan 5 diseños sin comprobar/);
+    assert.equal(messages.at(-1), 'Comprobación terminada.');
+    assert.equal(calls, 2);
   }
 });
 
-test('Valorar perfil impresión mantiene su comprobación global sin enviar el grupo manual', async () => {
+test('la comprobación explícita revisa un lote y no inicia la valoración', async () => {
   const source = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
   const start = source.indexOf('async function ensureDesignProfilesChecked()');
   const end = source.indexOf("fields.rateMakeEnabled.addEventListener", start);
   assert.ok(start >= 0 && end > start);
   const requests = [];
   const context = vm.createContext({
-    askRateProfileCheck: async () => 'accept', toast: () => {},
+    askRateProfileCheck: async () => 'check', toast: () => {},
     api: async (url, options) => {
       requests.push({ url, options });
       return options ? { ok: true, checked: 1, pending: 0 } : { ok: true, pending: 1, total: 10 };
     }
   });
   vm.runInContext(source.slice(start, end), context);
-  assert.equal(await context.ensureDesignProfilesChecked(), true);
+  assert.equal(await context.ensureDesignProfilesChecked(), false);
   assert.equal(requests[0].url, '/api/designs/print-profiles/pending');
   assert.equal(requests[1].url, '/api/designs/print-profiles/check');
   assert.equal(requests[1].options.method, 'POST');
-  assert.equal(JSON.stringify(requests[1].options.body), '{}');
+  assert.equal(JSON.stringify(requests[1].options.body), '{"limit":20}');
 });
 
 test('cancelar o ir a diseños no inicia la comprobación ni continúa la valoración', async () => {

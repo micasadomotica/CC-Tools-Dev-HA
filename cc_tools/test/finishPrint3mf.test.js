@@ -7,12 +7,22 @@ import { normalizeFinishPrintProfiles } from '../src/finishPrintProfiles.js';
 import { manualVirtualPrintConfig, applyStartedVirtualPrint, startVirtualPrint } from '../src/finishPrintTask.js';
 import { validateProjectPrinter } from '../src/finishPrintExecution.js';
 import { buildProjectPrintUrl, ensurePrinterSelected, launchProfilePrint, CREATE_CONVENIENT_PRINT_PATH,
-  QUERY_PRINT_TASK_PATH, USER_SLICE_RIGHT_PATH } from '../src/rateProfileFlow.js';
+  QUERY_PRINT_TASK_PATH, USER_SLICE_RIGHT_PATH, readPrintIdForTask } from '../src/rateProfileFlow.js';
 import { isCxyGen2Printer } from '../public/assets/finish-print-printers.js';
 
 const project = { id: '3mf:project-1', projectId: 'project-1', kind: '3mf', name: 'Caja.3mf',
   printerInternalName: 'F001', printerName: 'Ender-3 V3', plateIndex: 1, quantity: 2 };
 const printer = { name: 'Taller', model: 'Ender-3 V3', printerInterName: 'F001', deviceName: 'device-1' };
+
+test('la comprobación espera el registro del 3MF y descarta tareas anteriores', async () => {
+  let result = { taskInfo: { taskId: 'old' }, printInfo: { id: 'previous-print' } };
+  const page = { evaluate: async () => ({ status: 200, text: JSON.stringify({ code: 0, result }) }) };
+  assert.equal(await readPrintIdForTask(page, {}, 'device-1', 'new'), '');
+  result = { taskInfo: { taskId: 'new' } };
+  assert.equal(await readPrintIdForTask(page, {}, 'device-1', 'new'), '');
+  result.printInfo = { id: 'new-print' };
+  assert.equal(await readPrintIdForTask(page, {}, 'device-1', 'new'), 'new-print');
+});
 
 test('3MF conserva identidad, compatibilidad y cantidades al guardar y recuperar una programación', () => {
   const files = normalizeGcodeRecords([project, { id: 'g1', name: 'Prueba.gcode', quantity: 1 }]);

@@ -336,7 +336,10 @@ function mergePrinterFields(previous, current) {
   return result;
 }
 
-function printerConnectionState(device = {}) {
+export function printerConnectionState(device = {}) {
+  // Workbench reports deviceState=-1 for disconnected devices. Their stored
+  // connect attribute can still be 1 from the last time they were online.
+  if (Number(device.deviceState) === -1) return 0;
   const value = [
     device.connect,
     device.connectionState,

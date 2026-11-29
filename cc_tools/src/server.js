@@ -1,3 +1,4 @@
+import { rateProfileCandidates } from './rateProfileSelection.js';
 import { dailyProgress, reconcileDailyPlans } from './dailyProgress.js';
 import { designCleanupRoutes } from './designCleanupRoutes.js';
 import { synchronizeDailyProgress } from './progressSync.js';
@@ -543,7 +544,7 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
     const config = await readConfig();
     const task = config.tasks.finishPrint;
     const profiles = normalizeFinishPrintProfiles(task);
-    const statuses = await readPrinterStatuses(finishPrintKnownPrinters(profiles, task));
+    const statuses = await readPrinterStatuses(finishPrintKnownPrinters(profiles, task), task.pendingVerification);
     let changed = false;
     for (const status of statuses) {
       const profile = profiles.find((item) => item.printerName === status.printerName
@@ -570,7 +571,8 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
         || pending.printerName === status.printerName
       ));
       if (status.pending) {
-        status.canStop = Boolean(status.telemetryId);
+        status.canStop = !status.preparing && status.connected !== false && Boolean(status.telemetryId)
+          && (pending.file?.kind !== '3mf' || status.canStop);
         if (!status.gcodeName) status.gcodeName = pending.file?.name || '';
       }
     }
@@ -1280,7 +1282,14 @@ app.get('/api/designs', async (req, res) => {
 
 app.get('/api/designs/print-profiles/pending', async (_req, res) => {
   const designs = (await readDesigns()).filter(design => design.indexedOnly !== true);
-  res.json({ ok: true, pending: designsNeedingProfileCheck(designs).length, total: designs.length });
+  const config = await readConfig();
+  const printer = rateProfilePrinter(config);
+  const available = rateProfileCandidates(designs, {
+    internalName: printer?.printerInterName,
+    skippedProfileIds: config.tasks.rateMake?.skippedProfileIds,
+    reservedProfileIds: [config.tasks.rateMake?.pending?.profileId].filter(Boolean)
+  }).length;
+  res.json({ ok: true, pending: designsNeedingProfileCheck(designs).length, total: designs.length, available });
 });
 
 app.post('/api/designs/print-profiles/check', async (req, res) => {

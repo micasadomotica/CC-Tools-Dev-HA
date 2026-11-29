@@ -861,16 +861,18 @@ fields.rateMakeCommentsList.addEventListener('click', (event) => {
   renderRateMakeComments();
 });
 
-// Before printing profiles, every downloaded design must have its print profiles read.
-// New downloads already have them; older ones are checked here (20 per request).
-function askRateProfileCheck({ pending, total, minutes }) {
+// Checking the remaining library is optional when usable profiles already exist.
+function askRateProfileCheck({ pending, total, available = 0 }) {
   const dialog = $('#ratemake-profile-check-dialog');
   if (dialog.open) return Promise.resolve('cancel');
   $('#ratemake-profile-check-summary').textContent = `Hay ${pending} diseños descargados sin comprobar de ${total} en total.`;
-  $('#ratemake-profile-check-estimate').textContent = `Antes de valorar perfiles se comprobarán los pendientes (unos ${minutes} min). ¿Comprobarlos ahora?`;
+  $('#ratemake-profile-check-estimate').textContent = available > 0
+    ? `Hay ${available} perfiles compatibles disponibles sin valorar. Puedes continuar con ellos sin comprobar los demás diseños.`
+    : 'No hay perfiles compatibles disponibles sin valorar. Puedes comprobar hasta 20 diseños o revisar los descargados.';
+  $('#ratemake-profile-check-continue').hidden = available < 1;
   dialog.returnValue = 'cancel';
   return new Promise(resolve => {
-    dialog.addEventListener('close', () => resolve(['accept', 'designs'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel'), { once: true });
+    dialog.addEventListener('close', () => resolve(['continue', 'check', 'designs'].includes(dialog.returnValue) ? dialog.returnValue : 'cancel'), { once: true });
     dialog.showModal();
   });
 }
@@ -881,34 +883,27 @@ async function ensureDesignProfilesChecked() {
     toast('No se pudo consultar cuántos diseños quedan sin comprobar. Vuelve a intentarlo.');
     return false;
   }
-  const pending = Number(status?.pending) || 0;
+  const pending = Number(status.pending) || 0;
   if (!pending) return true;
-  const minutes = Math.max(1, Math.round((pending * 5) / 60));
-  const decision = await askRateProfileCheck({ pending, total: Number(status.total) || pending, minutes });
+  const decision = await askRateProfileCheck({ pending, total: Number(status.total) || pending, available: Number(status.available) || 0 });
+  if (decision === 'continue') return Number(status.available) > 0;
   if (decision === 'designs') {
     fields.rateMakeConfigModal.hidden = true;
     showView('designs');
     await loadDesigns(1);
     return false;
   }
-  if (decision !== 'accept') return false;
-  let remaining = pending;
-  while (remaining > 0) {
-    toast(`Comprobando perfiles de impresión... quedan ${remaining}.`);
-    const result = await api('/api/designs/print-profiles/check', { method: 'POST', body: {} });
-    if (!result.ok) {
-      toast(errorMessage(result.error, result));
-      return false;
-    }
-    if (result.pending >= remaining) {
-      toast(`Quedan ${result.pending} diseños sin comprobar. Revisa los errores antes de volver a valorar perfiles.`);
-      return false;
-    }
-    remaining = Number(result.pending) || 0;
+  if (decision !== 'check') return false;
+  toast('Comprobando hasta 20 diseños...');
+  const result = await api('/api/designs/print-profiles/check', { method: 'POST', body: { limit: 20 } });
+  if (!result.ok) {
+    toast(errorMessage(result.error, result));
+    return false;
   }
-  toast('Perfiles de impresión comprobados.');
+  toast(result.message || 'Comprobación terminada.');
   if (typeof loadDesigns === 'function') await loadDesigns().catch(() => {});
-  return true;
+  // Checking a batch does not also launch a print. The user can continue afterwards.
+  return false;
 }
 
 fields.rateMakeEnabled.addEventListener('change', async () => {
@@ -2141,7 +2136,7 @@ function renderFinishPrinterStatuses() {
     const showProgress = printer.active || successfullyFinished;
     const progressMarkup = showProgress
       ? `<span style="width:${progress}%"></span><strong><small>${printer.active ? `Restante: ${escapeHtml(formatDuration(printer.remainingSeconds))}` : 'Finalizada'}</small><b>${Math.round(progress)}%</b></strong>`
-      : '<em>Sin impresión en curso</em>';
+      : printer.preparing && !disconnected ? '<em>Esperando al Banco de trabajo</em>' : '<em>Sin impresión en curso</em>';
     const pauseLabel = printer.paused ? 'Reanudar impresión' : 'Pausar impresión';
     const pauseIcon = printer.paused
       ? '<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M424.4 214.7 72.4 6.6C43.8-10.3 0 6.1 0 47.9V464c0 37.5 40.7 60.6 72.4 41.3l352-208c31.4-18.5 31.5-64.1 0-82.6z"/></svg>'
@@ -2178,7 +2173,7 @@ function renderFinishPrinterStatuses() {
       <div class="finish-printer-image">${image}</div>
       <div class="finish-printer-status-content">
         <div class="finish-printer-status-heading">
-          <div class="finish-printer-status-title"><h4>${escapeHtml(printer.printerName)}</h4>${gen2 ? '<span class="finish-printer-state">Gen2</span>' : ''}<span class="finish-printer-state">${disconnected ? 'Desconectado' : printer.connected === true ? 'En línea' : 'Conexión desconocida'}</span><span class="finish-printer-state" ${disconnected ? 'hidden' : ''}>${escapeHtml(`${printer.stateLabel || 'No disponible'}${printer.pending && !printer.active ? ' · verificación pendiente' : ''}`)}</span>${hasError ? '<button class="finish-printer-error-badge" type="button" data-printer-error title="Ver detalle del error">Error</button>' : ''}</div>
+          <div class="finish-printer-status-title"><h4>${escapeHtml(printer.printerName)}</h4>${gen2 ? '<span class="finish-printer-state">Gen2</span>' : ''}<span class="finish-printer-state">${disconnected ? 'Desconectado' : printer.connected === true ? 'En línea' : 'Conexión desconocida'}</span><span class="finish-printer-state" ${disconnected ? 'hidden' : ''}>${escapeHtml(`${printer.stateLabel || 'No disponible'}${printer.pending && !printer.active && !printer.preparing ? ' · verificación pendiente' : ''}`)}</span>${hasError ? '<button class="finish-printer-error-badge" type="button" data-printer-error title="Ver detalle del error">Error</button>' : ''}</div>
           <div class="finish-printer-progress ${showProgress ? '' : 'is-empty'}" ${showProgress ? `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"` : 'role="status"'}>${progressMarkup}</div>
         </div>
         <div class="finish-printer-operation-row">

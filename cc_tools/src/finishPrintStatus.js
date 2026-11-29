@@ -4,9 +4,11 @@ import {
   WORKBENCH_URL,
   forwardAuthenticationHeaders,
   hasCrealityAuthentication,
+  printerConnectionState,
   parsePrinterResponse
 } from './finishPrintDiscovery.js';
 import { buildSelectDeviceUrl, parsePrintRecord } from './finishPrintExecution.js';
+import { readPrintIdForTask } from './rateProfileFlow.js';
 
 const PRINT_RECORD_DETAIL_PATH = '/api/cxy/v3/print/record/detail';
 const PRINT_SET_STATE_PATH = '/api/cxy/v2/print/setState';
@@ -44,7 +46,7 @@ export function latestTimeseriesValue(payload, key) {
 export function parsePrinterTelemetry(printer, attributesPayload, timeseriesPayload, printRecord = null) {
   const attributes = recordsByKey(attributesPayload?.result);
   const timeseries = timeseriesPayload?.result || {};
-  const deviceConnectionState = finiteNumber(printer.connectionState, null);
+  const deviceConnectionState = printerConnectionState(printer);
   const telemetryConnectionState = finiteNumber(attributes.connect, null);
   const connected = deviceConnectionState !== null
     ? deviceConnectionState !== 0
@@ -131,12 +133,40 @@ export function parsePrinterTelemetry(printer, attributesPayload, timeseriesPayl
   };
 }
 
-export function readPrinterStatuses(knownPrinters = []) {
+export function pendingProjectStatus(status, pending, printId = '', printRecord = null) {
+  if (pending?.file?.kind !== '3mf' || !pending.taskId
+    || !(pending.deviceName && pending.deviceName === status.deviceName
+      || pending.printerName && pending.printerName === status.printerName)) return status;
+  // Use only the record associated with the submitted task, never the previous job.
+  if (status.connected !== false && printId && printRecord?.printId === printId) {
+    const matchingTelemetry = status.printId === printId;
+    status = { ...status, printId, printRecord,
+      state: printRecord.printState, stateLabel: printRecord.stateLabel,
+      active: printRecord.active, paused: printRecord.paused,
+      canStop: matchingTelemetry && status.canStop && printRecord.active,
+      canPause: matchingTelemetry && status.canPause && printRecord.active,
+      printError: printRecord.printError, printErrorDetail: printRecord.printErrorDetail,
+      gcodeName: pending.file.name || printRecord.name, progress: matchingTelemetry ? status.progress : 0,
+      elapsedSeconds: matchingTelemetry ? status.elapsedSeconds : printRecord.printJobTime,
+      remainingSeconds: matchingTelemetry ? status.remainingSeconds : 0, startedAt: printRecord.printStartTime };
+  }
+  if (printId && status.printId === printId) return { ...status, preparing: false };
+  return {
+    ...status, preparing: true, state: null,
+    stateLabel: status.connected === false ? 'Desconectada' : 'Preparando 3MF',
+    active: false, paused: false, canStop: false, canPause: false,
+    printId: '', printRecord: null, printError: 0, printErrorDetail: '',
+    gcodeName: pending.file.name || '', progress: 0,
+    elapsedSeconds: 0, remainingSeconds: 0, startedAt: 0
+  };
+}
+
+export function readPrinterStatuses(knownPrinters = [], pending = null) {
   return withPrinterSession(async ({ page, headers, printers }) => {
     const statuses = [];
     for (const printer of printers) {
       if (!printer.telemetryId) {
-        statuses.push(parsePrinterTelemetry(printer, null, null));
+        statuses.push(pendingProjectStatus(parsePrinterTelemetry(printer, null, null), pending));
         continue;
       }
       try {
@@ -145,19 +175,26 @@ export function readPrinterStatuses(knownPrinters = []) {
           requestJson(page, `/api/rest/iotrouter/${encodeURIComponent(printer.telemetryId)}/values/timeseries`, null, headers, 'GET')
         ]);
         const attributeMap = recordsByKey(attributes?.result);
-        const printId = String(attributeMap.printId || '').trim();
-        const connectionState = finiteNumber(printer.connectionState, attributeMap.connect, null);
+        const pendingProject = pending?.file?.kind === '3mf' && pending.taskId
+          && ((pending.deviceName && pending.deviceName === printer.deviceName)
+            || pending.printerName === printer.name);
+        const projectPrintId = pendingProject
+          ? String(pending.printId || await readPrintIdForTask(page, headers, printer.deviceName, pending.taskId))
+          : '';
+        const printId = projectPrintId || String(attributeMap.printId || '').trim();
+        const connectionState = finiteNumber(printerConnectionState(printer), attributeMap.connect, null);
         const telemetryState = finiteNumber(attributeMap.state, null);
         const inactive = connectionState !== 0
           && finiteNumber(printer.idleState, null) === 0
           && ![1, 5].includes(telemetryState);
         let printRecord = null;
-        if (printId && connectionState !== 0 && !inactive) {
+        if (printId && connectionState !== 0 && (!inactive || projectPrintId)) {
           const detail = await requestJson(page, PRINT_RECORD_DETAIL_PATH, { id: printId }, headers, 'POST')
             .catch(() => null);
           if (detail?.code === 0 && detail.result) printRecord = parsePrintRecord(detail);
         }
-        statuses.push(parsePrinterTelemetry(printer, attributes, timeseries, printRecord));
+        const status = parsePrinterTelemetry(printer, attributes, timeseries, printRecord);
+        statuses.push(pendingProjectStatus(status, pending, projectPrintId, printRecord));
       } catch (error) {
         statuses.push({
           ...parsePrinterTelemetry(printer, null, null),
@@ -169,7 +206,7 @@ export function readPrinterStatuses(knownPrinters = []) {
       }
     }
     return statuses;
-  }, knownPrinters, { parallel: true });
+  }, knownPrinters, { parallel: true, workbench: pending?.file?.kind === '3mf' });
 }
 
 export function controlPrinter({ printerName, action, knownPrinters = [] }) {
@@ -231,7 +268,7 @@ async function withPrinterSession(callback, knownPrinters = [], options = {}) {
   return openBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const observer = observePrinterSession(page);
-    const targetUrl = printerSessionTargetUrl(knownPrinters);
+    const targetUrl = options.workbench ? WORKBENCH_URL : printerSessionTargetUrl(knownPrinters);
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3500);
     let observed = await observer.snapshot();
