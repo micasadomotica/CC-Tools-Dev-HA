@@ -62,9 +62,9 @@ test('Buscar 3MF appears next to Buscar GCODE only for cxy-gen2 printers', () =>
     isCxyGen2Printer,
     state: { finishPrintDiscovery: { printers: [{ name: 'Nueva', deviceId: '9', model: 'Ender-3 V3' }] } },
     escapeHtml: (value) => String(value ?? ''),
-    finishFileOptionMarkup: () => ''
+    finishFileOptionMarkup: (file) => `<input type="checkbox" data-file-id="${file.id}">${file.name}`
   });
-  vm.runInContext(functionsFrom('../public/assets/app.js', ['finishProfileSupports3mf', 'finish3mfProjectsMarkup', 'finishPrinterProfileMarkup']), context);
+  vm.runInContext(functionsFrom('../public/assets/app.js', ['finishProfileSupports3mf', 'finishPrinterProfileMarkup']), context);
   const markup = (profile) => context.finishPrinterProfileMarkup({ id: 'p', cloudFiles: [], ...profile });
 
   const gen2 = markup({ printerName: 'HA Ender-3', printerInterName: 'Ender-3 V3' });
@@ -76,7 +76,7 @@ test('Buscar 3MF appears next to Buscar GCODE only for cxy-gen2 printers', () =>
 
   const withProjects = markup({ printerName: 'HA Ender-3', printerInterName: 'F001',
     available3mf: [{ id: 'p1', name: 'Bed+Level+Test+(Scalable).3mf', printerName: 'Ender-3 V3', processName: '0.20mm Standard' }] });
-  assert.match(withProjects, /<li class="finish-3mf-project">\s*<strong>Bed\+Level\+Test\+\(Scalable\)\.3mf<\/strong>/);
+  assert.match(withProjects, /<input type="checkbox" data-file-id="p1">Bed/);
 
   const classic = markup({ printerName: 'Clásica', printerInterName: 'Ender-3' });
   assert.match(classic, /Buscar GCODE/);

@@ -54,7 +54,7 @@ export async function checkPendingFinishPrint() {
     };
   }
   const pending = config.tasks.finishPrint.pendingVerification;
-  if (!pending?.printId) {
+  if (!pending?.printId && !pending?.taskId) {
     const runs = await readRuns();
     let learned = 0;
     const profiles = normalizeFinishPrintProfiles(config.tasks.finishPrint);
@@ -71,13 +71,19 @@ export async function checkPendingFinishPrint() {
   try {
     const result = await verifyVirtualPrint({
       printId: pending.printId,
-      gcodeId: pending.file?.id,
+      taskId: pending.taskId,
+      deviceName: pending.deviceName,
+      gcodeId: pending.file?.kind === '3mf' ? '' : pending.file?.id,
       rewardBefore: pending.rewardBefore,
       timezone: pending.timezone
     });
     const freshConfig = await readConfig();
     const current = freshConfig.tasks.finishPrint.pendingVerification;
-    if (current?.printId !== pending.printId) return { status: 'replaced' };
+    if (!current || current.printId !== pending.printId || current.taskId !== pending.taskId) return { status: 'replaced' };
+    if (!current.printId && result.printRecord?.printId) {
+      current.printId = result.printRecord.printId;
+      pending.printId = current.printId;
+    }
     applyRewardResult(freshConfig, 'finishPrint', { details: { rewardVerification: result.rewardVerification } });
 
     if (result.status === 'printing') {

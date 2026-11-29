@@ -1,7 +1,7 @@
 export function normalizeGcodeFiles(files) {
   return [...new Set((Array.isArray(files) ? files : [])
     .map((file) => String(file || '').trim())
-    .filter((file) => /\.gcode$/i.test(file)))]
+    .filter((file) => /\.(gcode|3mf)$/i.test(file)))]
     .slice(0, 100);
 }
 
@@ -10,10 +10,14 @@ export function normalizeGcodeRecords(files) {
   for (const file of Array.isArray(files) ? files : []) {
     const name = String(file?.name || '').trim();
     const id = String(file?.id || '').trim();
-    if (!id || !/\.gcode$/i.test(name) || unique.has(id)) continue;
+    const project = file?.kind === '3mf';
+    if (!id || !(project ? /\.3mf$/i : /\.gcode$/i).test(name) || unique.has(id)) continue;
     unique.set(id, {
       id,
       name,
+      ...(project ? { kind: '3mf', projectId: String(file.projectId || id).replace(/^3mf:/, ''),
+        printerInternalName: String(file.printerInternalName || ''), printerName: String(file.printerName || ''),
+        plateIndex: Math.max(1, Math.floor(Number(file.plateIndex) || 1)) } : {}),
       printTime: Math.max(0, Number(file?.printTime) || 0),
       ...(file?.quantity !== undefined ? { quantity: clampQuantity(file.quantity) } : {})
     });
@@ -60,7 +64,7 @@ export function countCreditedFinishPrintRun(run) {
 export function isFinishPrintStartRun(run) {
   if (run?.taskId !== 'finishPrint') return false;
   if (run?.details?.printRecord) return false;
-  if (run?.details?.printId) return true;
+  if (run?.details?.printId || run?.details?.taskId) return true;
   return run?.source === 'schedule' && run?.status !== 'skipped';
 }
 

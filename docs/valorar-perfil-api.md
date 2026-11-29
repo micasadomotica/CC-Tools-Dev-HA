@@ -6,6 +6,30 @@ No se guardan tokens ni credenciales. La web añade a cada petición las cabecer
 
 ## Dónde corre FlowSlicer
 
+### Proyectos privados: impresión inmediata y programada
+
+La Galería de Proyectos abre los 3MF propios en
+`/es/flowslicer/slice/edit?saveProjectId=<id>` (comprobado el 29/11/2026).
+`finishPrintExecution` reutiliza el envío de FlowSlicer para estos proyectos;
+los G-code mantienen la vía `checkGcodePrintDevice` / `addSingleTask`.
+
+Los registros programables guardan `kind: "3mf"`, `projectId`, el modelo compatible
+y `plateIndex` (placa 1 por defecto). La selección mezcla G-code y proyectos,
+pero muestra 3MF solo para la impresora Gen2 correspondiente. Un proyecto privado
+no se convierte en un perfil comunitario ni habilita por sí solo una valoración.
+
+Si la nube acepta la tarea antes de generar `printId`, se conserva `taskId` y el
+monitor consulta `queryPrintTask` para obtener el registro. La cola permanece
+bloqueada durante ese intervalo. El envío vuelve a comprobar la conexión y la
+compatibilidad del modelo; FlowSlicer debe mostrar libre la impresora seleccionada.
+
+Pruebas locales: persistencia de proyectos y cantidades, selección por impresora,
+bloqueo durante el laminado, apertura de proyecto y cambio de impresora con una
+interfaz simulada. El envío completo a Creality Cloud requiere validación con una
+impresora; estas pruebas no envían trabajos reales.
+
+### Perfiles comunitarios
+
 - «Cortar» abre `/es/flowslicer/slice/edit?...&print3mfId=<profileId>`, y el editor es una app **Flutter** dentro de un **iframe** del mismo dominio: `/flow-slicer/slice/edit`, que tras enviar pasa a `/flow-slicer/device`.
 - Las llamadas a la API se hacen con `XMLHttpRequest` y `responseType = arraybuffer`.
 

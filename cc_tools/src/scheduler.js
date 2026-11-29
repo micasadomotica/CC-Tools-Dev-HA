@@ -606,7 +606,7 @@ async function tick() {
     }
 
     if (isDue(task.nextRunAt)) {
-      if (taskId === 'finishPrint' && task.pendingVerification?.printId) continue;
+      if (taskId === 'finishPrint' && (task.pendingVerification?.printId || task.pendingVerification?.taskId)) continue;
       const delayedUntil = automationGapDelay(config, taskId, new Date());
       if (delayedUntil) {
         delayPendingTaskPlan(task, taskId, delayedUntil);

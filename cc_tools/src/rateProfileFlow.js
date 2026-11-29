@@ -30,11 +30,18 @@ export function rateProfileError(code, message, extra = {}) {
 
 // ---------- Launch ----------
 
-export async function launchProfilePrint(page, { modelUrl, printerAlias, plateIndex = 1 }) {
+export async function launchProfilePrint(page, { modelUrl, projectId, printerAlias, plateIndex = 1 }) {
   const alias = String(printerAlias || '').trim();
   if (!alias) throw rateProfileError('RATE_PROFILE_PRINTER_REQUIRED', 'Falta el nombre de la impresora.');
 
-  let frame = await openFlowSlicer(page, modelUrl);
+  let frame;
+  if (projectId) {
+    await navigateToCrealityPage(page, buildProjectPrintUrl(projectId));
+    frame = await waitForFlowSlicerFrame(page);
+    await waitForEditor(frame);
+  } else {
+    frame = await openFlowSlicer(page, modelUrl);
+  }
   if (await flowSlicerDownloadFailed(frame)) {
     // «Retry» does not always recover; reloading the page does.
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -45,11 +52,12 @@ export async function launchProfilePrint(page, { modelUrl, printerAlias, plateIn
     }
   }
 
-  await ensurePrinterSelected(frame, alias);
+  await ensurePrinterSelected(frame, alias, { allowSelection: Boolean(projectId) });
 
-  const sliceRight = waitForJson(page, USER_SLICE_RIGHT_PATH, LAUNCH_TIMEOUT_MS).catch(() => null);
-  const created = waitForJson(page, CREATE_CONVENIENT_PRINT_PATH, LAUNCH_TIMEOUT_MS);
-  const printTask = waitForJson(page, QUERY_PRINT_TASK_PATH, LAUNCH_TIMEOUT_MS + 60_000).catch(() => null);
+  const sliceRight = projectId ? Promise.resolve(null)
+    : waitForJson(page, USER_SLICE_RIGHT_PATH, LAUNCH_TIMEOUT_MS).catch(() => null);
+  const created = waitForJson(page, CREATE_CONVENIENT_PRINT_PATH, LAUNCH_TIMEOUT_MS).catch(() => null);
+  const printTask = waitForJson(page, QUERY_PRINT_TASK_PATH, projectId ? 15_000 : LAUNCH_TIMEOUT_MS + 60_000).catch(() => null);
 
   await clickFlutterButton(frame, /Send Print/i, { timeoutMs: 30_000 });
   await choosePlateIfAsked(frame, plateIndex);
@@ -61,7 +69,8 @@ export async function launchProfilePrint(page, { modelUrl, printerAlias, plateIn
   if (!taskId) {
     throw rateProfileError('RATE_PROFILE_PRINT_NOT_CREATED', 'Creality Cloud no confirmó la creación de la impresión del perfil.');
   }
-  const taskResponse = await printTask;
+  const observedTask = await printTask;
+  const taskResponse = String(observedTask?.result?.taskInfo?.taskId || '') === taskId ? observedTask : null;
   const printInfo = taskResponse?.result?.printInfo || {};
   const taskInfo = taskResponse?.result?.taskInfo || {};
   const right = (await sliceRight)?.result || null;
@@ -75,6 +84,14 @@ export async function launchProfilePrint(page, { modelUrl, printerAlias, plateIn
       usedSpeedUpCount: Number(right.sliceUserRight?.usedSpeedUpCount) || 0
     } : null
   };
+}
+
+// Private projects use saveProjectId; community profiles use print3mfId.
+// Observed in the project gallery, 2026-11-29.
+export function buildProjectPrintUrl(projectId) {
+  const id = String(projectId || '').trim();
+  if (!id) throw rateProfileError('FINISH_PRINT_PROJECT_REQUIRED', 'Falta el identificador del proyecto 3MF.');
+  return `https://www.crealitycloud.com/es/flowslicer/slice/edit?saveProjectId=${encodeURIComponent(id)}`;
 }
 
 async function openFlowSlicer(page, modelUrl) {
@@ -144,9 +161,27 @@ export async function clickFlutterButton(frame, name, { timeoutMs = 20_000, opti
   throw rateProfileError('RATE_PROFILE_BUTTON_MISSING', `FlowSlicer no mostró el botón «${String(name.source || name).replace(/[\^$\\]/g, '')}».`);
 }
 
-async function ensurePrinterSelected(frame, alias) {
+export async function ensurePrinterSelected(frame, alias, { allowSelection = false } = {}) {
   await enableFlutterSemantics(frame);
-  const printer = flutterButton(frame, new RegExp(escapeRegExp(alias), 'i')).first();
+  // Require the full alias, so "Taller" cannot select "Taller 2".
+  const name = new RegExp(`(?:^|\\n)${escapeRegExp(alias)}(?=\\s*(?:$|\\n|Idle\\b|Offline\\b|Printing\\b|Paused\\b))`, 'i');
+  let printer = flutterButton(frame, name).first();
+  if (allowSelection && !(await printer.count().catch(() => 0))) {
+    const current = flutterButton(frame, /\n(?:Idle|Offline|Printing|Paused)\b/i);
+    if (await current.count().catch(() => 0) === 1) {
+      await current.click({ timeout: 5000 });
+      await enableFlutterSemantics(frame);
+      const target = flutterButton(frame, name);
+      if (await target.count().catch(() => 0) === 1) {
+        const label = String(await target.getAttribute('aria-label') || await target.textContent() || '');
+        if (!/\bIdle\b/i.test(label)) throw rateProfileError('RATE_PROFILE_PRINTER_BUSY',
+          `La impresora «${alias}» no está libre en FlowSlicer.`, { printerBusy: true });
+        await target.click({ timeout: 5000 });
+        await clickFlutterButton(frame, /^\s*Confirm\s*$/i, { timeoutMs: 3000, optional: true });
+      }
+      printer = flutterButton(frame, name).first();
+    }
+  }
   if (!(await printer.count().catch(() => 0))) {
     throw rateProfileError('RATE_PROFILE_PRINTER_NOT_SELECTED',
       `FlowSlicer no tiene seleccionada la impresora «${alias}». Ábrela una vez a mano en FlowSlicer para que la recuerde.`);
