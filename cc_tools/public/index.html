@@ -1061,6 +1061,30 @@
         </div>
         <div class="form-grid single">
           <label>
+            <span>Estrellas de la valoración</span>
+            <select id="ratemake-score">
+              <option value="5">5 estrellas</option>
+              <option value="4">4 estrellas</option>
+              <option value="3">3 estrellas</option>
+              <option value="2">2 estrellas</option>
+              <option value="1">1 estrella</option>
+            </select>
+          </label>
+        </div>
+        <h3 class="ratemake-comments-title">Comentarios de la valoración</h3>
+        <p class="muted">Opcional. En cada valoración se usa el comentario menos usado; sin comentarios, solo se ponen las estrellas.</p>
+        <div id="ratemake-comments-list" class="comments-list"></div>
+        <div class="comments-compose">
+          <label>
+            <span>Comentario</span>
+            <textarea id="ratemake-comment-text" rows="2" maxlength="1000" placeholder="Por ejemplo: Se ha impreso perfecto."></textarea>
+          </label>
+          <div class="comments-compose-actions">
+            <button id="add-ratemake-comment" class="secondary" type="button">Añadir</button>
+          </div>
+        </div>
+        <div class="form-grid single">
+          <label>
             <span>Valoraciones por día</span>
             <input id="ratemake-daily-limit" type="number" value="2" disabled>
           </label>

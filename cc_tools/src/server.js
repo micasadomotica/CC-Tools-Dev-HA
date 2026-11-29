@@ -52,6 +52,7 @@ import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
 import { gen2PrinterProfiles, rateProfilePrinter } from './rateProfilePrinter.js';
+import { normalizeRatingComments } from './rateProfileComments.js';
 import { startRateProfileMonitor, stopRateProfileMonitor } from './rateProfileMonitor.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
@@ -1095,6 +1096,8 @@ app.patch('/api/config', async (req, res) => {
       const requested = String(input.rateMake.printerProfileId || '').trim();
       task.printerProfileId = gen2PrinterProfiles(config).some((profile) => profile.id === requested) ? requested : '';
     }
+    if (input.rateMake.ratingScore !== undefined) task.ratingScore = clamp(Number(input.rateMake.ratingScore), 1, 5, 5);
+    if (Array.isArray(input.rateMake.ratingComments)) task.ratingComments = normalizeRatingComments(input.rateMake.ratingComments, task.ratingComments);
     // The schedule needs a gen2 printer to print the profiles on.
     if (input.rateMake.enabled !== undefined) task.enabled = Boolean(input.rateMake.enabled) && Boolean(rateProfilePrinter(config));
     task.nextRunAt = task.enabled ? scheduleNextRun(task) : '';

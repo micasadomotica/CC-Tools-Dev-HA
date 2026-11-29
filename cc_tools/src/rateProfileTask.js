@@ -14,6 +14,7 @@ import { compareIncentiveProgress, readIncentiveProgress, waitForIncentiveProgre
 import { readModelPrintProfiles, profileRatedByMe } from './modelPrintProfiles.js';
 import { crealityApiHeaders, launchProfilePrint, rateProfileError, rateProfilePrint, readPrintIdForTask, readProfilePrintRecord, readUnratedProfileRecords } from './rateProfileFlow.js';
 import { rateProfilePrinter } from './rateProfilePrinter.js';
+import { countRatingCommentUse, pickRatingComment, ratingScoreValue } from './rateProfileComments.js';
 import { profileModelUrl, selectRateProfileCandidate } from './rateProfileSelection.js';
 import { markDesignProfileRated, readConfig, readDesigns, writeConfig } from './storage.js';
 
@@ -54,11 +55,11 @@ async function rateUnratedRecord(config) {
       const { rating, rewardVerification } = await rateAndVerify(page, observer, headers, config, {
         printId: record.printId, modelGroupId: record.modelGroupId, printerInternalName: record.profilePrinterInternalName
       });
-      await markProfileRatedInDesigns(record.profileId);
+      await markProfileRatedInDesigns(record.profileId, rating.score);
       const credited = rewardVerification.status === 'credited';
       return {
         success: true,
-        message: `Impresión pendiente de valorar valorada con 5 estrellas: «${record.title}» (${record.profileSummary}). ${credited ? 'Recompensa Add Make confirmada.' : 'La recompensa Add Make todavía no se ha podido confirmar.'}`,
+        message: `Impresión pendiente de valorar valorada con ${ratingText(rating)}: «${record.title}» (${record.profileSummary}). ${credited ? 'Recompensa Add Make confirmada.' : 'La recompensa Add Make todavía no se ha podido confirmar.'}`,
         details: { rateProfile: { status: 'rated', source: 'printRecords', ...record, rating }, rewardVerification }
       };
     } catch (error) {
@@ -80,23 +81,39 @@ async function rateUnratedRecord(config) {
   });
 }
 
-// Rates a finished print with 5 stars and compares the Add Make progress before/after.
+// Rates a finished print with the chosen stars and the least used comment (if any),
+// then compares the Add Make progress before/after.
 async function rateAndVerify(page, observer, headers, config, { printId, modelGroupId, printerInternalName }) {
-  const timezone = config.tasks.rateMake?.timezone || config.timezone || 'Europe/Madrid';
+  const taskConfig = config.tasks.rateMake || {};
+  const timezone = taskConfig.timezone || config.timezone || 'Europe/Madrid';
+  const score = ratingScoreValue(taskConfig.ratingScore);
+  const comment = pickRatingComment(taskConfig.ratingComments);
   const before = await readIncentiveProgress(page, observer, ADD_MAKE_TITLE, { timezone, includePoints: false, requireTaskList: true }).catch(() => null);
-  const rating = await rateProfilePrint(page, headers, { printId, modelGroupId, printerInternalName, score: 5 });
+  const rating = await rateProfilePrint(page, headers, { printId, modelGroupId, printerInternalName, score, comment: comment?.text || '' });
+  if (comment) await countCommentUse(comment.id);
   let rewardVerification = { status: 'unverified', before };
   if (before?.found) {
     const after = await waitForIncentiveProgress(page, observer, ADD_MAKE_TITLE, before, [0, 10000, 15000, 20000], { timezone }).catch(() => null);
     if (after) rewardVerification = compareIncentiveProgress(before, after);
   }
-  return { rating, rewardVerification };
+  return { rating: { ...rating, score, comment: comment?.text || '' }, rewardVerification };
 }
 
-async function markProfileRatedInDesigns(profileId) {
+async function countCommentUse(commentId) {
+  const config = await readConfig();
+  config.tasks.rateMake.ratingComments = countRatingCommentUse(config.tasks.rateMake.ratingComments, commentId);
+  await writeConfig(config);
+}
+
+function ratingText(rating = {}) {
+  const stars = `${rating.score} estrella${rating.score === 1 ? '' : 's'}`;
+  return rating.comment ? `${stars} y el comentario «${rating.comment}»` : stars;
+}
+
+async function markProfileRatedInDesigns(profileId, score = 5) {
   for (const design of await readDesigns()) {
     if ((design.printProfiles || []).some((profile) => profile.id === profileId)) {
-      await markDesignProfileRated(design.id, profileId, 5);
+      await markDesignProfileRated(design.id, profileId, score);
     }
   }
 }
@@ -232,12 +249,12 @@ async function ratePendingPrint(pending, printer, config, options) {
       const { rating, rewardVerification } = await rateAndVerify(page, observer, headers, config, {
         printId, modelGroupId, printerInternalName: pending.profilePrinterInternalName
       });
-      await markDesignProfileRated(pending.designId, pending.profileId, 5);
+      await markDesignProfileRated(pending.designId, pending.profileId, rating.score);
       await clearPending();
       const credited = rewardVerification.status === 'credited';
       return {
         success: true,
-        message: `Perfil valorado con 5 estrellas: «${pending.designTitle}» (${pending.profileSummary}). ${credited ? 'Recompensa Add Make confirmada.' : 'La recompensa Add Make todavía no se ha podido confirmar.'}`,
+        message: `Perfil valorado con ${ratingText(rating)}: «${pending.designTitle}» (${pending.profileSummary}). ${credited ? 'Recompensa Add Make confirmada.' : 'La recompensa Add Make todavía no se ha podido confirmar.'}`,
         details: { rateProfile: { status: 'rated', ...pending, printId, rating }, rewardVerification }
       };
     } catch (error) {

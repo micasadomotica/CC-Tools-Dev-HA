@@ -167,6 +167,9 @@ const fields = {
   rateMakeWindowEnd: $('#ratemake-window-end'),
   rateMakeConfigModal: $('#ratemake-config-modal'),
   rateMakeEnabled: $('#ratemake-enabled'),
+  rateMakeScore: $('#ratemake-score'),
+  rateMakeCommentsList: $('#ratemake-comments-list'),
+  rateMakeCommentText: $('#ratemake-comment-text'),
   rateMakePrinter: $('#ratemake-printer'),
   rateMakePrinterWarning: $('#ratemake-printer-warning'),
   rateMakeCardWarning: $('#ratemake-card-warning'),
@@ -806,11 +809,51 @@ fields.likesConfigModal.addEventListener('click', (event) => {
 fields.makeNowEnabled.addEventListener('change', async () => {
   if (await saveConfig({ includeMakeNow: true })) toast(fields.makeNowEnabled.checked ? 'Crear un proyecto activado.' : 'Crear un proyecto desactivado.');
 });
-$('#open-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = false; });
+$('#open-ratemake-config').addEventListener('click', () => {
+  const stored = state.config?.tasks?.rateMake?.ratingComments;
+  state.rateMakeComments = structuredClone(Array.isArray(stored) ? stored : []);
+  renderRateMakeComments();
+  fields.rateMakeConfigModal.hidden = false;
+});
 $('#close-ratemake-config').addEventListener('click', () => { fields.rateMakeConfigModal.hidden = true; });
 fields.rateMakeConfigModal.addEventListener('click', (event) => {
   if (event.target === fields.rateMakeConfigModal) fields.rateMakeConfigModal.hidden = true;
 });
+// Rating comments of «Valorar perfil impresión»: a plain list with a usage counter.
+function renderRateMakeComments() {
+  const comments = state.rateMakeComments || [];
+  fields.rateMakeCommentsList.innerHTML = comments.length ? '' : '<p class="muted">Sin comentarios: solo se pondrán las estrellas.</p>';
+  for (const comment of comments) {
+    const count = Math.max(0, Number(comment.usageCount) || 0);
+    const row = document.createElement('div');
+    row.className = 'comment-library-item ratemake-comment-item';
+    row.innerHTML = `
+      <div class="comment-library-copy"><strong title="${escapeHtml(comment.text)}">${escapeHtml(comment.text)}</strong></div>
+      <span class="comment-usage-badge" title="${escapeHtml(`Usado en ${count} valoración${count === 1 ? '' : 'es'}`)}">x${count}</span>
+      <button class="comment-delete-button" type="button" data-ratemake-comment-delete="${escapeHtml(comment.id)}" title="Eliminar comentario" aria-label="Eliminar comentario">×</button>
+    `;
+    fields.rateMakeCommentsList.append(row);
+  }
+}
+
+$('#add-ratemake-comment').addEventListener('click', () => {
+  const text = fields.rateMakeCommentText.value.trim();
+  if (!text) {
+    toast('Escribe un comentario.');
+    return;
+  }
+  state.rateMakeComments = [...(state.rateMakeComments || []), { id: createClientId('rating'), text, usageCount: 0 }];
+  fields.rateMakeCommentText.value = '';
+  renderRateMakeComments();
+});
+
+fields.rateMakeCommentsList.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-ratemake-comment-delete]');
+  if (!button) return;
+  state.rateMakeComments = (state.rateMakeComments || []).filter((comment) => comment.id !== button.dataset.ratemakeCommentDelete);
+  renderRateMakeComments();
+});
+
 // Before printing profiles, every downloaded design must have its print profiles read.
 // New downloads already have them; older ones are checked here (20 per request).
 async function ensureDesignProfilesChecked() {
@@ -1346,7 +1389,9 @@ async function saveConfig(options = {}) {
       enabled: fields.rateMakeEnabled.checked,
       windowStart: fields.rateMakeWindowStart.value,
       windowEnd: fields.rateMakeWindowEnd.value,
-      printerProfileId: fields.rateMakePrinter.value
+      printerProfileId: fields.rateMakePrinter.value,
+      ratingScore: Number(fields.rateMakeScore.value) || 5,
+      ratingComments: state.rateMakeComments || []
     };
   }
 
@@ -3065,6 +3110,11 @@ function render() {
   fields.rateMakeWindowStart.value = rateMake.windowStart || '08:00';
   fields.rateMakeWindowEnd.value = rateMake.windowEnd || '22:00';
   renderRateMakePrinter(rateMake);
+  fields.rateMakeScore.value = String(rateMake.ratingScore || 5);
+  if (fields.rateMakeConfigModal.hidden) {
+    state.rateMakeComments = structuredClone(Array.isArray(rateMake.ratingComments) ? rateMake.ratingComments : []);
+    renderRateMakeComments();
+  }
   fields.rateMakeEnabled.checked = rateMake.enabled === true;
   fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
