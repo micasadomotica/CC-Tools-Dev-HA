@@ -37,7 +37,7 @@ async function pageFor(t,viewport={width:1366,height:1000}) {
 async function ready(page){await page.waitForFunction(()=>!document.getElementById('uploads-modal').hasAttribute('aria-busy'));}
 async function capture(page,name){if(screenshots)await page.screenshot({path:path.join(screenshots,name+'.png')});}
 test('tarjeta última, escaneo automático, selección manual y envío al ejecutor',async t=>{
-  // "Valorar una impresión" (Add Make, still UI only) sits right after "Subir diseños".
+  // "Valorar perfil impresión" (Add Make, still UI only) sits right after "Subir diseños".
   const page=await pageFor(t);assert.deepEqual(await page.locator('.tools-grid > article').evaluateAll(cards=>cards.slice(-2).map(card=>card.id)),['uploads-card','ratemake-card']);
   assert.match(await page.locator('#uploads-card').innerText(),/Última ejecución:[\s\S]*Próxima ejecución:/);await capture(page,'01-modulos');
   await page.locator('#open-uploads-config svg').click();await ready(page);assert.equal(await page.locator('.upload-model').count(),7);
