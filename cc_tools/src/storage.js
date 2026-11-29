@@ -103,7 +103,11 @@ const DEFAULT_CONFIG = {
     notifyOnModelBoostError: true,
     notifyOnShopRedemption: true,
     notifyOnShopRedemptionError: true,
-    notifyOnShopOrderShipped: true
+    notifyOnShopOrderShipped: true,
+    notifyOnRateMake: true,
+    notifyOnRateMakeError: true,
+    notifyOnRateMakeWarning: true,
+    notifyOnDesignCompleted: true
   },
   tasks: {
     // "Valorar perfil impresión" (Creality's daily task "Add Make"). The action is not

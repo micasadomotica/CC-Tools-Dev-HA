@@ -918,6 +918,10 @@ app.patch('/api/config', async (req, res) => {
     config.telegram.notifyOnMakeNow = input.telegram.notifyOnMakeNow !== false;
     config.telegram.notifyOnMakeNowError = input.telegram.notifyOnMakeNowError !== false;
     config.telegram.notifyOnMakeNowToolFull = input.telegram.notifyOnMakeNowToolFull !== false;
+    config.telegram.notifyOnRateMake = input.telegram.notifyOnRateMake !== false;
+    config.telegram.notifyOnRateMakeError = input.telegram.notifyOnRateMakeError !== false;
+    config.telegram.notifyOnRateMakeWarning = input.telegram.notifyOnRateMakeWarning !== false;
+    config.telegram.notifyOnDesignCompleted = input.telegram.notifyOnDesignCompleted !== false;
     config.telegram.notifyOnModelBoost = input.telegram.notifyOnModelBoost !== false;
     config.telegram.notifyOnModelBoostError = input.telegram.notifyOnModelBoostError !== false;
     config.telegram.notifyOnShopRedemption = input.telegram.notifyOnShopRedemption !== false;

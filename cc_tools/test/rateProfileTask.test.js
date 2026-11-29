@@ -107,3 +107,16 @@ test('con comentario, el texto va en content y contentItems como en «Calificaci
   assert.equal(payload.item.content, 'Se ha impreso perfecto.');
   assert.deepEqual(payload.item.contentItems, [{ type: -1, label: '', text: 'Se ha impreso perfecto.' }]);
 });
+
+test('avisos de Telegram: sin perfiles por valorar y diseños completados quitados', async () => {
+  const { rateProfileWarning, completedDesignsNotification } = await import('../src/scheduler.js');
+  assert.equal(rateProfileWarning({ message: 'No hay perfiles sin valorar.', details: { reason: 'RATE_PROFILE_NO_CANDIDATE' } }), '⚠️ CC Tools Dev: No hay perfiles sin valorar.');
+  assert.equal(rateProfileWarning({ details: { reason: 'RATE_PROFILE_PRINTING' } }), '');
+  assert.equal(completedDesignsNotification([]), '');
+  const one = completedDesignsNotification([{ title: 'Marco Kosner' }]);
+  assert.match(one, /^✅ CC Tools Dev: Diseño completado quitado de la lista/);
+  assert.match(one, /\n• Marco Kosner$/);
+  const many = completedDesignsNotification(Array.from({ length: 17 }, (_, index) => ({ title: `D${index}` })));
+  assert.match(many, /17 diseños completados quitados/);
+  assert.match(many, /… y 2 más$/);
+});

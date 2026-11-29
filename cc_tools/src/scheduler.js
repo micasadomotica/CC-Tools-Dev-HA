@@ -108,6 +108,10 @@ export async function removeCompletedDesigns() {
     const removed = await excludeCompletedDesigns((design) => designIsCompleted(design, internalNames));
     if (removed.length) {
       console.log(`[designs] ${removed.length} diseño(s) completado(s) quitado(s) de la lista: ${removed.map((design) => design.title).join(', ')}`);
+      const config = await readConfig();
+      if (config.telegram?.notifyOnDesignCompleted !== false) {
+        await sendTelegram(config, completedDesignsNotification(removed)).catch((error) => console.error('[telegram]', error.message));
+      }
     }
     return removed;
   } catch (error) {
@@ -1429,6 +1433,13 @@ function formatRunMessage(taskId, status, result) {
 }
 
 export async function notifyTaskResult(config, taskId, status, result, healthEvent = {}) {
+  if (taskId === 'rateMake' && status === 'skipped') {
+    const warning = rateProfileWarning(result);
+    if (warning && config.telegram.notifyOnRateMakeWarning !== false) {
+      await sendTelegram(config, warning).catch((error) => console.error('[telegram]', error.message));
+    }
+    return;
+  }
   if (status === 'skipped') return;
 
 
@@ -1472,6 +1483,22 @@ export async function notifyTaskResult(config, taskId, status, result, healthEve
       await sendTelegram(config, '❌ CC Tools Dev: Falló Subir un diseño\n' +
         (failures.map(item => `${item.name || 'Diseño'}: ${item.message || item.error || 'Error desconocido'}`).join('\n') || result.message || 'Revisa el Log.'))
         .catch(error => console.error('[telegram]', error.message));
+    }
+    return;
+  }
+
+  if (taskId === 'rateMake') {
+    const notify = status === 'success' ? config.telegram.notifyOnRateMake : config.telegram.notifyOnRateMakeError;
+    if (notify !== false) {
+      const launched = result.details?.rateProfile?.status === 'launched';
+      const icon = status !== 'success' ? '❌' : launched ? '🖨️' : '⭐';
+      await sendTelegram(config, `${icon} CC Tools Dev: ${result.message || 'Valorar perfil impresión fallido. Revisa el Log.'}`)
+        .catch((error) => console.error('[telegram]', error.message));
+    }
+    const quota = result.details?.rateProfile?.sliceRight;
+    if (quota && !quota.isVip && quota.remainingSpeedUpCount === 0 && config.telegram.notifyOnRateMakeWarning !== false) {
+      await sendTelegram(config, '⚠️ CC Tools Dev: Se han agotado los laminados acelerados de este mes (cuenta no miembro de Creality Cloud). Las próximas impresiones de perfiles pueden tardar más o no laminarse.')
+        .catch((error) => console.error('[telegram]', error.message));
     }
     return;
   }
@@ -1990,7 +2017,22 @@ function shouldNotifyIncident(config, taskId) {
   if (taskId === 'modelBoosts') return config.telegram.notifyOnModelBoostError !== false;
   if (taskId === 'modelCollections') return config.telegram.notifyOnModelCollectionError !== false;
   if (taskId === 'uploadDesigns') return config.telegram.notifyOnUploadDesignError !== false;
+  if (taskId === 'rateMake') return config.telegram.notifyOnRateMakeError !== false;
   return false;
+}
+
+// Skipped runs of «Valorar perfil impresión» that need the user: nothing left to print.
+export function rateProfileWarning(result = {}) {
+  if (result.details?.reason === 'RATE_PROFILE_NO_CANDIDATE') return `⚠️ CC Tools Dev: ${result.message}`;
+  return '';
+}
+
+export function completedDesignsNotification(designs = []) {
+  if (!designs.length) return '';
+  const titles = designs.slice(0, 15).map((design) => `• ${design.title || 'Diseño sin título'}`);
+  if (designs.length > 15) titles.push(`… y ${designs.length - 15} más`);
+  const heading = designs.length === 1 ? 'Diseño completado quitado' : `${designs.length} diseños completados quitados`;
+  return [`✅ CC Tools Dev: ${heading} de la lista (Me gusta, Colección, Comentario, Boost y Perfil en verde)`, ...titles].join('\n');
 }
 
 function publicError(failure = {}) {

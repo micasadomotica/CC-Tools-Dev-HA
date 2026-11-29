@@ -175,6 +175,10 @@ const fields = {
   rateMakeCardWarning: $('#ratemake-card-warning'),
   notifyMakeNow: $('#notify-makenow'),
   notifyMakeNowError: $('#notify-makenow-error'),
+  notifyRateMake: $('#notify-ratemake'),
+  notifyRateMakeError: $('#notify-ratemake-error'),
+  notifyRateMakeWarning: $('#notify-ratemake-warning'),
+  notifyDesignCompleted: $('#notify-design-completed'),
   collectionsLastRun: $('#collections-last-run'),
   collectionsNextRun: $('#collections-next-run'),
   collectionsEnabled: $('#collections-enabled'),
@@ -1457,6 +1461,10 @@ async function saveConfig(options = {}) {
       notifyOnMakeNowToolFull: fields.notifyMakeNowToolFull.checked,
       notifyOnMakeNow: fields.notifyMakeNow.checked,
       notifyOnMakeNowError: fields.notifyMakeNowError.checked,
+      notifyOnRateMake: fields.notifyRateMake.checked,
+      notifyOnRateMakeError: fields.notifyRateMakeError.checked,
+      notifyOnRateMakeWarning: fields.notifyRateMakeWarning.checked,
+      notifyOnDesignCompleted: fields.notifyDesignCompleted.checked,
       notifyOnModelBoost: fields.notifyModelBoost.checked,
       notifyOnModelBoostError: fields.notifyModelBoostError.checked,
       notifyOnShopRedemption: fields.notifyShopRedemption.checked,
@@ -3160,6 +3168,10 @@ function render() {
   fields.notifyMakeNowToolFull.checked = state.config.telegram.notifyOnMakeNowToolFull !== false;
   fields.notifyMakeNow.checked = state.config.telegram.notifyOnMakeNow !== false;
   fields.notifyMakeNowError.checked = state.config.telegram.notifyOnMakeNowError !== false;
+  fields.notifyRateMake.checked = state.config.telegram.notifyOnRateMake !== false;
+  fields.notifyRateMakeError.checked = state.config.telegram.notifyOnRateMakeError !== false;
+  fields.notifyRateMakeWarning.checked = state.config.telegram.notifyOnRateMakeWarning !== false;
+  fields.notifyDesignCompleted.checked = state.config.telegram.notifyOnDesignCompleted !== false;
   fields.notifyModelBoost.checked = state.config.telegram.notifyOnModelBoost !== false;
   fields.notifyModelBoostError.checked = state.config.telegram.notifyOnModelBoostError !== false;
   fields.notifyShopRedemption.checked = state.config.telegram.notifyOnShopRedemption !== false;
@@ -3229,6 +3241,8 @@ function notificationSuccessFields() {
     fields.notifyFinishPrint,
     fields.notifyComment,
     fields.notifyMakeNow,
+    fields.notifyRateMake,
+    fields.notifyDesignCompleted,
     fields.notifyModelCollection,
     fields.notifyUploadDesign,
     fields.notifyModelBoost,
@@ -3245,6 +3259,8 @@ function notificationErrorFields() {
     fields.notifyFinishPrintError,
     fields.notifyCommentError,
     fields.notifyMakeNowError,
+    fields.notifyRateMakeError,
+    fields.notifyRateMakeWarning,
     fields.notifyModelCollectionError,
     fields.notifyUploadDesignError,
     fields.notifyModelBoostError,
