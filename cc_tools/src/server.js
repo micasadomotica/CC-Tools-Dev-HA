@@ -50,6 +50,7 @@ import {
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
+import { checkDesignPrintProfiles } from './designPrintProfileCheck.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles, parseFavoriteProfileUrl } from './favoriteProfiles.js';
@@ -1237,6 +1238,19 @@ app.get('/api/designs', async (req, res) => {
     direction: sorting.direction,
     designs: designs.slice(start, start + pageSize)
   });
+});
+
+app.post('/api/designs/print-profiles/check', async (req, res) => {
+  try {
+    const result = await checkDesignPrintProfiles({ limit: req.body?.limit });
+    const parts = [`Comprobados ${result.checked} diseños, ${result.withProfile} con perfil de impresión.`];
+    if (result.failed) parts.push(`${result.failed} no se pudieron leer.`);
+    parts.push(result.pending ? `Quedan ${result.pending} sin comprobar: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar.');
+    res.json({ ok: true, ...result, message: parts.join(' ') });
+  } catch (error) {
+    if (error.code === 'LOGIN_REQUIRED') await pauseForLoginAndNotify('designPrintProfiles', error);
+    res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
+  }
 });
 
 app.delete('/api/designs/:id', async (req, res) => {

@@ -607,6 +607,18 @@ export async function updateDesignMetadata(designId, metadata = {}, ownUserId = 
   });
 }
 
+export async function updateDesignPrintProfiles(designId, printProfiles, checkedAt = new Date().toISOString()) {
+  return enqueue('designs', async () => {
+    const designs = await readDesignsInternal(false);
+    const design = designs.find((item) => item.id === designId);
+    if (!design) return null;
+    design.printProfiles = Array.isArray(printProfiles) ? printProfiles : null;
+    design.printProfilesCheckedAt = String(checkedAt || '');
+    await writeJsonAtomic(DESIGNS_PATH, designs);
+    return design;
+  });
+}
+
 export async function reconcileDownloadedDesignHistory() {
   const runs = await readRuns();
   const records = runs.flatMap((run) => run?.taskId === 'modelDownloads'

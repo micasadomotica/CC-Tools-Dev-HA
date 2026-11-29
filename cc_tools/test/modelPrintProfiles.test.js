@@ -6,6 +6,7 @@ import {
   profileIsRated,
   profileSupportsPrinter
 } from '../src/modelPrintProfiles.js';
+import { designsNeedingProfileCheck } from '../src/designPrintProfileCheck.js';
 
 // Shape of window.__NUXT__.data on a model-detail page (gardening-markers, 29/11/2026).
 const nuxtData = {
@@ -70,6 +71,17 @@ test('un perfil está valorado por selfScore o por estar en la lista local de va
   assert.equal(profileIsRated(hi), false);
   assert.equal(profileIsRated(k2), true);
   assert.equal(profileIsRated(hi, [hi.id]), true);
+});
+
+test('solo se comprueban los diseños descargados con URL y sin perfiles leídos', () => {
+  const pending = designsNeedingProfileCheck([
+    { id: 'a', url: 'https://www.crealitycloud.com/es/model-detail/a', printProfiles: null },
+    { id: 'b', url: 'https://www.crealitycloud.com/es/model-detail/b', printProfiles: [] },
+    { id: 'c', url: 'https://www.crealitycloud.com/es/model-detail/c', indexedOnly: true },
+    { id: 'd', url: '' },
+    { id: 'e', url: 'https://www.crealitycloud.com/es/model-detail/e' }
+  ]);
+  assert.deepEqual(pending.map((design) => design.id), ['a', 'e']);
 });
 
 test('estado del perfil de un diseño para la columna de la tabla', () => {

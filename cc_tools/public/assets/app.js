@@ -1043,6 +1043,15 @@ fields.designsSearch.addEventListener('input', () => {
   designsSearchTimer = setTimeout(() => loadDesigns(1), 180);
 });
 
+$('#check-design-profiles').addEventListener('click', () => runWithProgress({
+  title: 'Comprobar perfiles de impresión',
+  steps: ['Preparar el navegador', 'Abrir los diseños sin comprobar', 'Guardar los perfiles'],
+  activeMessage: 'Abriendo cada diseño sin comprobar en Creality Cloud (hasta 20 por vez)...',
+  endpoint: '/api/designs/print-profiles/check',
+  body: {},
+  after: () => loadDesigns()
+}));
+
 $('#toggle-design-filters').addEventListener('click', () => {
   const expanded = fields.designsFilterPanel.hidden;
   fields.designsFilterPanel.hidden = !expanded;
