@@ -28,7 +28,7 @@ export function applyRewardResult(config, taskId, result, now = new Date()) {
     if (Date.parse(observation.checkedAt) < (Date.parse(previous?.checkedAt) || 0)) return;
     const { found, done, valid, checkedAt, title } = observation;
     const sameDay = previous?.checkedAt && progressDay(config.timezone, new Date(previous.checkedAt)) === progressDay(config.timezone, new Date(checkedAt));
-    config.dailyProgress.tasks[key] = { found, done: sameDay && key !== 'makeNow' ? Math.max(done, previous.done) : done, valid, checkedAt, title };
+    config.dailyProgress.tasks[key] = { found, done: sameDay && !['makeNow', 'rateMake'].includes(key) ? Math.max(done, previous.done) : done, valid, checkedAt, title };
   };
   const inspect = verification => { save(verification?.before); save(verification?.after); };
   inspect(details.rewardVerification);
@@ -47,7 +47,7 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   const add = (key, observation) => {
     if (!observation?.found || !sameDay(observation.checkedAt) || !Number.isInteger(observation.done) || observation.done < 0 || !(observation.valid > 0)) return;
     const previous = observations[key];
-    if (key === 'makeNow') {
+    if (['makeNow', 'rateMake'].includes(key)) {
       if (!previous || Date.parse(observation.checkedAt) >= Date.parse(previous.checkedAt)) observations[key] = { ...observation };
       return;
     }
@@ -93,8 +93,10 @@ export function dailyProgress(config, runs = [], now = new Date()) {
       if (seenCredits.has(creditKey)) continue;
       seenCredits.add(creditKey);
     }
+    // Point credits are not the daily Add Make task counter. In particular, an
+    // old or differently dated credit must not override the current task card.
     // MakeNow credits can be issued after approval, on a different day from the action.
-    if (key && !['makeNow', 'uploadDesigns'].includes(key)) history[key] = (history[key] || 0) + 1;
+    if (key && !['makeNow', 'uploadDesigns', 'rateMake'].includes(key)) history[key] = (history[key] || 0) + 1;
     if (transaction.type === 'Check-in diario') history.creality = 1;
     if (transaction.type === 'Impulsos dados') history.modelBoosts = 1;
   }
@@ -102,7 +104,7 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   const limits = {};
   for (const key of Object.keys(local)) {
     counters[key] = Math.max(local[key], observations[key]?.done || 0, history[key] || 0);
-    if (key === 'makeNow' && observations[key]) counters[key] = observations[key].done;
+    if (['makeNow', 'rateMake'].includes(key) && observations[key]) counters[key] = observations[key].done;
     if (singles.includes(key)) counters[key] = Math.min(1, counters[key]);
     limits[key] = observations[key]?.valid || ({ uploadDesigns: 5, commentImage: 5, commentText: 1, modelDownloads: 10, finishPrint: 10, rateMake: 2 }[key] || 1);
   }
