@@ -144,7 +144,7 @@ En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre y el modelo
 
 ## Valorar perfil impresión (Add Make)
 
-Disponible desde 1.0.74. Imprime un **perfil de impresión publicado** —la «Configuración de impresión» de un modelo— y lo valora al terminar para la tarea **Add Make**, con un límite de **2 valoraciones al día**. Cada perfil solo se puede valorar una vez. Los proyectos privados de la Galería de Proyectos y las impresiones de archivos STL no sirven para esta tarea.
+Disponible desde [1.0.74](https://github.com/micasadomotica/CC-Tools-Dev-HA/releases/tag/v1.0.74). Imprime un **perfil de impresión publicado** —la «Configuración de impresión» de un modelo— y lo valora al terminar para la tarea **Add Make**, con un límite de **2 valoraciones al día**. Cada perfil solo se puede valorar una vez. Los proyectos privados de la Galería de Proyectos y las impresiones de archivos STL no sirven para esta tarea.
 
 ### Configuración
 
@@ -183,10 +183,10 @@ Prepara estos archivos para cada diseño:
 |---|---|
 | Un `.3mf` | Con configuración de Creality Print, Bambu Studio u Orca Slicer; máximo 256 MB. Su nombre, sin extensión, se usa como título. |
 | Una portada web | JPG, JPEG, PNG o WebP estática, proporción **4:3**; máximo 20 MB. Por ejemplo, `portada.jpg`. |
-| `info.txt` | Texto UTF-8 con etiquetas y descripción; máximo 32 KB. Hasta 20 etiquetas de 30 caracteres cada una. |
+| `info.txt` | Texto UTF-8 con etiquetas y descripción; admite las líneas opcionales `CATEGORIA:` y `SUBIR: Si` o `SUBIR: No`. Máximo 32 KB y hasta 20 etiquetas de 30 caracteres cada una. |
 | Imágenes opcionales | `portada2` para la app en **3:4** e `imagen1` a `imagen9` en **4:3**, con cualquiera de las extensiones de imagen anteriores; máximo 20 MB por archivo. |
 
-Ejemplo de `info.txt`:
+Ejemplo de `info.txt` para publicar el diseño y subir también su 3MF a Proyectos:
 
 ```text
 CATEGORIA: Impresoras 3D / Otro
@@ -199,7 +199,32 @@ Dev valida los archivos y detecta duplicados por su contenido. Selecciona los di
 
 La **categoría predeterminada** se guarda al cambiar los selectores de categoría y subcategoría y se aplica tanto a subidas manuales como programadas. Su valor inicial es **Impresoras 3D / Otro**. La línea opcional `CATEGORIA: Categoría / Subcategoría` de `info.txt` tiene prioridad para ese diseño. Si falta o está vacía, se usa el selector. Si no coincide con una combinación disponible, el diseño se marca para revisar; no se sustituye por otra categoría. Puedes consultar las diez categorías y sus subcategorías en los selectores del módulo.
 
-La línea opcional `SUBIR: Si` o `SUBIR: No` indica si el 3MF del diseño se sube también a la **Galería de Proyectos** del Banco de trabajo y FlowSlicer, donde aparece en **Archivos de impresión** del perfil. Es independiente del archivo publicado como Modelo 3D. Si falta o está vacía cuenta como No; otro valor marca el diseño para revisar. La casilla **Cancelar subida 3MF a Proyectos** de la programación, desmarcada por defecto, tiene prioridad sobre info.txt. Tras entregar el Modelo 3D, el módulo importa el 3MF con **Importar archivo local** de la Galería de Proyectos y lo guarda con **Save**, sin pulsar Send Print. Si ya hay un proyecto con el mismo nombre y tamaño, no lo duplica. El resultado de cada diseño queda en el historial; un fallo en Proyectos no anula la entrega del Modelo 3D. Los proyectos privados de la Galería no cuentan para la tarea «Add Make».
+### Subir también el 3MF a la Galería de Proyectos
+
+Desde [1.0.73](https://github.com/micasadomotica/CC-Tools-Dev-HA/releases/tag/v1.0.73), puedes añadir esta línea opcional al `info.txt` de cada diseño:
+
+```text
+SUBIR: Si
+```
+
+Después de entregar el Modelo 3D, Dev sube también ese 3MF a la **Galería de Proyectos** del Banco de trabajo y FlowSlicer, donde aparece en **Archivos de impresión** de tu perfil. Lo guarda como proyecto **sin enviarlo a imprimir**. Esta opción se aplica tanto a las subidas manuales como a las programadas.
+
+| Línea en `info.txt` | Resultado |
+|---|---|
+| `SUBIR: Si` | Publica el Modelo 3D y sube además el 3MF a Proyectos, salvo que esté marcada la casilla de cancelación. |
+| `SUBIR: No` | Publica únicamente el Modelo 3D. |
+| Línea ausente o `SUBIR:` vacío | Equivale a `SUBIR: No`. |
+| Otro valor o más de una línea `SUBIR:` | Marca el diseño para revisar; corrige el archivo antes de subirlo. |
+
+Se acepta también `Sí`, con tilde, y no se distinguen mayúsculas de minúsculas. Usa una sola línea `SUBIR:`; puede ir antes o después de las demás líneas de `info.txt`. Esta instrucción no se añade a la descripción ni a las etiquetas publicadas.
+
+La casilla **Cancelar subida 3MF a Proyectos**, desmarcada por defecto, tiene prioridad sobre `info.txt`: al marcarla se omite la subida adicional aunque el diseño indique `SUBIR: Si`. El Modelo 3D se sigue publicando. Desmarcarla permite subir a Proyectos los diseños que lo pidan en su archivo.
+
+Dev importa el 3MF con **Importar archivo local** y lo guarda con **Save**. Si ya hay un proyecto con el mismo nombre y tamaño, no lo duplica. El resultado queda en el historial; si falla la subida a Proyectos, la entrega del Modelo 3D se conserva.
+
+Los proyectos privados de la Galería **no cuentan para Add Make**. Para esa tarea, consulta [Valorar perfil impresión](#valorar-perfil-impresión-add-make), que utiliza perfiles de impresión de modelos publicados.
+
+### Publicación, recompensas y limpieza
 
 La subida automatiza el formulario web de Creality Cloud: carga los archivos, completa las etiquetas y la descripción y entrega el diseño como **Original, Gratis y Público**, en la categoría indicada en `info.txt` o en el selector del módulo, con licencia **CC BY-NC**. Al subir o programar autorizas que acepte la declaración de derechos de autor para esos diseños.
 
