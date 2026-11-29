@@ -2,10 +2,11 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.74**. Incluye el módulo **Valorar perfil impresión**, la consulta de perfiles en Diseños descargados y la limpieza automática de diseños completados.
+**Versión 1.0.75**. Incorpora impresión y programación de proyectos 3MF en impresoras Gen2, mejora Diseños descargados y corrige el contador y la configuración de Valorar perfil impresión.
 
-### Novedades de 1.0.74 y 1.0.73
+### Novedades de 1.0.75
 
+- **1.0.75:** selector único de G-code y 3MF compatibles, impresión inmediata y programada de proyectos, identificación Gen2 y bloqueo de impresoras desconectadas. Añade filtros, borrado múltiple y limpieza configurable de Diseños descargados; mejora la comprobación de perfiles y corrige el contador Add Make.
 - **1.0.74:** imprime y valora perfiles publicados para Add Make. Permite elegir impresora, estrellas y comentarios; revisa las impresiones pendientes de valorar y añade avisos de Telegram. Diseños descargados muestra perfiles y valoraciones, agrupa los autores favoritos arriba y retira los diseños completados.
 - **1.0.73:** Realizar una impresión aplaza sus turnos si la impresora está ocupada y corrige el recuento duplicado de Finish a Print. Subir diseños permite enviar también el 3MF a la Galería de Proyectos. Favoritos incorpora seguimiento opcional y revisión manual. La tarjeta de valoración, presentada como Próximamente en esa versión, está operativa desde 1.0.74.
 
@@ -142,7 +143,7 @@ Desde 1.0.73, antes de una impresión programada se comprueba si la impresora es
 
 El contador de **Finish a Print** utiliza la lectura final de recompensas para evitar duplicados por diferencias horarias. Las copias ya guardadas se eliminan en la siguiente lectura.
 
-En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre y el modelo de las impresoras programadas. Con impresoras de nueva generación, como Ender-3 V3, K1 o K2, **Buscar 3MF** muestra proyectos compatibles de la **Galería de Proyectos**; todavía no permite programarlos. Puedes abrir la galería desde Mis impresoras o desde el menú de usuario.
+En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre y el modelo de las impresoras programadas. Desde **1.0.75**, las impresoras Gen2 muestran un selector único de G-code y proyectos 3MF compatibles, con **Imprimir ahora**. **Buscar 3MF** incorpora los proyectos de la Galería a la programación; se usa la placa 1 por defecto. Se muestra el estado de conexión y las impresoras desconectadas no se pueden elegir del listado. Puedes abrir la galería desde Mis impresoras o desde el menú de usuario.
 
 ## Valorar perfil impresión (Add Make)
 
