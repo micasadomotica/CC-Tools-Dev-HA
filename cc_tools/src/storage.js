@@ -779,6 +779,34 @@ export async function excludeDesign(designId) {
   });
 }
 
+// Removes every design whose columns are all green (see designCompletion.js) and adds it
+// to the exclusion list, in one write. Returns the removed designs.
+export async function excludeCompletedDesigns(isCompleted) {
+  return enqueue('designs', async () => {
+    const designs = await readDesignsInternal(false);
+    const completed = designs.filter((design) => isCompleted(design));
+    if (!completed.length) return [];
+    const excluded = await readJsonArray(EXCLUDED_DESIGNS_PATH);
+    const excludedAt = new Date().toISOString();
+    for (const design of completed) {
+      if (excluded.some((item) => sameModelIdentity(item, design))) continue;
+      excluded.unshift({
+        id: design.id,
+        title: design.title,
+        url: design.url,
+        modelKey: design.modelKey || modelKeyFromUrl(design.url),
+        modelSlug: design.modelSlug || modelSlugFromUrl(design.url),
+        reason: 'completed',
+        excludedAt
+      });
+    }
+    const removedIds = new Set(completed.map((design) => design.id));
+    await writeJsonAtomic(EXCLUDED_DESIGNS_PATH, excluded);
+    await writeJsonAtomic(DESIGNS_PATH, designs.filter((design) => !removedIds.has(design.id)));
+    return completed;
+  });
+}
+
 export async function excludeModelCandidate(design, reason = 'not_downloadable') {
   return enqueue('designs', async () => {
     const incoming = {

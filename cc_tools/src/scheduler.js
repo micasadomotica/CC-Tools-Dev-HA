@@ -5,7 +5,8 @@ import { synchronizeDailyProgress, pauseProgressSync, waitForProgressSync } from
 import { runUploadDesigns } from './uploadDesignTask.js';
 import { runMakeNow } from './makeNowTask.js';
 import { MAKENOW_HOME } from './makeNowProjects.js';
-import { appendRun, cleanupOldScreenshots, readConfig, readRuns, writeConfig } from './storage.js';
+import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
+import { designIsCompleted } from './designCompletion.js';
 import { runCrealityCheckin } from './crealityTask.js';
 import { runModelDownloads } from './modelDownloadTask.js';
 import { actionInfo, runModelAction } from './modelActionTask.js';
@@ -87,7 +88,29 @@ export async function runTaskNow(taskId, source = 'manual', options = {}) {
   if (!TASK_IDS.includes(taskId)) {
     throw new Error(`Tarea desconocida: ${taskId}`);
   }
-  return withBrowserTrace(taskId, () => runTracedTask(taskId, source, options));
+  try {
+    return await withBrowserTrace(taskId, () => runTracedTask(taskId, source, options));
+  } finally {
+    if (DESIGN_TASK_IDS.has(taskId)) await removeCompletedDesigns();
+  }
+}
+
+// Tasks that turn a column of the designs table green.
+const DESIGN_TASK_IDS = new Set(['modelDownloads', 'comments', 'modelBoosts', 'modelLikes', 'modelCollections']);
+
+// Drops downloaded designs whose columns are all green and excludes them, so they are
+// not downloaded again. Never fails the task that triggered it.
+export async function removeCompletedDesigns() {
+  try {
+    const removed = await excludeCompletedDesigns(designIsCompleted);
+    if (removed.length) {
+      console.log(`[designs] ${removed.length} diseño(s) completado(s) quitado(s) de la lista: ${removed.map((design) => design.title).join(', ')}`);
+    }
+    return removed;
+  } catch (error) {
+    console.error('[designs] No se pudieron quitar los diseños completados:', error.message);
+    return [];
+  }
 }
 
 async function runTracedTask(taskId, source, options) {

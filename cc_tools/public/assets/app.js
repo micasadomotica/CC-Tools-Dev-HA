@@ -229,6 +229,7 @@ const fields = {
   favoriteProfileUrl: $('#favorite-profile-url'),
   favoriteProfilesList: $('#favorite-profiles-list'),
   designsTableBody: $('#designs-table-body'),
+  designsFavoriteBody: $('#designs-favorite-body'),
   designsPage: $('#designs-page'),
   designsSearch: $('#designs-search'),
   designsFilterPanel: $('#designs-filter-panel'),
@@ -1071,10 +1072,10 @@ $('#clear-design-filters').addEventListener('click', async () => {
   await loadDesigns(1);
 });
 
-fields.designsTableBody.addEventListener('click', async (event) => {
+async function handleDesignRowClick(event) {
   const deleteButton = event.target.closest('[data-delete-design]');
   if (deleteButton) {
-    const design = state.designs.items.find((item) => item.id === deleteButton.dataset.deleteDesign);
+    const design = findLoadedDesign((item) => item.id === deleteButton.dataset.deleteDesign);
     if (!design) return;
     const title = design.title || 'este diseño';
     if (!confirm(`¿Quieres eliminar «${title}» de Modelos descargados? CC Tools Dev no volverá a añadirlo ni lo usará en Me gusta, Colección, Comentarios o Boost. No se puede deshacer desde la interfaz.`)) return;
@@ -1092,7 +1093,7 @@ fields.designsTableBody.addEventListener('click', async (event) => {
 
   const actionButton = event.target.closest('[data-design-action]');
   if (actionButton) {
-    const design = state.designs.items.find((item) => item.id === actionButton.dataset.designId);
+    const design = findLoadedDesign((item) => item.id === actionButton.dataset.designId);
     const action = actionButton.dataset.designAction;
     if (!design || !['like', 'collection'].includes(action)) return;
 
@@ -1111,7 +1112,10 @@ fields.designsTableBody.addEventListener('click', async (event) => {
     await loadDesigns(1);
     toast(result.design[completedField] ? 'Tarea marcada como completada.' : 'Tarea marcada como pendiente.');
   }
-});
+}
+
+fields.designsTableBody.addEventListener('click', handleDesignRowClick);
+fields.designsFavoriteBody.addEventListener('click', handleDesignRowClick);
 
 $('.designs-table thead').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-design-sort]');
@@ -2582,6 +2586,7 @@ async function loadDesigns(page = state.designs.page) {
     totalPages: result.totalPages,
     total: result.total,
     items: result.designs,
+    favoriteItems: Array.isArray(result.favoriteDesigns) ? result.favoriteDesigns : [],
     query,
     sort: {
       key: result.sort || sort.key,
@@ -3986,10 +3991,46 @@ function renderDesigns() {
     heading.querySelector('.design-sort-button')?.classList.toggle('is-active', active);
   }
 
-  for (const design of state.designs.items) {
-    const row = document.createElement('tr');
-    row.classList.toggle('is-favorite-author', designBelongsToFavoriteAuthor(design));
-    row.innerHTML = `
+  // Designs by favorite authors: own box (tbody) above the rest, unpaginated.
+  const favoriteItems = state.designs.favoriteItems || [];
+  fields.designsFavoriteBody.innerHTML = '';
+  fields.designsFavoriteBody.hidden = favoriteItems.length === 0;
+  if (favoriteItems.length) {
+    const heading = document.createElement('tr');
+    heading.className = 'designs-group-heading';
+    heading.innerHTML = `<td colspan="10">Autores favoritos (${favoriteItems.length})</td>`;
+    fields.designsFavoriteBody.append(heading);
+    for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
+    if (state.designs.items.length) {
+      const rest = document.createElement('tr');
+      rest.className = 'designs-group-heading is-rest';
+      rest.innerHTML = `<td colspan="10">Resto de diseños (${state.designs.total})</td>`;
+      fields.designsTableBody.append(rest);
+    }
+  }
+
+  for (const design of state.designs.items) fields.designsTableBody.append(designRow(design));
+
+  if (!state.designs.items.length && !favoriteItems.length) {
+    const message = state.designs.query || designFiltersAreActive()
+      ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
+      : 'Todavía no hay diseños descargados.';
+    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
+  }
+
+  fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
+  $('#designs-prev').disabled = state.designs.page <= 1;
+  $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+}
+
+function findLoadedDesign(predicate) {
+  return state.designs.items.find(predicate) || (state.designs.favoriteItems || []).find(predicate);
+}
+
+function designRow(design) {
+  const row = document.createElement('tr');
+  row.classList.toggle('is-favorite-author', designBelongsToFavoriteAuthor(design));
+  row.innerHTML = `
       <td>${formatShortDate(design.updatedAt || design.downloadedAt)}</td>
       <td><a href="${escapeHtml(design.url)}" target="_blank" rel="noreferrer">${escapeHtml(design.title || 'Diseño sin título')}</a></td>
       <td>${designAuthorCell(design)}</td>
@@ -4001,19 +4042,7 @@ function renderDesigns() {
       <td>${printProfileStatusIcon(design)}</td>
       <td class="design-delete-column"><button class="favorite-profile-remove design-delete-button" type="button" data-delete-design="${escapeHtml(design.id)}" title="Eliminar de la lista" aria-label="Eliminar ${escapeHtml(design.title || 'diseño')} de la lista"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button></td>
     `;
-    fields.designsTableBody.append(row);
-  }
-
-  if (!state.designs.items.length) {
-    const message = state.designs.query || designFiltersAreActive()
-      ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
-      : 'Todavía no hay diseños descargados.';
-    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
-  }
-
-  fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
-  $('#designs-prev').disabled = state.designs.page <= 1;
-  $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+  return row;
 }
 
 function designBelongsToFavoriteAuthor(design = {}) {
