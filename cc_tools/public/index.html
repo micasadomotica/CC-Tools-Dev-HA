@@ -324,10 +324,15 @@
               <tbody id="designs-table-body"></tbody>
             </table>
           </div>
-          <div class="pagination">
+          <div class="pagination designs-pagination">
             <button id="designs-prev" class="secondary" type="button">Anterior</button>
             <span id="designs-page">Página 1 de 1</span>
             <button id="designs-next" class="secondary" type="button">Siguiente</button>
+            <form id="designs-page-form" class="designs-page-jump">
+              <label for="designs-page-number">Ir a página</label>
+              <input id="designs-page-number" type="number" min="1" max="1" step="1" value="1" required inputmode="numeric" aria-describedby="designs-page">
+              <button id="designs-page-go" class="secondary" type="submit">Ir</button>
+            </form>
           </div>
         </section>
       </section>

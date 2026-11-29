@@ -21,7 +21,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     likeCompleted: true, collectionCompleted: true, commentCompleted: true, boostCount: 1,
     printProfiles: [{ id: `p${i}`, score: i % 2 ? 4 : 0 }]
   }));
-  const calls = [], errors = [];
+  const calls = [], errors = [], listRequests = [];
   let failId = '2';
   const browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
   try {
@@ -40,6 +40,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
       let response = { ok: true };
       if (url.pathname === '/api/status') response = { ok: true, config, browser: { mode: 'idle' }, scheduler: { running: false } };
       if (url.pathname === '/api/designs') {
+        listRequests.push(url.searchParams.get('page'));
         const query = url.searchParams.get('q') || '';
         const matching = records.filter(d => d.title.toLowerCase().includes(query.toLowerCase()));
         const others = matching.filter(d => d.ownerUserId !== 'fav');
@@ -58,6 +59,23 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.goto('https://cc.test');
     await page.locator('#nav-designs').click();
     await page.locator('[data-delete-design="0"]').waitFor();
+    const pageNumber = page.locator('#designs-page-number');
+    assert.equal(await pageNumber.getAttribute('max'), '2');
+    const beforeInvalid = listRequests.length;
+    for (const value of ['', '0', '3', '1.5']) {
+      await pageNumber.fill(value);
+      await page.locator('#designs-page-go').click();
+      assert.equal(await pageNumber.evaluate(input => input.checkValidity()), false);
+    }
+    assert.equal(listRequests.length, beforeInvalid);
+    await pageNumber.fill('2');
+    await page.locator('#designs-page-go').click();
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 2 de 2');
+    assert.equal(await pageNumber.inputValue(), '2');
+    if (process.env.CCTOOLS_PAGINATION_SCREENSHOT) await page.locator('.designs-pagination').screenshot({ path: process.env.CCTOOLS_PAGINATION_SCREENSHOT });
+    await pageNumber.fill('1');
+    await pageNumber.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 1 de 2');
     const start = () => page.locator('#start-design-selection').click();
     const selected = () => page.locator('[data-select-design]:checked').count();
     await start();
@@ -78,7 +96,8 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     assert.equal(await page.locator('[data-delete-design]:visible').count(), 22);
     await start();
     await page.locator('#select-all-designs').check();
-    await page.locator('#designs-next').click();
+    await pageNumber.fill('2');
+    await pageNumber.press('Enter');
     await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 2 de 2');
     assert.equal(await page.locator('#designs-bulk-toolbar').isVisible(), false);
     await start();
@@ -128,6 +147,9 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.waitForFunction(() => document.querySelector('#designs-page').textContent === 'Página 1 de 1');
     assert.equal(await page.locator('#designs-bulk-toolbar').isVisible(), false);
     assert.equal(records.length, 20);
+    assert.equal(await pageNumber.getAttribute('max'), '1');
+    assert.equal(await pageNumber.isDisabled(), true);
+    assert.equal(await page.locator('#designs-page-go').isDisabled(), true);
     await page.locator('#designs-search').fill('Sin coincidencias');
     await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 0);
     assert.equal(await page.locator('#start-design-selection').isDisabled(), true);

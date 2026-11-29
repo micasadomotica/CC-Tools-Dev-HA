@@ -1036,6 +1036,15 @@ $('#designs-next').addEventListener('click', async () => {
   await loadDesigns(Math.min(state.designs.totalPages, state.designs.page + 1));
 });
 
+$('#designs-page-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (designSelection.busy) return;
+  const input = $('#designs-page-number');
+  const page = input.valueAsNumber;
+  if (!input.reportValidity() || !Number.isInteger(page) || page < 1 || page > state.designs.totalPages) return;
+  if (page !== state.designs.page) await loadDesigns(page);
+});
+
 $('#open-comments-config').addEventListener('click', () => {
   state.commentDrafts = structuredClone(state.config.tasks.comments.comments || []);
   renderCommentDrafts();
@@ -4276,6 +4285,10 @@ function renderDesigns() {
   fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
   $('#designs-prev').disabled = state.designs.page <= 1;
   $('#designs-next').disabled = state.designs.page >= state.designs.totalPages;
+  $('#designs-page-number').max = String(state.designs.totalPages);
+  $('#designs-page-number').value = String(state.designs.page);
+  $('#designs-page-number').disabled = designSelection.busy || state.designs.totalPages <= 1;
+  $('#designs-page-go').disabled = designSelection.busy || state.designs.totalPages <= 1;
   renderDesignSelection();
 }
 
