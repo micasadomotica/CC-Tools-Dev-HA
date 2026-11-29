@@ -39,6 +39,15 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
       }
       let response = { ok: true };
       if (url.pathname === '/api/status') response = { ok: true, config, browser: { mode: 'idle' }, scheduler: { running: false } };
+      if (url.pathname === '/api/designs/cleanup') {
+        const body = request.postDataJSON();
+        const before = config.designCleanup || { enabled: true, scope: 'all' };
+        if (body.enabled && (!before.enabled || (before.scope === 'others' && body.scope === 'all')) && !body.confirmedIds) {
+          return route.fulfill({ status: 409, json: { ok: false, confirmationRequired: true, count: 2, ids: ['cleanup-a', 'cleanup-b'] } });
+        }
+        config.designCleanup = { enabled: body.enabled, scope: body.scope };
+        response = { ok: true, settings: config.designCleanup, removed: 0 };
+      }
       if (url.pathname === '/api/designs/print-profiles/check') {
         profileChecks.push(request.postDataJSON());
         response = { ok: true, checked: 1, pending: 0, message: 'Comprobación del grupo terminada.' };
@@ -63,6 +72,28 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.goto('https://cc.test');
     await page.locator('#nav-designs').click();
     await page.locator('[data-delete-design="0"]').waitFor();
+    const cleanupEnabled = page.locator('#designs-cleanup-enabled');
+    const cleanupScope = page.locator('#designs-cleanup-scope');
+    assert.equal(await cleanupEnabled.isChecked(), true);
+    assert.equal(await cleanupScope.inputValue(), 'all');
+    await cleanupScope.selectOption('others');
+    await page.waitForFunction(() => document.querySelector('#designs-cleanup-status').textContent.includes('Configuración guardada'));
+    assert.equal(config.designCleanup.scope, 'others');
+    await cleanupEnabled.uncheck();
+    await page.waitForFunction(() => !document.querySelector('#designs-cleanup-enabled').disabled);
+    assert.equal(await cleanupScope.isDisabled(), true);
+    page.once('dialog', dialog => dialog.dismiss());
+    await cleanupEnabled.check();
+    await page.waitForFunction(() => document.querySelector('#designs-cleanup-status').textContent === 'Cambio cancelado.');
+    assert.equal(await cleanupEnabled.isChecked(), false);
+    page.once('dialog', dialog => dialog.accept());
+    await cleanupEnabled.check();
+    await page.waitForFunction(() => !document.querySelector('#designs-cleanup-scope').disabled);
+    page.once('dialog', async dialog => { assert.match(dialog.message(), /2 diseños completados/); await dialog.accept(); });
+    await cleanupScope.selectOption('all');
+    await page.waitForFunction(() => !document.querySelector('#designs-cleanup-scope').disabled);
+    assert.deepEqual(config.designCleanup, { enabled: true, scope: 'all' });
+    if (process.env.CCTOOLS_CLEANUP_SCREENSHOT) await page.screenshot({ path: process.env.CCTOOLS_CLEANUP_SCREENSHOT });
     const appSource = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
     const promptStart = appSource.indexOf('function askRateProfileCheck(');
     const promptEnd = appSource.indexOf('async function ensureDesignProfilesChecked()', promptStart);

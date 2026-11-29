@@ -295,6 +295,12 @@
               <button id="apply-design-filters" type="button">Aplicar</button>
             </div>
           </div>
+          <div class="designs-cleanup-settings">
+            <label class="designs-cleanup-enabled"><input id="designs-cleanup-enabled" type="checkbox" checked><span>Eliminar automáticamente los diseños completados</span></label>
+            <label class="designs-cleanup-scope"><span>Aplicar a</span><select id="designs-cleanup-scope"><option value="all">Todos los diseños</option><option value="others">Solo el resto de diseños</option></select></label>
+            <p class="muted">Se eliminan de la lista cuando todas las acciones están completadas y no quedan perfiles compatibles pendientes de valorar. Los diseños eliminados no vuelven a descargarse.</p>
+            <span id="designs-cleanup-status" class="muted" role="status" aria-live="polite"></span>
+          </div>
           <div id="designs-bulk-toolbar" class="designs-bulk-toolbar" hidden>
             <span id="designs-selection-count" role="status" aria-live="polite"></span>
             <button id="delete-selected-designs" class="designs-bulk-delete" type="button" disabled>Eliminar seleccionados (0)</button>

@@ -46,6 +46,7 @@ const DEFAULT_CONFIG = {
   },
   crealityFavorites: DEFAULT_FAVORITE_PROFILES.map(profile => ({ ...profile })),
   crealityFavoriteFollowing: {},
+  designCleanup: { enabled: true, scope: 'all' },
   automationHealth: {
     state: 'active',
     reasonCode: '',

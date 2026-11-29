@@ -3201,6 +3201,24 @@ textarea {
   background: rgba(255, 255, 255, 0.035);
 }
 
+.designs-cleanup-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.designs-cleanup-enabled, .designs-cleanup-scope { display: flex; align-items: center; gap: 8px; margin: 0; }
+.designs-cleanup-enabled input { width: 18px; height: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.designs-cleanup-scope { flex-wrap: wrap; }
+.designs-cleanup-scope select { max-width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; color-scheme: dark; }
+.designs-cleanup-settings p { flex-basis: 100%; margin: 0; font-size: 0.82rem; }
+#designs-cleanup-status:empty { display: none; }
+
 #designs-selection-count { margin-right: auto; }
 .designs-bulk-delete { background: #a93636; color: #fff; }
 .designs-bulk-delete:hover { background: #8b2929; }

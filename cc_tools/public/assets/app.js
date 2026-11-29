@@ -1,5 +1,6 @@
 import { commentImageType, pairCommentFiles } from './comment-import.js';
 import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
+let designCleanupSaving = false;
 
 const state = {
   config: null,
@@ -1303,6 +1304,47 @@ $('.designs-table').addEventListener('change', (event) => {
   renderDesignSelection();
 });
 $('#delete-selected-designs').addEventListener('click', deleteSelectedDesigns);
+
+$('#designs-cleanup-enabled').addEventListener('change', saveDesignCleanup);
+$('#designs-cleanup-scope').addEventListener('change', saveDesignCleanup);
+
+function renderDesignCleanup() {
+  if (designCleanupSaving) return;
+  const settings = state.config?.designCleanup || { enabled: true, scope: 'all' };
+  $('#designs-cleanup-enabled').checked = settings.enabled !== false;
+  $('#designs-cleanup-enabled').disabled = false;
+  $('#designs-cleanup-scope').value = settings.scope === 'others' ? 'others' : 'all';
+  $('#designs-cleanup-scope').disabled = settings.enabled === false;
+}
+
+async function saveDesignCleanup() {
+  if (designCleanupSaving || designSelection.busy) return;
+  const body = { enabled: $('#designs-cleanup-enabled').checked, scope: $('#designs-cleanup-scope').value };
+  designCleanupSaving = true;
+  $('#designs-cleanup-enabled').disabled = true;
+  $('#designs-cleanup-scope').disabled = true;
+  const status = $('#designs-cleanup-status');
+  status.textContent = 'Guardando…';
+  try {
+    let result = await api('/api/designs/cleanup', { method: 'PUT', body });
+    while (result.confirmationRequired) {
+      if (!confirm(`Hay ${result.count} diseños completados que se eliminarán al guardar este ajuste. Quedarán excluidos de futuras descargas. ¿Continuar?`)) {
+        status.textContent = 'Cambio cancelado.';
+        return;
+      }
+      result = await api('/api/designs/cleanup', { method: 'PUT', body: { ...body, confirmedIds: result.ids } });
+    }
+    if (!result.ok) throw new Error(errorMessage(result.error, result));
+    state.config.designCleanup = result.settings;
+    status.textContent = `Configuración guardada.${result.removed ? ` ${result.removed} diseños eliminados.` : ''}`;
+    if (result.removed) await loadDesigns(1);
+  } catch (error) {
+    status.textContent = error.message || 'No se pudo guardar. Vuelve a intentarlo.';
+  } finally {
+    designCleanupSaving = false;
+    renderDesignCleanup();
+  }
+}
 
 function shownDesigns() {
   return [...(designFavoritesCollapsed ? [] : (state.designs.favoriteItems || [])), ...state.designs.items];
@@ -3236,6 +3278,7 @@ function showSettingsTab(tab) {
 }
 
 function render() {
+  renderDesignCleanup();
   const checkin = state.config.tasks.creality;
   const finishPrint = state.config.tasks.finishPrint;
   const models = state.config.tasks.modelDownloads;

@@ -1,4 +1,5 @@
 import { dailyProgress, reconcileDailyPlans } from './dailyProgress.js';
+import { designCleanupRoutes } from './designCleanupRoutes.js';
 import { synchronizeDailyProgress } from './progressSync.js';
 import { countMakeNowRun } from './makeNowTask.js';
 import { uploadScheduleItems } from './uploadDesignSchedule.js';
@@ -1233,6 +1234,8 @@ app.post('/api/tasks/model-collections/run', async (req, res) => {
     res.status(409).json({ ok: false, error: error.message });
   }
 });
+
+app.use('/api/designs/cleanup', designCleanupRoutes({ readConfig, writeConfig, readDesigns, removeCompletedDesigns }));
 
 app.get('/api/designs', async (req, res) => {
   const page = clamp(Number(req.query.page), 1, Number.MAX_SAFE_INTEGER, 1);
