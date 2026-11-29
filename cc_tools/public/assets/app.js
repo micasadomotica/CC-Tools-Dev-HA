@@ -900,7 +900,10 @@ async function ensureDesignProfilesChecked() {
       toast(errorMessage(result.error, result));
       return false;
     }
-    if (!result.checked && result.pending >= remaining) break;
+    if (result.pending >= remaining) {
+      toast(`Quedan ${result.pending} diseños sin comprobar. Revisa los errores antes de volver a valorar perfiles.`);
+      return false;
+    }
     remaining = Number(result.pending) || 0;
   }
   toast('Perfiles de impresión comprobados.');

@@ -20,6 +20,27 @@ import {
 
 const MY_USER_ID = '8028760638';
 
+test('no inicia la valoración si la comprobación deja pendientes sin avanzar', async () => {
+  const source = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function ensureDesignProfilesChecked()');
+  const end = source.indexOf("fields.rateMakeEnabled.addEventListener", start);
+  for (const checked of [0, 3]) {
+    const messages = [];
+    let calls = 0;
+    const context = vm.createContext({
+      askRateProfileCheck: async () => 'accept', toast: text => messages.push(text),
+      api: async (_url, options) => {
+        calls++;
+        assert.ok(calls <= 2, 'no repite indefinidamente el mismo lote');
+        return options ? { ok: true, checked, pending: 5 } : { ok: true, pending: 5, total: 10 };
+      }
+    });
+    vm.runInContext(source.slice(start, end), context);
+    assert.equal(await context.ensureDesignProfilesChecked(), false);
+    assert.match(messages.at(-1), /Quedan 5 diseños sin comprobar/);
+  }
+});
+
 test('Valorar perfil impresión mantiene su comprobación global sin enviar el grupo manual', async () => {
   const source = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
   const start = source.indexOf('async function ensureDesignProfilesChecked()');
