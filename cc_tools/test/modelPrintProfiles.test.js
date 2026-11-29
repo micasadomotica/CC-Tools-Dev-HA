@@ -1,55 +1,71 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  designPrintProfileState,
+  applyOwnRatings,
+  designPrintProfileStar,
+  parseModelPrintProfilePayload,
   parseModelPrintProfiles,
   profileIsRated,
+  profileRatedByMe,
   profileSupportsPrinter
 } from '../src/modelPrintProfiles.js';
-import { designsNeedingProfileCheck } from '../src/designPrintProfileCheck.js';
+import {
+  designsNeedingProfileCheck,
+  designsToRecheckRatings,
+  selectProfileCheckTargets
+} from '../src/designPrintProfileCheck.js';
 
-// Shape of window.__NUXT__.data on a model-detail page (gardening-markers, 29/11/2026).
+const MY_USER_ID = '8028760638';
+
+// Shape of window.__NUXT__.data on a model-detail page («Marco Embellecedor Mando Kosner», 29/11/2026).
 const nuxtData = {
-  'model-info_gardening-markers': { result: {} },
-  '3mf-all-printers_66325bab8e22f8a77fe46033': { code: 0, result: { list: [] } },
-  '3mf-list_66325bab8e22f8a77fe46033': {
+  'model-info_kosner-control-trim-frame': { result: {} },
+  '3mf-all-printers_6ad541316418247fd752d183': { code: 0, result: { list: [] } },
+  '3mf-list_6ad541316418247fd752d183': {
     list: [
       {
-        id: '68d5ee2f83d43506bb2dcd96',
-        secondName: 'capa de 0.2mm, 3 paredes, 15% de relleno',
-        printerName: 'Creality Hi',
-        pInternalName: 'F018',
-        supportMachineInternalNames: '["F039","F018","F001","F004"]',
-        isCanPrint: true,
-        score: 4.5,
-        selfScore: 0
-      },
-      {
-        id: 'second-profile',
-        secondName: '0.28mm layer, 2 walls, 10% infill',
+        id: '6ad541316418247fd752d186',
+        secondName: '0.2mm layer, 2 walls, 15% infill',
         printerName: 'K2 Plus',
         pInternalName: 'F008',
-        supportMachineInternalNames: '["F008"]',
+        supportMachineInternalNames: '["F039","F008","F001"]',
+        isCanPrint: true,
+        score: 5,
+        selfScore: 5
+      },
+      {
+        id: '6b0b4d2e7493b2a8e36e9900',
+        secondName: '0.28mm layer, 2 walls, 10% infill',
+        printerName: 'Ender-3 V3',
+        pInternalName: 'F001',
+        supportMachineInternalNames: '["F001"]',
         isCanPrint: true,
         score: 0,
-        selfScore: 5
+        selfScore: 0
       }
     ]
   }
 };
 
-test('lee los perfiles de impresión del payload de Nuxt de la página del modelo', () => {
-  const profiles = parseModelPrintProfiles(nuxtData);
-  assert.equal(profiles.length, 2);
-  assert.deepEqual(profiles[0], {
-    id: '68d5ee2f83d43506bb2dcd96',
-    summary: 'capa de 0.2mm, 3 paredes, 15% de relleno',
-    printerName: 'Creality Hi',
-    printerInternalName: 'F018',
-    supportInternalNames: ['F039', 'F018', 'F001', 'F004'],
+// Items of /api/cxy/comment/modelFeedList for that model (trimmed).
+const feed = [
+  { comment: { userId: 8028760638, id3mf: '6ad541316418247fd752d186', avgScore: 5 } },
+  { comment: { userId: 6222394837, id3mf: '', avgScore: 0 } }
+];
+
+test('lee los perfiles de impresión y el modelGroupId del payload de Nuxt', () => {
+  const payload = parseModelPrintProfilePayload(nuxtData);
+  assert.equal(payload.modelGroupId, '6ad541316418247fd752d183');
+  assert.equal(payload.profiles.length, 2);
+  assert.deepEqual(payload.profiles[0], {
+    id: '6ad541316418247fd752d186',
+    summary: '0.2mm layer, 2 walls, 15% infill',
+    printerName: 'K2 Plus',
+    printerInternalName: 'F008',
+    supportInternalNames: ['F039', 'F008', 'F001'],
     canPrint: true,
-    score: 4.5,
-    selfScore: 0
+    score: 5,
+    myScore: 0
   });
 });
 
@@ -59,37 +75,54 @@ test('sin payload devuelve null (sin comprobar) y sin perfiles devuelve una list
   assert.deepEqual(parseModelPrintProfiles({ '3mf-list_abc': { list: [] } }), []);
 });
 
+test('la valoración propia sale de las reseñas con el userId del usuario, no de selfScore', () => {
+  const [k2, ender] = applyOwnRatings(parseModelPrintProfiles(nuxtData), feed, MY_USER_ID);
+  assert.equal(k2.myScore, 5);
+  assert.equal(ender.myScore, 0);
+  const [otherUser] = applyOwnRatings(parseModelPrintProfiles(nuxtData), feed, '123');
+  assert.equal(otherUser.myScore, 0);
+});
+
 test('un perfil es compatible con la Ender-3 V3 si su lista de impresoras incluye F001', () => {
-  const [hi, k2] = parseModelPrintProfiles(nuxtData);
-  assert.equal(profileSupportsPrinter(hi), true);
-  assert.equal(profileSupportsPrinter(k2), false);
-  assert.equal(profileSupportsPrinter({ ...hi, canPrint: false }), false);
+  const [k2, ender] = parseModelPrintProfiles(nuxtData);
+  assert.equal(profileSupportsPrinter(k2), true);
+  assert.equal(profileSupportsPrinter(ender), true);
+  assert.equal(profileSupportsPrinter({ ...k2, supportInternalNames: ['F008'] }), false);
+  assert.equal(profileSupportsPrinter({ ...ender, canPrint: false }), false);
 });
 
-test('un perfil está valorado por selfScore o por estar en la lista local de valorados', () => {
-  const [hi, k2] = parseModelPrintProfiles(nuxtData);
-  assert.equal(profileIsRated(hi), false);
+test('valorado por alguien (score) y valorado por mí (myScore o lista local)', () => {
+  const [k2, ender] = parseModelPrintProfiles(nuxtData);
   assert.equal(profileIsRated(k2), true);
-  assert.equal(profileIsRated(hi, [hi.id]), true);
+  assert.equal(profileRatedByMe(k2), false);
+  assert.equal(profileIsRated(ender), false);
+  assert.equal(profileRatedByMe(ender, [ender.id]), true);
 });
 
-test('solo se comprueban los diseños descargados con URL y sin perfiles leídos', () => {
-  const pending = designsNeedingProfileCheck([
-    { id: 'a', url: 'https://www.crealitycloud.com/es/model-detail/a', printProfiles: null },
-    { id: 'b', url: 'https://www.crealitycloud.com/es/model-detail/b', printProfiles: [] },
-    { id: 'c', url: 'https://www.crealitycloud.com/es/model-detail/c', indexedOnly: true },
-    { id: 'd', url: '' },
-    { id: 'e', url: 'https://www.crealitycloud.com/es/model-detail/e' }
-  ]);
-  assert.deepEqual(pending.map((design) => design.id), ['a', 'e']);
+test('estrella de la columna Perfil: relleno según valoraciones y verde si es mía', () => {
+  const profiles = parseModelPrintProfiles(nuxtData);
+  const mine = applyOwnRatings(profiles, feed, MY_USER_ID);
+  assert.deepEqual(designPrintProfileStar({}), { fill: 'unknown', mine: false });
+  assert.deepEqual(designPrintProfileStar({ printProfiles: [] }), { fill: 'none', mine: false });
+  assert.deepEqual(designPrintProfileStar({ printProfiles: [profiles[1]] }), { fill: 'empty', mine: false });
+  assert.deepEqual(designPrintProfileStar({ printProfiles: profiles }), { fill: 'half', mine: false });
+  assert.deepEqual(designPrintProfileStar({ printProfiles: mine }), { fill: 'half', mine: true });
+  assert.deepEqual(designPrintProfileStar({ printProfiles: [mine[0]] }), { fill: 'full', mine: true });
 });
 
-test('estado del perfil de un diseño para la columna de la tabla', () => {
-  const [hi, k2] = parseModelPrintProfiles(nuxtData);
-  assert.equal(designPrintProfileState({}), 'unknown');
-  assert.equal(designPrintProfileState({ printProfiles: null }), 'unknown');
-  assert.equal(designPrintProfileState({ printProfiles: [] }), 'none');
-  assert.equal(designPrintProfileState({ printProfiles: [hi] }), 'available');
-  assert.equal(designPrintProfileState({ printProfiles: [hi, k2] }), 'rated');
-  assert.equal(designPrintProfileState({ printProfiles: [hi], ratedProfileIds: [hi.id] }), 'rated');
+test('comprueba primero los diseños sin comprobar y luego los que tienen perfiles sin mi valoración', () => {
+  const [k2, ender] = applyOwnRatings(parseModelPrintProfiles(nuxtData), feed, MY_USER_ID);
+  const url = (id) => `https://www.crealitycloud.com/es/model-detail/${id}`;
+  const designs = [
+    { id: 'old', url: url('old'), printProfiles: [ender], printProfilesCheckedAt: '2026-11-01T00:00:00Z' },
+    { id: 'new', url: url('new'), printProfiles: null },
+    { id: 'mine', url: url('mine'), printProfiles: [k2] },
+    { id: 'none', url: url('none'), printProfiles: [] },
+    { id: 'indexed', url: url('indexed'), indexedOnly: true },
+    { id: 'nourl', url: '' },
+    { id: 'recent', url: url('recent'), printProfiles: [ender], printProfilesCheckedAt: '2026-11-20T00:00:00Z' }
+  ];
+  assert.deepEqual(designsNeedingProfileCheck(designs).map((design) => design.id), ['new']);
+  assert.deepEqual(designsToRecheckRatings(designs).map((design) => design.id), ['old', 'recent']);
+  assert.deepEqual(selectProfileCheckTargets(designs, 2).map((design) => design.id), ['new', 'old']);
 });

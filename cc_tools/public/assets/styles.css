@@ -4135,21 +4135,34 @@ textarea {
   height: 16px;
 }
 
-/* Print profile column: outline star = profile not rated yet, filled = rated. */
+/* Print profile column: empty / half / full star = how many profiles have ratings;
+   green = at least one profile rated by the user. */
 .profile-status-icon svg {
   width: 16px;
   height: 16px;
+  fill: none;
 }
 
-.profile-status-icon.is-available svg {
+.profile-status-icon .star-shape {
   fill: none;
-  stroke: #f0a020;
+  stroke: currentColor;
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
-.profile-status-icon.is-done {
+.profile-status-icon .star-fill,
+.profile-status-icon.is-full .star-shape {
+  fill: currentColor;
+}
+
+.profile-status-icon.is-empty,
+.profile-status-icon.is-half,
+.profile-status-icon.is-full {
   color: #f0a020;
+}
+
+.profile-status-icon.is-mine {
+  color: var(--accent);
 }
 
 .profile-status-icon.is-none {

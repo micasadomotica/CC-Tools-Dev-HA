@@ -566,7 +566,7 @@ async function downloadModel(page, candidate, batchDir, observer, ownUserId = ''
   const author = await readModelOwnership(page);
   const category = await readModelCategory(page);
   // null when the page payload could not be read, so the design stays "unchecked".
-  const printProfiles = await readModelPrintProfiles(page).catch(() => null);
+  const printProfiles = await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null);
   const printProfilesCheckedAt = Array.isArray(printProfiles) ? new Date().toISOString() : '';
   const metadata = { ...author, category, printProfiles, printProfilesCheckedAt };
   if (isOwnModel(author, ownUserId)) {

@@ -4481,34 +4481,43 @@ function boostStatusIcon(count) {
   return `<span class="design-status boost-status-icon is-static ${total ? 'is-done' : ''}" title="${title}" aria-label="${title}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 32C174 78 128 166 128 272v72l-56 56 40 40 64-40v56l48-32 32 56 32-56 48 32v-56l64 40 40-40-56-56v-72C384 166 338 78 256 32Zm0 112a48 48 0 1 1 0 96 48 48 0 0 1 0-96Z"></path></svg></span>`;
 }
 
-// Print profile («Configuración de impresión») of the design, read when it was downloaded.
-// Mirrors designPrintProfileState() in src/modelPrintProfiles.js.
+// Print profile («Configuración de impresión») of the design. Mirrors
+// designPrintProfileStar() in src/modelPrintProfiles.js: the fill says how many profiles
+// have ratings (empty / half / full) and green means at least one is rated by the user.
+const PROFILE_STAR_PATH = 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
+const PROFILE_HALF_STAR_PATH = 'M12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27z';
+
 function printProfileStatusIcon(design = {}) {
   const profiles = Array.isArray(design.printProfiles) ? design.printProfiles : null;
-  const rated = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
-  const isRated = (profile) => Number(profile?.selfScore) > 0 || rated.includes(profile?.id);
+  const ratedIds = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
+  const byMe = (profile) => Number(profile?.myScore) > 0 || ratedIds.includes(profile?.id);
+  const rated = (profile) => Number(profile?.score) > 0 || byMe(profile);
   const fitsEnder3V3 = (profile) => profile?.canPrint !== false
     && (profile?.printerInternalName === 'F001' || (profile?.supportInternalNames || []).includes('F001'));
-  let stateClass = '';
+  let fill;
+  let mine = false;
   let title;
   if (!profiles) {
-    stateClass = 'is-unknown';
+    fill = 'unknown';
     title = 'Perfil de impresión sin comprobar';
   } else if (!profiles.length) {
-    stateClass = 'is-none';
+    fill = 'none';
     title = 'El diseño no tiene perfil de impresión';
   } else {
-    const ratedCount = profiles.filter(isRated).length;
+    const ratedCount = profiles.filter(rated).length;
+    const mineCount = profiles.filter(byMe).length;
     const compatible = profiles.filter(fitsEnder3V3).length;
-    const summary = profiles.map((profile) => profile.summary).filter(Boolean).join(' · ');
-    stateClass = ratedCount ? 'is-done' : 'is-available';
-    title = ratedCount
-      ? `Perfil de impresión valorado (${ratedCount} de ${profiles.length})`
-      : `${profiles.length} perfil${profiles.length === 1 ? '' : 'es'} de impresión sin valorar, ${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3`;
-    if (summary) title += `: ${summary}`;
+    fill = ratedCount === 0 ? 'empty' : ratedCount < profiles.length ? 'half' : 'full';
+    mine = mineCount > 0;
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : (word.endsWith('l') ? 'es' : 's')}`;
+    title = `${plural(profiles.length, 'perfil')} de impresión (${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3): `
+      + `${ratedCount} con valoraciones, ${mineCount} valorado${mineCount === 1 ? '' : 's'} por ti`;
+    const lines = profiles.map((profile) => `• ${profile.summary || profile.id}${byMe(profile) ? ' — valorado por ti' : rated(profile) ? ` — ${profile.score} ★` : ''}`);
+    title += ['', ...lines].join(String.fromCharCode(10));
   }
   const label = escapeHtml(title);
-  return `<span class="design-status profile-status-icon is-static ${stateClass}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></span>`;
+  const half = fill === 'half' ? `<path class="star-fill" d="${PROFILE_HALF_STAR_PATH}"/>` : '';
+  return `<span class="design-status profile-status-icon is-static is-${fill}${mine ? ' is-mine' : ''}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${half}<path class="star-shape" d="${PROFILE_STAR_PATH}"/></svg></span>`;
 }
 
 function formatDate(value) {

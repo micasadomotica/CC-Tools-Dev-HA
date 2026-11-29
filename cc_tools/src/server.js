@@ -1243,7 +1243,7 @@ app.get('/api/designs', async (req, res) => {
 app.post('/api/designs/print-profiles/check', async (req, res) => {
   try {
     const result = await checkDesignPrintProfiles({ limit: req.body?.limit });
-    const parts = [`Comprobados ${result.checked} diseños, ${result.withProfile} con perfil de impresión.`];
+    const parts = [`Comprobados ${result.checked} diseños: ${result.withProfile} con perfil de impresión y ${result.ratedByMe} con perfil valorado por ti.`];
     if (result.failed) parts.push(`${result.failed} no se pudieron leer.`);
     parts.push(result.pending ? `Quedan ${result.pending} sin comprobar: vuelve a pulsar el botón.` : 'No queda ninguno sin comprobar.');
     res.json({ ok: true, ...result, message: parts.join(' ') });
