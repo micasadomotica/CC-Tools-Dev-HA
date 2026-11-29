@@ -4856,3 +4856,9 @@ textarea {
   margin: 12px 0 2px;
   font-size: 0.9rem;
 }
+
+/* «Impresiones y puntuación» links stay inactive until the Creality user is known. */
+.print-record-link[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0.45;
+}

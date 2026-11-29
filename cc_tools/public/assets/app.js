@@ -3462,6 +3462,7 @@ function renderCrealityProfile(profile = {}) {
     fields.crealityProfileLink.removeAttribute('href');
     fields.crealityProfileLink.setAttribute('aria-disabled', 'true');
   }
+  updatePrintRecordLinks(userId);
   if (!avatarUrl) {
     fields.crealityUserAvatarImage.hidden = true;
     fields.crealityUserAvatarImage.removeAttribute('src');
@@ -4790,3 +4791,16 @@ function escapeHtml(value) {
 }
 
 window.addEventListener('uploads-changed', () => refresh());
+
+// «Impresiones y puntuación» of the signed-in user (prints and their ratings).
+function updatePrintRecordLinks(userId) {
+  for (const link of $$('.print-record-link')) {
+    if (userId) {
+      link.href = `https://www.crealitycloud.com/es/user/${encodeURIComponent(userId)}/print-record`;
+      link.setAttribute('aria-disabled', 'false');
+    } else {
+      link.setAttribute('href', '#');
+      link.setAttribute('aria-disabled', 'true');
+    }
+  }
+}
