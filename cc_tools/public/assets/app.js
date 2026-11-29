@@ -166,6 +166,7 @@ const fields = {
   rateMakeWindowStart: $('#ratemake-window-start'),
   rateMakeWindowEnd: $('#ratemake-window-end'),
   rateMakeConfigModal: $('#ratemake-config-modal'),
+  rateMakeEnabled: $('#ratemake-enabled'),
   rateMakePrinter: $('#ratemake-printer'),
   rateMakePrinterWarning: $('#ratemake-printer-warning'),
   rateMakeCardWarning: $('#ratemake-card-warning'),
@@ -810,8 +811,61 @@ $('#close-ratemake-config').addEventListener('click', () => { fields.rateMakeCon
 fields.rateMakeConfigModal.addEventListener('click', (event) => {
   if (event.target === fields.rateMakeConfigModal) fields.rateMakeConfigModal.hidden = true;
 });
+// Before printing profiles, every downloaded design must have its print profiles read.
+// New downloads already have them; older ones are checked here (20 per request).
+async function ensureDesignProfilesChecked() {
+  const status = await api('/api/designs/print-profiles/pending');
+  const pending = Number(status?.pending) || 0;
+  if (!pending) return true;
+  const minutes = Math.max(1, Math.round((pending * 5) / 60));
+  if (!window.confirm(`Hay ${pending} diseños descargados sin comprobar. Antes de valorar perfiles se comprobarán todos (unos ${minutes} min). ¿Comprobarlos ahora?`)) return false;
+  let remaining = pending;
+  while (remaining > 0) {
+    toast(`Comprobando perfiles de impresión... quedan ${remaining}.`);
+    const result = await api('/api/designs/print-profiles/check', { method: 'POST', body: {} });
+    if (!result.ok) {
+      toast(errorMessage(result.error, result));
+      return false;
+    }
+    if (!result.checked && result.pending >= remaining) break;
+    remaining = Number(result.pending) || 0;
+  }
+  toast('Perfiles de impresión comprobados.');
+  if (typeof loadDesigns === 'function') await loadDesigns().catch(() => {});
+  return true;
+}
+
+fields.rateMakeEnabled.addEventListener('change', async () => {
+  if (fields.rateMakeEnabled.checked && !rateMakeSelectedPrinter()) {
+    fields.rateMakeEnabled.checked = false;
+    toast('Elige primero una impresora gen2 en la configuración de Valorar perfil impresión.');
+    return;
+  }
+  if (fields.rateMakeEnabled.checked && !(await ensureDesignProfilesChecked())) {
+    fields.rateMakeEnabled.checked = false;
+    return;
+  }
+  if (await saveConfig({ includeRateMake: true })) toast(fields.rateMakeEnabled.checked ? 'Valorar perfil impresión activado.' : 'Valorar perfil impresión desactivado.');
+});
+
+$('#run-ratemake-now').addEventListener('click', async () => {
+  if (!rateMakeSelectedPrinter()) {
+    toast('Elige primero una impresora gen2 de Mis impresoras.');
+    return;
+  }
+  if (!(await saveConfig({ includeRateMake: true }))) return;
+  if (!(await ensureDesignProfilesChecked())) return;
+  fields.rateMakeConfigModal.hidden = true;
+  await runWithProgress({
+    title: 'Valorar perfil impresión',
+    steps: ['Eligiendo un perfil sin valorar', 'Lanzando o valorando la impresión', 'Verificando'],
+    activeMessage: 'Si hay una impresión pendiente y ha terminado, se valora; si no, se lanza un perfil nuevo en FlowSlicer (puede tardar unos minutos)...',
+    endpoint: '/api/tasks/ratemake/run'
+  });
+});
+
 $('#save-ratemake-config').addEventListener('click', async () => {
-  if (await saveConfig({ includeRateMake: true })) toast('Horario de Valorar perfil impresión guardado.');
+  if (await saveConfig({ includeRateMake: true })) toast('Configuración de Valorar perfil impresión guardada.');
 });
 $('#open-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = false; });
 $('#close-makenow-config').addEventListener('click', () => { fields.makeNowConfigModal.hidden = true; });
@@ -1289,6 +1343,7 @@ async function saveConfig(options = {}) {
 
   if (options.includeRateMake) {
     body.rateMake = {
+      enabled: fields.rateMakeEnabled.checked,
       windowStart: fields.rateMakeWindowStart.value,
       windowEnd: fields.rateMakeWindowEnd.value,
       printerProfileId: fields.rateMakePrinter.value
@@ -3010,6 +3065,8 @@ function render() {
   fields.rateMakeWindowStart.value = rateMake.windowStart || '08:00';
   fields.rateMakeWindowEnd.value = rateMake.windowEnd || '22:00';
   renderRateMakePrinter(rateMake);
+  fields.rateMakeEnabled.checked = rateMake.enabled === true;
+  fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId);
@@ -3076,6 +3133,7 @@ function renderNextExecutions() {
   fields.boostsNextRun.textContent = formatDate(next.modelBoosts);
   fields.likesNextRun.textContent = formatDate(next.modelLikes);
   fields.makeNowNextRun.textContent = formatDate(next.makeNow);
+  fields.rateMakeNextRun.textContent = formatDate(next.rateMake);
   fields.collectionsNextRun.textContent = formatDate(next.modelCollections);
 }
 

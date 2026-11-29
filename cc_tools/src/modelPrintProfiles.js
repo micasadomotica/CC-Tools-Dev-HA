@@ -40,6 +40,7 @@ export function normalizeModelPrintProfile(item = {}) {
     printerInternalName: String(item.pInternalName || '').trim(),
     supportInternalNames: parseStringList(item.supportMachineInternalNames),
     canPrint: item.isCanPrint !== false,
+    plateCount: finiteNumber(item.plateCount),
     score: finiteNumber(item.score),
     myScore: 0
   };

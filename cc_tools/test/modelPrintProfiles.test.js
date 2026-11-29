@@ -64,6 +64,7 @@ test('lee los perfiles de impresión y el modelGroupId del payload de Nuxt', () 
     printerInternalName: 'F008',
     supportInternalNames: ['F039', 'F008', 'F001'],
     canPrint: true,
+    plateCount: 0,
     score: 5,
     myScore: 0
   });
