@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.74 — Valorar perfil impresión, perfiles en Diseños y limpieza de diseños completados
+
+**Valorar perfil impresión** (tarea «Add Make», 2 al día)
+- Ya funciona. En Creality Cloud lo que se valora es el **perfil de impresión** («Configuración de impresión» de un modelo publicado), y cada perfil solo se puede valorar una vez.
+- En la configuración se elige una impresora de nueva generación (Ender-3 V3, K1, K2…) de **Mis impresoras**. Si solo hay una, se elige sola. Sin ninguna, la tarjeta avisa y no se puede activar.
+- Cada ejecución elige de tus diseños descargados un perfil compatible con esa impresora que no hayas valorado. Da preferencia a los hechos para tu impresora, con una sola placa y de autores favoritos.
+- Lo imprime desde FlowSlicer («Cortar», «Send Print», placa 1, «Start Printing») y, al terminar, lo valora y comprueba la recompensa «Add Make». Mientras se imprime, se comprueba cada 5 minutos si ha terminado.
+- Antes de lanzar otro perfil, valora las impresiones terminadas que sigan pendientes en **Impresiones y puntuación**, incluidas las lanzadas a mano desde la web.
+- Puedes elegir las **estrellas** (de 1 a 5) y añadir **comentarios**: se usa el menos usado y cada uno muestra cuántas veces se ha utilizado. Sin comentarios, solo se ponen las estrellas.
+- Antes de activarlo o ejecutarlo, si hay diseños sin comprobar, se ofrece comprobarlos primero.
+- Con cuentas no miembro de Creality Cloud se indica cuántos laminados acelerados quedan este mes (3 al mes).
+
+**Diseños descargados**
+- Nueva columna **Perfil** con una estrella:
+  - vacía, media o llena según cuántos de sus perfiles de impresión tienen valoraciones;
+  - en verde si has valorado alguno;
+  - atenuada si el diseño no tiene perfil o está sin comprobar.
+  - Al pasar el ratón se ven los perfiles, si son compatibles con tu impresora y cuáles has valorado.
+- Los perfiles se leen al descargar cada diseño. El botón **Comprobar perfiles** los revisa en los diseños ya descargados, 20 por vez.
+- Los diseños con todas las columnas en verde (Me gusta, Colección, Comentario, Boost y Perfil) se quitan solos de la lista y no se vuelven a descargar. No se quitan si les queda un perfil compatible sin valorar, ni los que tienen perfil mientras no haya ninguna impresora de nueva generación elegida.
+- Los diseños de tus **autores favoritos** aparecen arriba, en un recuadro aparte y sin paginar. La búsqueda y los filtros se aplican a todos.
+
+**Notificaciones**
+- Nuevas opciones:
+  - Cuando se lance o valore un perfil de impresión.
+  - Cuando falle «Valorar perfil impresión».
+  - Cuando no queden perfiles por valorar o se agoten los laminados acelerados.
+  - Cuando se quite un diseño descargado por tener todas las columnas en verde.
+
+**Enlaces**
+- El menú de usuario, **Mis impresoras** y la configuración de Valorar perfil impresión enlazan a **Impresiones y puntuación** de tu perfil de Creality Cloud.
+
 ## 1.0.73 — Impresiones sin interrupciones, contador corregido, 3MF a Proyectos y seguimiento de favoritos
 
 **Realizar una impresión**
