@@ -3989,6 +3989,7 @@ function renderDesigns() {
       <td>${statusIcon('bookmark', design.collectionCompleted, design.collectionActionState, design.id, 'collection')}</td>
       <td>${commentStatusIcon(design.commentCompleted)}</td>
       <td>${boostStatusIcon(design.boostCount)}</td>
+      <td>${printProfileStatusIcon(design)}</td>
       <td class="design-delete-column"><button class="favorite-profile-remove design-delete-button" type="button" data-delete-design="${escapeHtml(design.id)}" title="Eliminar de la lista" aria-label="Eliminar ${escapeHtml(design.title || 'diseño')} de la lista"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button></td>
     `;
     fields.designsTableBody.append(row);
@@ -3998,7 +3999,7 @@ function renderDesigns() {
     const message = state.designs.query || designFiltersAreActive()
       ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
       : 'Todavía no hay diseños descargados.';
-    fields.designsTableBody.innerHTML = `<tr><td colspan="9">${message}</td></tr>`;
+    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
   }
 
   fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
@@ -4469,6 +4470,36 @@ function boostStatusIcon(count) {
   const total = Math.max(0, Number(count) || 0);
   const title = total ? `Este diseño ha recibido ${total} boost${total === 1 ? '' : 's'}` : 'Este diseño todavía no ha recibido ningún boost';
   return `<span class="design-status boost-status-icon is-static ${total ? 'is-done' : ''}" title="${title}" aria-label="${title}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 32C174 78 128 166 128 272v72l-56 56 40 40 64-40v56l48-32 32 56 32-56 48 32v-56l64 40 40-40-56-56v-72C384 166 338 78 256 32Zm0 112a48 48 0 1 1 0 96 48 48 0 0 1 0-96Z"></path></svg></span>`;
+}
+
+// Print profile («Configuración de impresión») of the design, read when it was downloaded.
+// Mirrors designPrintProfileState() in src/modelPrintProfiles.js.
+function printProfileStatusIcon(design = {}) {
+  const profiles = Array.isArray(design.printProfiles) ? design.printProfiles : null;
+  const rated = Array.isArray(design.ratedProfileIds) ? design.ratedProfileIds : [];
+  const isRated = (profile) => Number(profile?.selfScore) > 0 || rated.includes(profile?.id);
+  const fitsEnder3V3 = (profile) => profile?.canPrint !== false
+    && (profile?.printerInternalName === 'F001' || (profile?.supportInternalNames || []).includes('F001'));
+  let stateClass = '';
+  let title;
+  if (!profiles) {
+    stateClass = 'is-unknown';
+    title = 'Perfil de impresión sin comprobar';
+  } else if (!profiles.length) {
+    stateClass = 'is-none';
+    title = 'El diseño no tiene perfil de impresión';
+  } else {
+    const ratedCount = profiles.filter(isRated).length;
+    const compatible = profiles.filter(fitsEnder3V3).length;
+    const summary = profiles.map((profile) => profile.summary).filter(Boolean).join(' · ');
+    stateClass = ratedCount ? 'is-done' : 'is-available';
+    title = ratedCount
+      ? `Perfil de impresión valorado (${ratedCount} de ${profiles.length})`
+      : `${profiles.length} perfil${profiles.length === 1 ? '' : 'es'} de impresión sin valorar, ${compatible} compatible${compatible === 1 ? '' : 's'} con Ender-3 V3`;
+    if (summary) title += `: ${summary}`;
+  }
+  const label = escapeHtml(title);
+  return `<span class="design-status profile-status-icon is-static ${stateClass}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></span>`;
 }
 
 function formatDate(value) {

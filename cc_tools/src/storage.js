@@ -459,6 +459,11 @@ export async function appendDesign(design) {
         existing.favoriteActive = true;
         changed = true;
       }
+      if (Array.isArray(incoming.printProfiles)) {
+        existing.printProfiles = incoming.printProfiles;
+        existing.printProfilesCheckedAt = incoming.printProfilesCheckedAt;
+        changed = true;
+      }
       if (changed) await writeJsonAtomic(DESIGNS_PATH, designs);
       return { record: existing, created: false };
     }
@@ -1057,6 +1062,9 @@ function newDesignRecord(incoming) {
     commentLastAttemptAt: '',
     boostCount: 0,
     boostLastAt: '',
+    printProfiles: null,
+    printProfilesCheckedAt: '',
+    ratedProfileIds: [],
     indexedOnly: false,
     favoriteActive: false,
     favoriteAvailability: '',
@@ -1237,6 +1245,18 @@ function normalizeDesignRecord(design) {
   }
   if (typeof record.boostLastAt !== 'string') {
     record.boostLastAt = '';
+    changed = true;
+  }
+  if (record.printProfiles !== null && !Array.isArray(record.printProfiles)) {
+    record.printProfiles = null;
+    changed = true;
+  }
+  if (typeof record.printProfilesCheckedAt !== 'string') {
+    record.printProfilesCheckedAt = '';
+    changed = true;
+  }
+  if (!Array.isArray(record.ratedProfileIds)) {
+    record.ratedProfileIds = [];
     changed = true;
   }
   if (typeof record.updatedAt !== 'string' || !record.updatedAt) {

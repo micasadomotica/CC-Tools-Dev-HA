@@ -4135,6 +4135,31 @@ textarea {
   height: 16px;
 }
 
+/* Print profile column: outline star = profile not rated yet, filled = rated. */
+.profile-status-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.profile-status-icon.is-available svg {
+  fill: none;
+  stroke: #f0a020;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.profile-status-icon.is-done {
+  color: #f0a020;
+}
+
+.profile-status-icon.is-none {
+  opacity: 0.25;
+}
+
+.profile-status-icon.is-unknown {
+  opacity: 0.5;
+}
+
 .pagination {
   display: flex;
   align-items: center;
