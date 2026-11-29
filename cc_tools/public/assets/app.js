@@ -1154,6 +1154,7 @@ fields.commentsList.addEventListener('click', (event) => {
 let designsSearchTimer = null;
 let designsRequestSequence = 0;
 const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
+let designFavoritesCollapsed = false;
 fields.designsSearch.addEventListener('input', () => {
   clearTimeout(designsSearchTimer);
   resetDesignSelection();
@@ -1234,6 +1235,12 @@ async function handleDesignRowClick(event) {
 
 fields.designsTableBody.addEventListener('click', handleDesignRowClick);
 fields.designsFavoriteBody.addEventListener('click', handleDesignRowClick);
+fields.designsFavoriteBody.addEventListener('click', (event) => {
+  if (!event.target.closest('#toggle-design-favorites') || designSelection.busy) return;
+  designFavoritesCollapsed = !designFavoritesCollapsed;
+  renderDesigns();
+  $('#toggle-design-favorites')?.focus({ preventScroll: true });
+});
 
 $('#start-design-selection').addEventListener('click', () => {
   designSelection.active = true;
@@ -1254,7 +1261,7 @@ $('.designs-table').addEventListener('change', (event) => {
 $('#delete-selected-designs').addEventListener('click', deleteSelectedDesigns);
 
 function shownDesigns() {
-  return [...(state.designs.favoriteItems || []), ...state.designs.items];
+  return [...(designFavoritesCollapsed ? [] : (state.designs.favoriteItems || [])), ...state.designs.items];
 }
 
 function resetDesignSelection() {
@@ -4262,9 +4269,11 @@ function renderDesigns() {
   if (favoriteItems.length) {
     const heading = document.createElement('tr');
     heading.className = 'designs-group-heading';
-    heading.innerHTML = `<td colspan="10">Autores favoritos (${favoriteItems.length})</td>`;
+    heading.innerHTML = `<td colspan="10"><button id="toggle-design-favorites" class="designs-favorites-toggle" type="button" aria-expanded="${!designFavoritesCollapsed}" title="${designFavoritesCollapsed ? 'Expandir' : 'Contraer'} autores favoritos" ${designSelection.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>Autores favoritos (${favoriteItems.length})</span><span class="designs-favorites-toggle-action">${designFavoritesCollapsed ? 'Expandir' : 'Contraer'}</span></button></td>`;
     fields.designsFavoriteBody.append(heading);
-    for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
+    if (!designFavoritesCollapsed) {
+      for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
+    }
     if (state.designs.items.length) {
       const rest = document.createElement('tr');
       rest.className = 'designs-group-heading is-rest';
