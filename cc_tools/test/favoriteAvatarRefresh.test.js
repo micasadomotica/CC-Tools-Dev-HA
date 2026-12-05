@@ -45,7 +45,11 @@ function harness(options = {}) {
       return node;
     }
   };
-  const context = vm.createContext({ Date, Map, Set, Promise, console: { error() {} },
+  const context = vm.createContext({
+    readApiFavorite: async () => null, scanApiFavorite: async () => null,
+    readApiIncentiveProgress: async () => null, readApiPointsSummary: async () => null,
+    apiReadPost: async () => ({ ok: false, reason: 'NO_SESSION' }),
+    refreshPointsFromApi: async () => ({ status: 'unavailable' }), Date, Map, Set, Promise, console: { error() {} },
     browserChallengeState: () => ({ active: false }),
     normalizeFavoriteProfiles, normalizeFavoriteAvatarUrl, readFavoriteProfileFromPage,
     canonicalModelUrl, modelKeyFromUrl, ...storage,

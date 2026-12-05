@@ -57,28 +57,16 @@ test('Mis impresoras and the user menu link to the Projects gallery', () => {
   assert.ok(status.includes(`href="${PROJECT_GALLERY_URL}" target="_blank" rel="noopener noreferrer" title="Abrir Galería de Proyectos" aria-label="Abrir Galería de Proyectos en una pestaña nueva"`));
 });
 
-test('Buscar 3MF appears next to Buscar GCODE only for cxy-gen2 printers', () => {
-  const context = vm.createContext({
-    isCxyGen2Printer,
-    state: { finishPrintDiscovery: { printers: [{ name: 'Nueva', deviceId: '9', model: 'Ender-3 V3' }] } },
-    escapeHtml: (value) => String(value ?? ''),
-    finishFileOptionMarkup: (file) => `<input type="checkbox" data-file-id="${file.id}">${file.name}`
-  });
-  vm.runInContext(functionsFrom('../public/assets/app.js', ['finishProfileSupports3mf', 'finishPrinterProfileMarkup']), context);
-  const markup = (profile) => context.finishPrinterProfileMarkup({ id: 'p', cloudFiles: [], ...profile });
-
-  const gen2 = markup({ printerName: 'HA Ender-3', printerInterName: 'Ender-3 V3' });
-  assert.ok(gen2.indexOf('data-finish-profile-action="discover-3mf"') > gen2.indexOf('data-finish-profile-action="discover-files"'));
-  assert.match(gen2, /<span>Buscar 3MF<\/span>/);
-
-  // Saved profile still has the old model, but the fresh discovery says Ender-3 V3.
-  assert.match(markup({ printerName: 'Nueva', printerDeviceId: '9', printerInterName: 'Ender-3' }), /Buscar 3MF/);
-
-  const withProjects = markup({ printerName: 'HA Ender-3', printerInterName: 'F001',
-    available3mf: [{ id: 'p1', name: 'Bed+Level+Test+(Scalable).3mf', printerName: 'Ender-3 V3', processName: '0.20mm Standard' }] });
-  assert.match(withProjects, /<input type="checkbox" data-file-id="p1">Bed/);
-
-  const classic = markup({ printerName: 'Clásica', printerInterName: 'Ender-3' });
-  assert.match(classic, /Buscar GCODE/);
-  assert.doesNotMatch(classic, /Buscar 3MF/);
+test('all printer types offer only G-code and omit legacy projects', () => {
+  const context = vm.createContext({ escapeHtml: value => String(value ?? ''),
+    finishFileOptionMarkup: file => '<input>' + file.name });
+  vm.runInContext(functionsFrom('../public/assets/app.js', ['finishPrinterProfileMarkup']), context);
+  for (const printerInterName of ['F001', 'Ender-3', 'K1']) {
+    const html = context.finishPrinterProfileMarkup({ id: 'p', printerName: 'Taller', printerInterName,
+      cloudFileRecords: [{ id: '3mf:p', name: 'Caja.3mf', kind: '3mf' }, { id: 'g', name: 'Prueba.gcode' }],
+      available3mf: [{ id: '3mf:old', name: 'Anterior.3mf', kind: '3mf' }] });
+    assert.match(html, /Buscar GCODE/);
+    assert.match(html, /Prueba.gcode/);
+    assert.doesNotMatch(html, /Buscar 3MF|discover-3mf|Caja.3mf|Anterior.3mf/);
+  }
 });

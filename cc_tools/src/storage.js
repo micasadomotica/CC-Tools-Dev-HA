@@ -1,4 +1,5 @@
 import fs from 'fs/promises';
+import { suspendRetiredFeatures } from './retiredFeatures.js';
 import path from 'path';
 import { canonicalModelUrl, modelKeyFromUrl, modelSlugFromUrl, sameModelIdentity } from './modelIdentity.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles } from './favoriteProfiles.js';
@@ -306,6 +307,7 @@ export async function writeConfig(config) {
       ? mergeConfig(current, configPatch(baseline, requested))
       : requested;
     delete merged.auth;
+    suspendRetiredFeatures(merged);
     await writeConfigAtomic(merged);
     syncObject(config, merged);
     attachBaseline(config, merged);
@@ -437,7 +439,7 @@ export async function appendDesign(design) {
       }
 
       let changed = false;
-      for (const key of ['source', 'modelKey', 'modelSlug', 'author', 'authorUrl', 'category', 'ownerUserId', 'favoriteProfileId', 'favoriteProfileName']) {
+      for (const key of ['source', 'modelGroupId', 'modelKey', 'modelSlug', 'author', 'authorUrl', 'category', 'ownerUserId', 'favoriteProfileId', 'favoriteProfileName']) {
         if (!existing[key] && incoming[key]) {
           existing[key] = incoming[key];
           changed = true;
@@ -453,7 +455,7 @@ export async function appendDesign(design) {
         changed = true;
       }
       if (incoming.indexedOnly !== true) {
-        for (const key of ['title', 'category', 'fileName', 'fileSize', 'downloadVerified', 'rewardStatus']) {
+        for (const key of ['title', 'category', 'fileName', 'fileSize', 'downloadVerified', 'downloadMethod', 'rewardStatus']) {
           if (incoming[key] !== undefined && incoming[key] !== existing[key]) {
             existing[key] = incoming[key];
             changed = true;
@@ -661,10 +663,12 @@ export async function markDesignCommented(designId, comment = {}) {
     if (!design) return null;
 
     const now = new Date().toISOString();
-    design.commentCompleted = true;
-    design.commentCompletedAt = design.commentCompletedAt || comment.completedAt || now;
+    const state = ['ambiguous', 'rejected', 'already_applied', 'published'].includes(comment.actionState) ? comment.actionState : 'published';
+    design.commentCompleted = ['published', 'already_applied'].includes(state);
+    if (design.commentCompleted) design.commentCompletedAt = design.commentCompletedAt || comment.completedAt || now;
+    if (comment.publicationId) design.commentPublicationId = String(comment.publicationId);
     design.commentKind = comment.kind === 'image' ? 'image' : 'text';
-    design.commentActionState = comment.actionState === 'already_applied' ? 'already_applied' : 'published';
+    design.commentActionState = state;
     design.commentLastAttemptAt = now;
     design.updatedAt = now;
 
@@ -908,7 +912,9 @@ async function loadConfigWithRecovery() {
   }
 
   const config = normalizeStoredConfig(parsed);
-  if (Object.prototype.hasOwnProperty.call(parsed, 'auth')) {
+  if (Object.prototype.hasOwnProperty.call(parsed, 'auth')
+    || JSON.stringify(parsed.retiredFeatures) !== JSON.stringify(config.retiredFeatures)
+    || parsed.tasks?.rateMake?.enabled || parsed.tasks?.rateMake?.nextRunAt) {
     await writeJsonAtomic(CONFIG_PATH, config);
   }
   if (!configBackupReady) {
@@ -962,6 +968,7 @@ export async function setDesignActionCompleted(designId, actionKey, completed) {
 
 function normalizeStoredConfig(stored) {
   const config = mergeConfig(DEFAULT_CONFIG, stored);
+  suspendRetiredFeatures(config);
   delete config.browserConnectionMode;
   delete config.auth;
   const storedDownloadTask = config.tasks.modelDownloads;

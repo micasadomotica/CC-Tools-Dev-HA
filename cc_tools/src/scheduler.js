@@ -1,3 +1,4 @@
+import { refreshPointsFromApi } from './pointsSync.js';
 import { dailyProgress, reconcileDailyPlans, applyRewardResult, progressDay } from './dailyProgress.js';
 import { assertMigrationReviewed } from './migrationReview.js';
 import { uploadLibrary } from './uploadDesignLibrary.js';
@@ -5,6 +6,7 @@ import { synchronizeDailyProgress, pauseProgressSync, waitForProgressSync } from
 import { runUploadDesigns } from './uploadDesignTask.js';
 import { runMakeNow } from './makeNowTask.js';
 import { runRateProfile } from './rateProfileTask.js';
+import { assertRateProfileEnabled, RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { MAKENOW_HOME } from './makeNowProjects.js';
 import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
 import { designCleanupPredicate, withDesignCleanupLock } from './designCompletion.js';
@@ -86,6 +88,7 @@ export async function stopScheduler() {
 }
 
 export async function runTaskNow(taskId, source = 'manual', options = {}) {
+  if (taskId === 'rateMake') assertRateProfileEnabled();
   if (!TASK_IDS.includes(taskId)) {
     throw new Error(`Tarea desconocida: ${taskId}`);
   }
@@ -141,8 +144,10 @@ async function runTracedTask(taskId, source, options) {
     const result = await executeWithTimeout(
       (async () => {
         await waitForProgressSync(executionAbort.signal);
-        const config = await readConfig();
+        let config = await readConfig();
         assertMigrationReviewed(config);
+        await refreshPointsFromApi({ reason: taskId + ':start', signal: executionAbort.signal });
+        config = await readConfig();
         executionAbort.signal.throwIfAborted();
         const taskConfig = config.tasks[taskId];
         if (taskId === 'finishPrint' && options.finishPrintProfileId) {
@@ -373,6 +378,7 @@ async function runTracedTask(taskId, source, options) {
     await notifyTaskResult(freshConfig, taskId, 'error', failedResult, healthEvent);
     throw error;
   } finally {
+    if (!executionAbort.signal.aborted) await refreshPointsFromApi({ reason: taskId + ':finish', signal: executionAbort.signal });
     const elapsedSeconds = Math.max(0, Math.round((Date.now() - Date.parse(startedAt)) / 1000));
     console.log(`[scheduler] Fin: ${taskDisplayName(taskId)} · ${source} · ${elapsedSeconds} s`);
     releaseSchedulerRun(runToken);
@@ -690,7 +696,7 @@ async function redeemScheduledShopGoal(config, now = new Date()) {
     goal.lastStatus = 'submitting';
     goal.lastMessage = 'Canje iniciado. Si se interrumpe, comprueba los pedidos antes de volver a programarlo.';
     await writeConfig(config);
-    const result = await executeMaintenanceWithTimeout(() => redeemShopGoal(goal), {
+    const result = await executeMaintenanceWithTimeout((signal) => redeemShopGoal(goal, { signal }), {
       timeoutMs,
       taskId: 'shopRedemption',
       source: 'schedule-maintenance',
@@ -739,7 +745,7 @@ async function redeemScheduledShopGoal(config, now = new Date()) {
       startedAt,
       finishedAt: new Date().toISOString(),
       screenshots: [],
-      details: { orderNumber: result.orderNumber, product: { id: goal.productId, name: goal.name, points: goal.points, imageUrl: goal.imageUrl } }
+      details: { execution: result.execution, recoveredSubmission: result.recoveredSubmission === true, orderNumber: result.orderNumber, product: { id: goal.productId, name: goal.name, points: goal.points, imageUrl: goal.imageUrl } }
     });
     if (config.telegram.enabled && config.telegram.notifyOnShopRedemption !== false) {
       await sendTelegram(config, `🎁 CC Tools Dev: Objetivo canjeado\n${goal.name}\n${goal.points} puntos`).catch((error) => {
@@ -792,7 +798,9 @@ async function redeemScheduledShopGoal(config, now = new Date()) {
     goal.lastAttemptAt = startedAt;
     goal.enabled = false;
     goal.lastStatus = 'paused';
-    goal.lastMessage = `${error.message || 'No se pudo canjear el objetivo.'} Canje automático pausado; revisa los pedidos y pulsa Programar para reactivarlo.`;
+    goal.lastMessage = `${error.message || 'No se pudo canjear el objetivo.'} ${error.code === 'SHOP_REDEEM_UNVERIFIED'
+      ? 'Canje automático pausado; el intento pendiente debe revisarse y resolverse antes de volver a programarlo.'
+      : 'Canje automático pausado; revisa los pedidos y pulsa Programar para reactivarlo.'}`;
     await writeConfig(config);
     const diagnostic = await diagnoseTaskError(error, null, null, {
       code: error.code || 'SHOP_REDEMPTION_FAILED',
@@ -974,7 +982,7 @@ async function executeMaintenanceWithTimeout(operation, options) {
   const result = await executeWithTimeout((async () => {
     await waitForProgressSync(controller.signal);
     controller.signal.throwIfAborted();
-    return operation();
+    return operation(controller.signal);
   })(), {
     ...options,
     onTimeout: () => {
@@ -1183,6 +1191,13 @@ function ensureFinishPrintPlan(taskConfig, runs = [], now = new Date()) {
 }
 
 function ensureFinishPrintProfilePlan(profile, runs, now, timezone, includeLegacyRuns) {
+  if (!profile.cloudFiles?.length) {
+    const changed = Boolean(profile.nextRunAt || profile.printPlan?.length);
+    profile.nextRunAt = '';
+    profile.printPlan = [];
+    profile.printPlanCursor = 0;
+    return changed;
+  }
   profile.timezone = timezone || 'Europe/Madrid';
   const today = dayKey(profile.timezone, now);
   const attemptsToday = countTodayFinishPrintAttempts(runs, profile, profile.id, includeLegacyRuns);
@@ -1392,9 +1407,9 @@ function executeTask(taskId, taskConfig, options, config) {
   if (taskId === 'rateMake') return runRateProfile(taskConfig, options);
   if (taskId === 'creality') return runCrealityCheckin({ ...options, timezone: taskConfig.timezone });
   if (taskId === 'finishPrint') {
-    return startVirtualPrint(options.finishPrintSelection
+    return startVirtualPrint({ ...(options.finishPrintSelection
       ? manualVirtualPrintConfig(taskConfig, options.finishPrintSelection)
-      : taskConfig);
+      : taskConfig), signal: options.signal });
   }
   if (taskId === 'modelDownloads') return runModelDownloads(taskConfig, ownershipOptions);
   if (taskId === 'comments') return runModelComment(taskConfig, ownershipOptions);
@@ -1402,7 +1417,8 @@ function executeTask(taskId, taskConfig, options, config) {
     return runModelBoost({
       ...taskConfig,
       ownUserId: ownershipOptions.ownUserId,
-      executionSource: options.source
+      executionSource: options.source,
+      signal: options.signal
     });
   }
   if (taskId === 'modelLikes') return runModelAction('like_model', taskConfig, ownershipOptions);
@@ -1434,6 +1450,7 @@ function formatRunMessage(taskId, status, result) {
 }
 
 export async function notifyTaskResult(config, taskId, status, result, healthEvent = {}) {
+  if (taskId === 'rateMake' && !RATE_PROFILE_ENABLED) return;
   if (taskId === 'rateMake' && status === 'skipped') {
     const warning = rateProfileWarning(result);
     if (warning && config.telegram.notifyOnRateMakeWarning !== false) {

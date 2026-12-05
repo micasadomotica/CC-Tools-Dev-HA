@@ -3,6 +3,7 @@
 // through the scheduler (runTaskNow), so it never overlaps another automation; a busy
 // scheduler just means trying again on the next tick.
 import { readConfig } from './storage.js';
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const FIRST_CHECK_DELAY_MS = 10 * 60 * 1000;
@@ -11,6 +12,7 @@ let timer = null;
 
 export function startRateProfileMonitor(runTaskNow) {
   stopRateProfileMonitor();
+  if (!RATE_PROFILE_ENABLED) return;
   timer = setInterval(() => {
     checkPendingRateProfile(runTaskNow).catch((error) => console.error('[rate-profile-monitor]', error.message));
   }, CHECK_INTERVAL_MS);
@@ -23,6 +25,7 @@ export function stopRateProfileMonitor() {
 }
 
 export function shouldCheckPendingRateProfile(config = {}, now = new Date()) {
+  if (!RATE_PROFILE_ENABLED) return false;
   const pending = config.tasks?.rateMake?.pending;
   if (!pending?.taskId) return false;
   if (config.migrationReview?.required || config.automationHealth?.state === 'paused') return false;

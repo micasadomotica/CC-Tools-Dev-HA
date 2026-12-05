@@ -1,3 +1,7 @@
+import { readConfig } from './storage.js';
+import { withShopRedemption } from './apiShopIntents.js';
+import { tryApiShopRedemption } from './apiShopRedemption.js';
+import { apiReadPost as apiPost } from './apiRead.js';
 import { withAutomationBrowser, withParallelSessionBrowser } from './browserManager.js';
 
 export const CREALITY_SHOP_URL = 'https://www.crealitycloud.com/es/shop-center/eshop';
@@ -8,6 +12,28 @@ const PAGE_SIZE = 12;
 const BUY_ENDPOINTS = ['/api/rest/lottery/goods/buy', '/api/cxy/v2/goods/buy'];
 
 export async function readShopCatalog(region = 'ES') {
+  const signal = AbortSignal.timeout(60000);
+  const seenPages = new Set();
+  const apiProducts = [];
+  let complete = false;
+  for (let page = 1; page <= 20; page++) {
+    const response = await apiPost(SHOP_LIST_ENDPOINT, catalogPayload(page, normalizeShopRegion(region)), { signal });
+    if (!response.ok || !Array.isArray(response.result?.list)) break;
+    const signature = JSON.stringify(response.result.list);
+    if (response.result.list.length && seenPages.has(signature)) break;
+    seenPages.add(signature);
+    const normalized = response.result.list.map(normalizeProduct);
+    if (normalized.some(item => !item)) break;
+    apiProducts.push(...normalized);
+    const total = Number(response.result.totalCount ?? response.result.count ?? Number.NaN);
+    if (Number.isFinite(total) && total < apiProducts.length) break;
+    if (Number.isFinite(total) && apiProducts.length < total && response.result.list.length < PAGE_SIZE) break;
+    if (response.result.list.length < PAGE_SIZE || (Number.isFinite(total) && apiProducts.length >= total)) { complete = true; break; }
+  }
+  if (complete) {
+    const regions = await apiPost(SHOP_REGIONS_ENDPOINT, {}, { signal });
+    if (regions.ok && Array.isArray(regions.result)) return { products: apiProducts.sort((left, right) => left.points - right.points || left.name.localeCompare(right.name, 'es')), regions: normalizeRegions(regions.result), channel: 'api' };
+  }
   return withParallelSessionBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const session = await openShopSession(page);
@@ -21,51 +47,69 @@ export async function readShopCatalog(region = 'ES') {
   });
 }
 
-export async function redeemShopGoal(goal) {
-  return withAutomationBrowser({}, async (context) => {
-    const page = context.pages()[0] || await context.newPage();
-    let session = await openShopSession(page);
-    const site = normalizeShopRegion(goal.region);
-    await selectShopRegion(page, site, goal.regionName);
-    const catalogProduct = (await readCatalogProducts(page, session, site))
-      .find((item) => item.id === goal.productId);
-    if (!catalogProduct) {
+export async function redeemShopGoal(goal, { signal } = {}) {
+  goal = { ...goal };
+  const userId = String((await readConfig()).crealityProfile?.userId || '');
+  return withShopRedemption(userId, goal, async reservation => {
+    signal?.throwIfAborted();
+    const api = await tryApiShopRedemption(goal, { userId, normalizeProduct, reservation, signal });
+    if (api) return api;
+    return withAutomationBrowser({}, async (context) => {
+      const page = context.pages()[0] || await context.newPage();
+      let session = await openShopSession(page);
+      const site = normalizeShopRegion(goal.region);
+      await selectShopRegion(page, site, goal.regionName);
+      const catalogProduct = (await readCatalogProducts(page, session, site))
+        .find((item) => item.id === goal.productId);
+      if (!catalogProduct) {
+        return {
+          success: false,
+          unavailable: true,
+          product: { ...goal, id: goal.productId, available: false },
+          availablePoints: Number.NaN
+        };
+      }
+
+      session = await openShopSession(page, goal.productId);
+      const detail = await shopRequest(page, SHOP_DETAIL_ENDPOINT, { id: goal.productId }, session.headers);
+      const product = normalizeProduct(detail);
+      if (!product) throw shopError('SHOP_GOAL_UNAVAILABLE', 'El objetivo seleccionado ya no está disponible.');
+      if (product.id !== String(goal.productId) || product.points !== Number(goal.points) || (goal.name && product.name !== goal.name)) throw shopError('SHOP_GOAL_CHANGED', 'El producto o su precio ha cambiado. Revisa el objetivo antes de volver a programarlo.');
+      const availablePoints = detail?.userKwBeans == null ? Number.NaN : Number(detail.userKwBeans);
+      if (!Number.isFinite(availablePoints)) {
+        throw shopError('SHOP_POINTS_UNAVAILABLE', 'No se pudo comprobar el saldo antes del canje.');
+      }
+      if (!product.available) {
+        return { success: false, unavailable: true, product, availablePoints };
+      }
+      if (availablePoints < product.points) {
+        return { success: false, insufficient: true, product, availablePoints };
+      }
+
+      if (Number(detail?.payMethod) === 2 || Number(detail?.minQuantity || 1) !== 1) {
+        throw shopError('SHOP_GOAL_UNSUPPORTED', 'Este objetivo requiere otra moneda o una cantidad mínima distinta de una unidad. Revísalo en Creality Cloud.');
+      }
+      let orderNumber;
+      try {
+        orderNumber = await confirmShopRedemption(page, product, { beforeSubmit: async () => {
+          signal?.throwIfAborted();
+          if (String((await readConfig()).crealityProfile?.userId || '') !== userId) throw shopError('SHOP_ACCOUNT_CHANGED', 'La cuenta ha cambiado durante el canje.');
+          await reservation.reserve();
+        } });
+      } catch (error) {
+        if (error.code === 'SHOP_REDEEM_REJECTED') await reservation.rejected();
+        throw error;
+      }
+      const accepted = { success: true, orderNumber, product, availablePoints, remainingPoints: Number.NaN,
+        execution: { channel: 'browser', label: 'Chromium (respaldo)', fallbackUsed: true } };
+      await reservation.accepted(accepted);
+      const after = await shopRequest(page, SHOP_DETAIL_ENDPOINT, { id: goal.productId }, session.headers).catch(() => null);
+      const remainingPoints = Number(after?.userKwBeans);
       return {
-        success: false,
-        unavailable: true,
-        product: { ...goal, id: goal.productId, available: false },
-        availablePoints: Number.NaN
+        ...accepted,
+        remainingPoints: after?.userKwBeans != null && Number.isFinite(remainingPoints) ? remainingPoints : Number.NaN
       };
-    }
-
-    session = await openShopSession(page, goal.productId);
-    const detail = await shopRequest(page, SHOP_DETAIL_ENDPOINT, { id: goal.productId }, session.headers);
-    const product = normalizeProduct(detail);
-    if (!product) throw shopError('SHOP_GOAL_UNAVAILABLE', 'El objetivo seleccionado ya no está disponible.');
-    const availablePoints = Number(detail?.userKwBeans);
-    if (!Number.isFinite(availablePoints)) {
-      throw shopError('SHOP_POINTS_UNAVAILABLE', 'No se pudo comprobar el saldo antes del canje.');
-    }
-    if (!product.available) {
-      return { success: false, unavailable: true, product, availablePoints };
-    }
-    if (availablePoints < product.points) {
-      return { success: false, insufficient: true, product, availablePoints };
-    }
-
-    if (Number(detail?.payMethod) === 2 || Number(detail?.minQuantity || 1) !== 1) {
-      throw shopError('SHOP_GOAL_UNSUPPORTED', 'Este objetivo requiere otra moneda o una cantidad mínima distinta de una unidad. Revísalo en Creality Cloud.');
-    }
-    const orderNumber = await confirmShopRedemption(page, product);
-    const after = await shopRequest(page, SHOP_DETAIL_ENDPOINT, { id: goal.productId }, session.headers).catch(() => null);
-    const remainingPoints = Number(after?.userKwBeans);
-    return {
-      success: true,
-      orderNumber,
-      product,
-      availablePoints,
-      remainingPoints: after?.userKwBeans != null && Number.isFinite(remainingPoints) ? remainingPoints : Number.NaN
-    };
+    });
   });
 }
 
@@ -92,7 +136,7 @@ async function selectShopRegion(page, site, regionName = '') {
   const labels = [...new Set([String(regionName || '').trim(), site].filter(Boolean))];
   const selectedSite = String(await selector.getAttribute('data-site').catch(() => '') || '').trim();
   const selectedLabel = String(await selector.innerText().catch(() => '')).trim();
-  if (selectedSite.toUpperCase() === site || labels.includes(selectedLabel)) return;
+  if (selectedSite.toUpperCase() === site.toUpperCase() || labels.includes(selectedLabel)) return;
 
   await selector.click();
   let option = null;
@@ -229,6 +273,7 @@ function catalogPayload(page, site = 'ES') {
 
 export function normalizeShopRegion(value) {
   const region = String(value || 'ES').trim();
+  if (region.toLowerCase() === 'global') return 'Global';
   return /^[A-Za-z]{2,6}$/.test(region) ? region.toUpperCase() : 'ES';
 }
 
@@ -249,7 +294,7 @@ function replayableHeaders(headers = {}) {
     .map(([name, value]) => [name, String(value)]));
 }
 
-export async function confirmShopRedemption(page, product, { timeoutMs = 15000, responseTimeoutMs = 30000 } = {}) {
+export async function confirmShopRedemption(page, product, { timeoutMs = 15000, responseTimeoutMs = 30000, beforeSubmit = async () => {} } = {}) {
   const detail = page.locator('.el-dialog:visible').filter({ has: page.locator('.goods-detail-content') });
   await detail.waitFor({ state: 'visible', timeout: timeoutMs });
   await detail.locator('.goods-name').filter({ hasText: /\S/ }).waitFor({ state: 'visible', timeout: timeoutMs });
@@ -286,6 +331,7 @@ export async function confirmShopRedemption(page, product, { timeoutMs = 15000, 
   if (await submit.count() !== 1 || !await submit.isVisible() || !await submit.isEnabled()) {
     throw shopError('SHOP_REDEEM_CONFIRMATION_NOT_FOUND', 'No se encontró una confirmación final válida para el canje.');
   }
+  await beforeSubmit();
   const responsePromise = page.waitForResponse((response) => {
     if (!BUY_ENDPOINTS.includes(new URL(response.url()).pathname)) return false;
     const request = response.request();
@@ -303,7 +349,8 @@ export async function confirmShopRedemption(page, product, { timeoutMs = 15000, 
   if (!response || !body || body.code == null) {
     throw shopError('SHOP_REDEEM_UNVERIFIED', 'No se pudo verificar la respuesta del canje. Comprueba el historial de pedidos de Creality Cloud antes de volver a programarlo.');
   }
-  if (!response.ok() || Number(body.code) !== 0) {
+  if (!response.ok()) throw shopError('SHOP_REDEEM_UNVERIFIED', 'La respuesta HTTP no confirma el canje. Revisa los pedidos antes de repetirlo.');
+  if (Number(body.code) !== 0) {
     const message = String(body.msg || body.message || 'Canje rechazado por Creality Cloud.')
       .replace(/[\r\n]+/g, ' ').slice(0, 400);
     throw shopError('SHOP_REDEEM_REJECTED', `${message} (HTTP ${response.status()}, código ${body.code}).`);

@@ -2,9 +2,11 @@ import { sendTelegram } from './telegram.js';
 import { readConfig, writeConfig, readRuns, appendRun } from './storage.js';
 import { withAutomationBrowser, browserManagerState } from './browserManager.js';
 import { observeCrealityPage, inspectCrealityPage } from './crealityDiagnostics.js';
-import { readIncentiveProgressBatch } from './incentiveTasks.js';
-import { readPointsSummary, mergePointsState } from './pointsCounter.js';
+import { readIncentiveProgressBatch, readApiIncentiveProgress } from './incentiveTasks.js';
+import { readPointsSummary, readApiPointsSummary, mergePointsState } from './pointsCounter.js';
 import { REWARD_TITLES, dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
+
+import { apiReadPost } from './apiRead.js';
 
 const MAX_AGE_MS = 5 * 60 * 1000;
 let pending = null;
@@ -67,16 +69,24 @@ async function sync(config, options) {
   let tasks = {};
   let progressError = null;
   try {
-    await withAutomationBrowser({ diagnosticSource: 'progress_sync' }, async context => {
+    const titles = Object.entries(REWARD_TITLES).filter(([key]) => key !== 'rateMake').map(([, title]) => title);
+    const needsMakeNow = config.tasks?.makeNow?.enabled === true;
+    const apiRecords = await readApiIncentiveProgress(titles);
+    if (apiRecords) for (const [key, title] of Object.entries(REWARD_TITLES)) if (apiRecords[title]) tasks[key] = apiRecords[title];
+    if (options.includePoints) points = await readApiPointsSummary({ timezone: config.timezone, fullHistory: options.fullHistory === true });
+    const checkin = await readApiCheckinProgress();
+    if (checkin) tasks.creality = checkin;
+    if (!apiRecords || (options.includePoints && !points) || !checkin || needsMakeNow) await withAutomationBrowser({ diagnosticSource: 'progress_sync' }, async context => {
       const page = context.pages()[0] || await context.newPage();
       const observer = observeCrealityPage(page, 'rewardSync');
       try {
         try {
-          const records = await readIncentiveProgressBatch(page, observer, Object.values(REWARD_TITLES));
+          const records = !apiRecords || needsMakeNow
+            ? await readIncentiveProgressBatch(page, observer, apiRecords ? [REWARD_TITLES.makeNow] : titles) : {};
           for (const [key, title] of Object.entries(REWARD_TITLES)) if (records[title]) tasks[key] = records[title];
         } catch (error) { progressError = error; }
         // Refreshing points remains useful even if one task is missing or the task list is temporarily unavailable.
-        if (options.includePoints) points = await readPointsSummary(page, { timezone: config.timezone, fullHistory: options.fullHistory === true });
+        if (options.includePoints && !points) points = await readPointsSummary(page, { timezone: config.timezone, fullHistory: options.fullHistory === true });
         if (!progressError) {
           try {
             const checkin = await readCheckinProgress(page, observer);
@@ -88,6 +98,7 @@ async function sync(config, options) {
   } catch (error) { progressError = error; }
 
   const fresh = await readConfig();
+  if (String(fresh.crealityProfile?.userId || '') !== String(config.crealityProfile?.userId || '')) return { ok: false, error: 'SESSION_CHANGED' };
   const runs = await readRuns();
   const before = dailyProgress(fresh, runs);
   const previous = fresh.dailyProgress || {};
@@ -97,6 +108,7 @@ async function sync(config, options) {
     status: progressError ? 'stale' : 'current', error: progressError?.message || '',
     tasks: mergeProgressObservations(previous.tasks, tasks, fresh.timezone)
   };
+  if (options.includePoints && !points) fresh.points = mergePointsState(fresh.points, { status: 'unavailable', updatedAt: new Date().toISOString(), error: progressError?.message || 'No se pudieron consultar los puntos.' });
   if (points) fresh.points = mergePointsState(fresh.points, points, { replaceTransactions: options.fullHistory === true && points.historyComplete === true });
   reconcileMakeNowCorrection(fresh, before.counters.makeNow);
   reconcileDailyPlans(fresh, runs);
@@ -132,7 +144,15 @@ export function mergeProgressObservations(current = {}, incoming = {}, timezone 
   return merged;
 }
 
+export async function readApiCheckinProgress(post = apiReadPost) {
+  const response = await post('/api/cxy/v2/task/getLastCheckin', {});
+  if (!response.ok || typeof response.result?.hasDid !== 'boolean') return null;
+  return { found: true, done: response.result.hasDid ? 1 : 0, valid: 1, title: 'Check-in diario', checkedAt: new Date().toISOString(), taskResolution: 'api' };
+}
+
 export async function readCheckinProgress(page, observer) {
+  const api = await readApiCheckinProgress();
+  if (api) return api;
   await page.goto('https://www.crealitycloud.com/check-in', { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(3500);
   const diagnostic = await inspectCrealityPage(page, observer, { requireBody: true });

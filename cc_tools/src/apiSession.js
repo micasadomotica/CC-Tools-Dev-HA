@@ -1,0 +1,41 @@
+import { requestCrealityJson } from './apiTransport.js';
+
+const allowed = /^__cxy_(?:token|uid|session|duid|app_id|app_ver|platform|os_ver|brand|app_ch|timezone|os_lang)_$/i;
+let headers = null;
+let revision = 0;
+
+export function apiSessionRevision() { return revision; }
+export function apiSessionUserId() { return headers?.__cxy_uid_ || ''; }
+export function clearApiSession() { headers = null; revision++; }
+
+// Only call with a verified browser profile or verified OAuth exchange.
+export function rememberApiSession(requestHeaders = {}, expectedUserId = '') {
+  const selected = Object.fromEntries(Object.entries(requestHeaders)
+    .filter(([key, value]) => allowed.test(key) && value)
+    .map(([key, value]) => [key.toLowerCase(), String(value)]));
+  if (!selected.__cxy_token_ || !selected.__cxy_uid_
+    || (expectedUserId && selected.__cxy_uid_ !== String(expectedUserId))) return false;
+  headers = selected;
+  revision++;
+  return true;
+}
+
+async function request(path, method, body, params, options = {}) {
+  if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return { ok: false, reason: 'INVALID_ENDPOINT' };
+  const url = new URL(path, 'https://api.crealitycloud.com');
+  if (url.origin !== 'https://api.crealitycloud.com' || !url.pathname.startsWith('/api/')) return { ok: false, reason: 'INVALID_ENDPOINT' };
+  if (!headers) return { ok: false, reason: 'NO_SESSION' };
+  const session = headers;
+  const version = revision;
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== '' && value !== null && value !== undefined) url.searchParams.set(key, String(value));
+  }
+  const result = await requestCrealityJson(url, { ...options, method, body,
+    headers: method === 'GET' && url.pathname.startsWith('/api/rest/lottery/') ? { ...session, __cxy_platform_: '4', __lottery_ch_: '1' } : session });
+  if (version !== revision) return { ok: false, reason: 'SESSION_CHANGED', uncertain: method !== 'GET' };
+  if (result.reason === 'LOGIN_REQUIRED') clearApiSession();
+  return result;
+}
+
+export const apiPost = (path, body = {}, options = {}) => request(path, 'POST', body, null, options);
+export const apiGet = (path, params = {}, options = {}) => request(path, 'GET', undefined, params, options);

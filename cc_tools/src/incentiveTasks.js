@@ -1,3 +1,4 @@
+import { apiReadPost } from './apiRead.js';
 import { inspectCrealityPage } from './crealityDiagnostics.js';
 import { isNavigationTimeout, navigateToCrealityPage } from './crealityNavigation.js';
 import { parsePointsTotal, readPointsSummary } from './pointsCounter.js';
@@ -6,7 +7,24 @@ export const INCENTIVE_POINTS_URL = 'https://www.crealitycloud.com/es/incentive-
 const TASK_RESPONSE_URL = 'https://www.crealitycloud.com/api/cxy/v2/task/taskResponse';
 
 // Read the whole daily task list with one navigation, without performing actions.
+export async function readApiIncentiveProgress(titles, { post = apiReadPost, signal } = {}) {
+  const response = await post('/api/cxy/v2/task/taskResponse', { page: 1, pageSize: 100, rewardType: 1 }, { signal });
+  if (!response.ok) return null;
+  const result = {};
+  for (const title of titles) {
+    // Dev has observed a different MakeNow counter in the visible card. Keep its
+    // dedicated browser verification after the MakeNow project API migration.
+    if (['use makenow', 'add make'].includes(normalizeTaskTitle(title))) continue;
+    const match = findIncentiveTaskRecord(response.result, title);
+    const progress = progressFromIncentiveTaskRecord(match?.record, title, { source: 'api' });
+    if (progress && Number.isInteger(progress.done) && progress.done >= 0 && Number.isInteger(progress.valid) && progress.valid > 0) result[title] = progress;
+  }
+  return Object.keys(result).length ? result : null;
+}
+
 export async function readIncentiveProgressBatch(page, observer, titles) {
+  const api = await readApiIncentiveProgress(titles);
+  if (api && titles.every(title => api[title])) return api;
   const checkedAt = new Date().toISOString();
   const context = captureTaskContext(page);
   try {
@@ -45,6 +63,8 @@ export async function readIncentiveProgressBatch(page, observer, titles) {
 }
 
 export async function readIncentiveProgress(page, observer, title, options = {}) {
+  const api = await readApiIncentiveProgress([title], { signal: options.signal });
+  if (api?.[title]) return attachPointsSummary(page, api[title], options, null);
   const taskContext = captureTaskContext(page);
   let navigationError = null;
   try {

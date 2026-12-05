@@ -1,3 +1,7 @@
+import { tryApiBoost } from './apiBoost.js';
+import { runApiLottery } from './apiLottery.js';
+import { excludedApiDesign } from './apiDesignCommon.js';
+import { apiReadPost } from './apiRead.js';
 import { withAutomationBrowser } from './browserManager.js';
 import { executeRaffle } from './crealityTask.js';
 import {
@@ -9,7 +13,7 @@ import {
 } from './crealityDiagnostics.js';
 import { forwardAuthenticationHeaders } from './finishPrintDiscovery.js';
 import { readPointsSummary } from './pointsCounter.js';
-import { markDesignBoosted, readDesigns, readRuns, updateDesignOwnership } from './storage.js';
+import { markDesignBoosted, readDesigns, readExcludedDesigns, readRuns, updateDesignOwnership } from './storage.js';
 import { isOwnModel, readModelOwnership } from './modelOwnership.js';
 import { readIncentiveProgressBatch } from './incentiveTasks.js';
 import { excludeUnavailableModel, isUnavailableModel } from './unavailableModel.js';
@@ -25,6 +29,7 @@ export const BOOST_BUTTON_TEXT = /^(Impulso|Impulsar|Boost|Impulsar\s+de\s*nuevo
 const REPEAT_BOOST_TEXT = /^(Impulsar\s+de\s*nuevo|Impulsar\s+nuevamente|Volver\s+a\s+impulsar|Boost\s+(?:it\s+)?again)$/i;
 
 export async function runModelBoost(taskConfig = {}) {
+  const excluded = await readExcludedDesigns();
   const allDesigns = await readDesigns();
   const designs = selectBoostCandidates(
     allDesigns,
@@ -44,7 +49,18 @@ export async function runModelBoost(taskConfig = {}) {
       executionSource
     });
   }
-  const candidates = boostCandidatesForRun(designs, runs, taskConfig.timezone);
+  const candidates = boostCandidatesForRun(designs, runs, taskConfig.timezone).filter(design => !excludedApiDesign({ id: design.modelGroupId, url: design.url, urlAlias: design.modelSlug }, excluded));
+  const api = await tryApiBoost(candidates, taskConfig.ownUserId, { excluded, signal: taskConfig.signal,
+    canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns()),
+    markBoosted: markDesignBoosted, verify: verifyBoostLottery,
+    raffle: async () => {
+      const lottery = await runApiLottery(5, { userId: taskConfig.ownUserId, signal: taskConfig.signal });
+      if (lottery) return lottery;
+      const browserResult = await withAutomationBrowser({}, async context => executeRaffle(context.pages()[0] || await context.newPage(), [], { activeChannel: 5, skipApi: true }));
+      return { ...browserResult, channel: 'browser' };
+    }
+  });
+  if (api) return api;
 
   return withAutomationBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
@@ -296,6 +312,11 @@ export async function runModelBoost(taskConfig = {}) {
 }
 
 export async function checkModelBoostAvailability(taskConfig = {}) {
+  const api = await apiReadPost('/api/cxy/v2/boost/list', { page: 1, pageSize: 1, state: 1 });
+  const count = api.result?.count;
+  if (api.ok && count !== null && count !== undefined && Number.isInteger(Number(count)) && Number(count) >= 0) {
+    return { ticketsAvailable: Number(count), checkedAt: new Date().toISOString(), channel: 'api' };
+  }
   const designs = selectBoostCandidates(
     await readDesigns(),
     taskConfig.ownUserId,

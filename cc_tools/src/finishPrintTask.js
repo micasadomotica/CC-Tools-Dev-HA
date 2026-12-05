@@ -51,7 +51,8 @@ export async function startVirtualPrint(taskConfig = {}) {
       deviceType: taskConfig.printerDeviceType,
       telemetryId: taskConfig.printerTelemetryId,
       file,
-      timezone: taskConfig.timezone || 'Europe/Madrid'
+      timezone: taskConfig.timezone || 'Europe/Madrid',
+      signal: taskConfig.signal
     });
     if (execution.skipped) return { success: true, skipped: true, message: execution.message, details: execution };
     return {
@@ -113,7 +114,7 @@ export function applyStartedVirtualPrint(finishPrint, result, source = 'manual',
   finishPrint.pendingVerification = {
     printId: details.printId,
     taskId: details.taskId,
-    ...(file.kind === '3mf' ? { deviceName: details.deviceName || finishPrint.printerDeviceName || '' } : {}),
+    ...(details.deviceName || finishPrint.printerDeviceName ? { deviceName: details.deviceName || finishPrint.printerDeviceName } : {}),
     file,
     source,
     ...(details.printerProfileId || finishPrint.activePrinterProfileId
@@ -125,7 +126,7 @@ export function applyStartedVirtualPrint(finishPrint, result, source = 'manual',
     ...(details.manualSelection === true ? { manualSelection: true } : {}),
     timezone: finishPrint.timezone || 'Europe/Madrid',
     rewardBefore: details.rewardVerification?.before || null,
-    startedAt: startedAt.toISOString(),
+    startedAt: details.startedAt && Number.isFinite(Date.parse(details.startedAt)) ? details.startedAt : startedAt.toISOString(),
     nextCheckAt: new Date(startedAt.getTime() + 5 * 60 * 1000).toISOString(),
     lastCheckedAt: '',
     verificationAttempts: 0

@@ -2,9 +2,18 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.76**. Corrige el estado de conexión de las impresoras y el seguimiento de 3MF; permite usar perfiles disponibles sin comprobar toda la biblioteca.
+**Versión 1.0.77**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
 
-### Novedades de 1.0.76
+### Novedades de 1.0.77
+
+- Corrige la issue #37: acepta redirecciones de idioma en Creality Cloud conservando el destino y los parámetros solicitados.
+
+- Sesión y consultas API compartidas; descubrimiento, acciones, comentarios, impresión G-code, canje y MakeNow por API, conservando el respaldo en Chromium.
+- Protección persistente ante envíos inciertos, conservación de favoritos y exclusiones, y correcciones de impresión de TitoTB 1.0.55.
+- MakeNow actualizado a My Works y Create Custom; creación de proyectos vacíos sin generar modelos.
+- Se conservan los datos de las funciones retiradas, pero no se inician nuevas impresiones 3MF ni valoraciones. Las subidas de diseños 3MF permanecen disponibles.
+
+### Versiones anteriores
 
 - **1.0.76:** desconexión fiable, seguimiento de tareas 3MF desde el Banco de trabajo y comprobación opcional de perfiles en lotes de 20.
 
@@ -123,11 +132,13 @@ El guardado en colecciones fallaba desde los navegadores de PC y solo funcionaba
 
 ## Crear un proyecto (MakeNow)
 
-El módulo consulta primero la recompensa diaria. Si está pendiente, revisa los cupos de Lampshade Generator, FrameStudio, ClickerMaker, FlexiWeave, CubeMe, SnapForm, MagicRelief y SignForge. Cada herramienta admite 30 proyectos. Elige la que tenga menos proyectos y espacio disponible, y pulsa **New Project** sin generar ni finalizar el proyecto. Quedan excluidos AI Create Lab, Fanforge-Football y FlexiToys.
+El módulo consulta primero la recompensa diaria. Si está pendiente, elige la herramienta permitida con menos proyectos y espacio disponible: Lampshade Generator, FrameStudio, ClickerMaker, FlexiWeave, CubeMe, SnapForm, MagicRelief o SignForge. FrameStudio, ClickerMaker, SnapForm y MagicRelief tienen un límite de 50 proyectos en el cliente actual; las otras herramientas permitidas, 30. Las plantillas comparten el cupo de su herramienta.
 
-En la configuración del módulo puedes consultar los últimos cupos leídos. Dev registra cada intento por perfil CC y guarda el identificador del proyecto cuando la web lo muestra. Si hay un corte después del clic, no repite automáticamente la creación ese día. Ejecutar ahora consulta de nuevo la recompensa y permite un reintento manual si confirma 0/1; con 1/1 no abre otro proyecto. Cada reintento puede consumir otro espacio y conserva el proyecto anterior. El identificador del editor no confirma la aprobación de la recompensa. El contador diario solo se completa cuando Creality Cloud confirma la recompensa.
+Consulta y crea por API con la sesión común. Sube el documento del proyecto vacío y verifica su identidad antes de dar la creación por confirmada. Chromium sirve de respaldo antes del envío y admite los recorridos My Works / Create Custom y New Project. Nunca genera, finaliza ni elimina proyectos. Conserva las exclusiones de AI Create Lab, Fanforge-Football y FlexiToys; las herramientas nuevas no se activan automáticamente.
 
-Dev no elimina proyectos. Si todos los cupos están llenos, lo registra en el Log y avisa por Telegram si tienes activadas las notificaciones de error del módulo. Libera espacio manualmente en alguna herramienta y vuelve a ejecutar el módulo. Los proyectos que ya existían se incluyen en el cupo, pero no se atribuyen a Dev.
+Los cupos completos se consultan cuando faltan datos, tienen más de siete días, no queda espacio o pulsas Actualizar cupos. Antes de crear se revalida la herramienta elegida. Los intentos y los proyectos quedan registrados por perfil CC. Un envío incierto bloquea otra creación, incluso al día siguiente o tras reiniciar, hasta revisar y resolver el intento. Los reintentos manuales con recompensa 0/1 solo se permiten cuando no existe ese bloqueo.
+
+La recompensa se verifica en la tarjeta de tareas de Creality Cloud. Crear un proyecto o abrir el editor no demuestra que se haya acreditado. El identificador temporal -1 no cuenta como proyecto guardado. Dev conserva los proyectos anteriores y avisa cuando una herramienta se llena.
 
 ## Diseños descargados
 
@@ -145,30 +156,11 @@ Desde 1.0.73, antes de una impresión programada se comprueba si la impresora es
 
 El contador de **Finish a Print** utiliza la lectura final de recompensas para evitar duplicados por diferencias horarias. Las copias ya guardadas se eliminan en la siguiente lectura.
 
-En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre y el modelo de las impresoras programadas. Desde **1.0.75**, las impresoras Gen2 muestran un selector único de G-code y proyectos 3MF compatibles, con **Imprimir ahora**. **Buscar 3MF** incorpora los proyectos de la Galería a la programación; se usa la placa 1 por defecto. Se muestra el estado de conexión y las impresoras desconectadas no se pueden elegir del listado. Puedes abrir la galería desde Mis impresoras o desde el menú de usuario.
+En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre, el modelo y el estado. Esta versión solo permite imprimir archivos G-code, por API y con Chromium de respaldo antes del envío. Conserva cantidades, horarios, perfiles de impresora y seguimiento. Las impresoras ocupadas se aplazan y las desconectadas se bloquean. No se repite un envío incierto; se conserva su registro para revisarlo. Los datos anteriores de impresión 3MF quedan guardados y una impresión que ya estuviera pendiente no se libera por retirar ese formato.
 
 ## Valorar perfil impresión (Add Make)
 
-Disponible desde [1.0.74](https://github.com/micasadomotica/CC-Tools-Dev-HA/releases/tag/v1.0.74). Imprime un **perfil de impresión publicado** —la «Configuración de impresión» de un modelo— y lo valora al terminar para la tarea **Add Make**, con un límite de **2 valoraciones al día**. Cada perfil solo se puede valorar una vez. Los proyectos privados de la Galería de Proyectos y las impresiones de archivos STL no sirven para esta tarea.
-
-### Configuración
-
-1. Añade una impresora de nueva generación, como Ender-3 V3, K1 o K2, en **Realizar una impresión > Mis impresoras**.
-2. Abre la configuración de **Valorar perfil impresión** y elige la impresora. Si solo hay una compatible, se selecciona automáticamente; sin ninguna no se puede activar el módulo.
-3. Ajusta la ventana horaria y las **estrellas de la valoración**, de 1 a 5. Puedes añadir comentarios: en cada valoración se utiliza el menos usado y la lista muestra su contador. Sin comentarios, se publican solo las estrellas.
-4. Pulsa **Guardar** y activa el interruptor de la tarjeta para programarlo, o pulsa **Ejecutar ahora** para una ejecución manual. Si hay diseños sin comprobar, la app ofrece revisar sus perfiles antes de continuar.
-
-### Cómo funciona
-
-Antes de lanzar un perfil, el módulo revisa **Impresiones y puntuación** y valora las impresiones terminadas que sigan pendientes, incluidas las iniciadas manualmente desde la web.
-
-Para una nueva impresión, elige un perfil compatible sin valorar de tus diseños descargados. Prioriza los creados para la impresora elegida, después los de una sola placa y después los de autores favoritos. Lo abre en FlowSlicer y ejecuta **Cortar > Send Print > placa 1 > Start Printing**. Si el perfil tiene varias placas, solo imprime la primera.
-
-Comprueba cada **5 minutos** si la impresión ha terminado. Después publica la valoración y comprueba la recompensa Add Make; el contador se actualiza al sincronizar las recompensas. En cuentas no miembro, muestra los laminados acelerados restantes del cupo de **3 al mes**.
-
-El enlace **Impresiones y puntuación** está en la configuración del módulo, en Mis impresoras y en el menú de usuario.
-
-En **Notificaciones** puedes configurar los avisos de Telegram al lanzar o valorar un perfil, cuando falle el módulo, cuando no queden perfiles por valorar o se agoten los laminados acelerados, y cuando se retire un diseño descargado por estar completado.
+Temporalmente suspendido en 1.0.77 porque Creality Cloud retiró la tarea. La tarjeta y sus notificaciones están ocultas; no se ejecuta manualmente, por programación ni desde el monitor. Se conservan comentarios, estrellas, ajustes e historial para una posible recuperación futura. Las referencias a este módulo en el changelog describen versiones anteriores.
 
 ## Favoritos y seguimiento
 
@@ -227,7 +219,7 @@ La casilla **Cancelar subida 3MF a Proyectos**, desmarcada por defecto, tiene pr
 
 Dev importa el 3MF con **Importar archivo local** y lo guarda con **Save**. Si ya hay un proyecto con el mismo nombre y tamaño, no lo duplica. El resultado queda en el historial; si falla la subida a Proyectos, la entrega del Modelo 3D se conserva.
 
-Los proyectos privados de la Galería **no cuentan para Add Make**. Para esa tarea, consulta [Valorar perfil impresión](#valorar-perfil-impresión-add-make), que utiliza perfiles de impresión de modelos publicados.
+La subida a Proyectos se conserva como función independiente de publicación. La impresión de archivos 3MF y la valoración Add Make están suspendidas en esta versión.
 
 ### Publicación, recompensas y limpieza
 

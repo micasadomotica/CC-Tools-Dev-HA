@@ -1,9 +1,18 @@
+import { readApiFavorite, scanApiFavorite } from './apiFavorites.js';
 import { withIsolatedBrowser } from './browserManager.js';
 import { normalizeFavoriteAvatarUrl, parseFavoriteProfileUrl } from './favoriteProfiles.js';
 
 export async function readFavoriteProfile(value, options = {}) {
   const parsed = parseFavoriteProfileUrl(value);
   if (!parsed) throw favoriteError('FAVORITE_PROFILE_URL_INVALID', 'La URL no corresponde a un perfil de Creality Cloud.');
+
+  const apiProfile = await readApiFavorite(parsed);
+  if (apiProfile) {
+    if (!options.requirePublishedDesign) return apiProfile;
+    const scan = await scanApiFavorite(apiProfile);
+    if (scan?.models.length) return apiProfile;
+    if (scan?.emptyConfirmed) throw favoriteError('FAVORITE_PROFILE_EMPTY', 'Este perfil no tiene diseños publicados y no puede añadirse como favorito.');
+  }
 
   return withIsolatedBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();

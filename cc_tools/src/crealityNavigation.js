@@ -1,4 +1,7 @@
 const DEFAULT_TIMEOUT_MS = 45_000;
+// Language route keys used by the Creality Cloud web client. Do not strip
+// arbitrary first path segments or normalize routes on unrelated hosts.
+const WEB_LANGUAGES = new Set(['en', 'zh', 'zh-hk', 'ru', 'ko', 'ar', 'es', 'de', 'fr', 'ja', 'pt', 'nl', 'it', 'pt-br', 'tr', 'ro', 'pl', 'hu', 'uk', 'id', 'th', 'ms', 'vi']);
 
 export async function navigateToCrealityPage(page, url, options = {}) {
   const timeout = Math.max(1_000, Number(options.timeout) || DEFAULT_TIMEOUT_MS);
@@ -32,7 +35,7 @@ export function sameNavigationTarget(currentUrl, requestedUrl) {
     const current = new URL(currentUrl);
     const requested = new URL(requestedUrl);
     return current.origin === requested.origin
-      && trimTrailingSlash(current.pathname) === trimTrailingSlash(requested.pathname)
+      && navigationPath(current) === navigationPath(requested)
       && Array.from(requested.searchParams.entries())
         .every(([name, value]) => current.searchParams.get(name) === value);
   } catch {
@@ -58,4 +61,13 @@ function navigationTargetError(currentUrl, requestedUrl) {
 
 function trimTrailingSlash(value) {
   return String(value || '').replace(/\/+$/, '') || '/';
+}
+
+function navigationPath(url) {
+  let pathname = url.pathname;
+  if (url.protocol === 'https:' && ['www.crealitycloud.com', 'crealitycloud.com'].includes(url.hostname)) {
+    const segments = pathname.split('/');
+    if (WEB_LANGUAGES.has(segments[1].toLowerCase())) pathname = '/' + segments.slice(2).join('/');
+  }
+  return trimTrailingSlash(pathname);
 }

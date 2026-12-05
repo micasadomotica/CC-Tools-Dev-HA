@@ -19,12 +19,12 @@ export async function runMakeNow(taskConfig = {}, options = {}) {
       const journal = createMakeNowJournal(profile);
       const account = config.tasks.makeNow.projectAccounts?.[profile?.userId] || {};
       if (options.refreshCapacityOnly) {
-        return await refreshMakeNowCapacity(page, account, { ...journal, events, signal: options.signal });
+        return await refreshMakeNowCapacity(page, account, { ...journal, events, signal: options.signal, expectedUserId: profile?.userId });
       }
       return await executeMakeNow(page, observer, {
         ...taskConfig, lastAttemptAt: lastProfileAttempt(config.tasks.makeNow, profile?.userId)
       }, {
-        ...journal, events, signal: options.signal, source: options.source,
+        ...journal, events, signal: options.signal, source: options.source, expectedUserId: profile?.userId,
         storedInventory: account.inventory || [], fullScanAt: account.fullScanAt || ''
       });
     } catch (error) {
@@ -76,7 +76,7 @@ export async function executeMakeNow(page, observer, taskConfig = {}, dependenci
       source: dependencies.source, progress: before, previousAttemptAt: taskConfig.lastAttemptAt
     }),
     updateAttempt: dependencies.updateAttempt, saveInventory: dependencies.saveInventory, signal: dependencies.signal,
-    storedInventory: dependencies.storedInventory, fullScanAt: dependencies.fullScanAt });
+    storedInventory: dependencies.storedInventory, fullScanAt: dependencies.fullScanAt, expectedUserId: dependencies.expectedUserId });
   dependencies.signal?.throwIfAborted();
   const after = await waitProgress(page, observer, MAKENOW_TITLE, before, [0, 10000, 15000, 20000], {
     timezone: taskConfig.timezone, requireTaskList: true
@@ -91,7 +91,9 @@ export async function executeMakeNow(page, observer, taskConfig = {}, dependenci
   return {
     success,
     message: success ? 'MakeNow: recompensa diaria confirmada.' : pendingMessage,
-    details: { events, ...selection, newProjectClicked: true, rewardVerification: verification }
+    details: { events, ...selection, newProjectClicked: selection?.project?.channel !== 'api',
+      execution: { channel: selection?.project?.channel || 'browser', label: selection?.project?.channel === 'api' ? 'API' : 'Chromium', fallbackUsed: selection?.project?.channel !== 'api' },
+      rewardVerification: verification }
   };
 }
 
@@ -100,7 +102,7 @@ export async function refreshMakeNowCapacity(page, account = {}, dependencies = 
   const events = dependencies.events || [];
   const record = (message) => events.push({ at: new Date().toISOString(), message });
   const scan = dependencies.scanInventory || scanMakeNowInventory;
-  const inventory = await scan(page, { record, signal: dependencies.signal, saveInventory: dependencies.saveInventory });
+  const inventory = await scan(page, { record, signal: dependencies.signal, saveInventory: dependencies.saveInventory, expectedUserId: dependencies.expectedUserId });
   const newlyFullTools = newlyFullMakeNowTools(account.inventory || [], inventory);
   const summary = inventory.map(tool => `${tool.name}: ${tool.used === undefined
     ? (tool.status === 'restricted' ? 'acceso restringido' : 'sin verificar') : `${tool.used}/${tool.limit}`}`).join('; ');

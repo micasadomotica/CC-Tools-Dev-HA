@@ -10,7 +10,9 @@ function harness(states, { remoteDone = 0, progressAvailable = true } = {}) {
     url: `https://example.test/${index}`, favoriteActive: true, indexedOnly: false,
     boostCount: state === 'known' ? 1 : 0 }));
   const runs = [];
-  const h = vm.createContext({ Date, console, isOwnModel,
+  const h = vm.createContext({
+    readExcludedDesigns: async () => [], excludedApiDesign: () => false,
+    tryApiBoost: async () => null, tryApiModelAction: async () => null, runApiLottery: async () => null, Date, console, isOwnModel,
     readDesigns: async () => designs, readRuns: async () => runs,
     readIncentiveProgressBatch: async () => progressAvailable ? { 'Model Boost': {
       found: true, title: 'Model Boost', done: remoteDone, valid: 1, checkedAt: new Date().toISOString()

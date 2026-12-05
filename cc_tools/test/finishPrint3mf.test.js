@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { normalizeGcodeRecords, buildPrintShuffleBag } from '../src/finishPrintSelection.js';
 import { normalizeFinishPrintProfiles } from '../src/finishPrintProfiles.js';
 import { manualVirtualPrintConfig, applyStartedVirtualPrint, startVirtualPrint } from '../src/finishPrintTask.js';
-import { validateProjectPrinter } from '../src/finishPrintExecution.js';
+import { executeVirtualPrint } from '../src/finishPrintExecution.js';
 import { buildProjectPrintUrl, ensurePrinterSelected, launchProfilePrint, CREATE_CONVENIENT_PRINT_PATH,
   QUERY_PRINT_TASK_PATH, USER_SLICE_RIGHT_PATH, readPrintIdForTask } from '../src/rateProfileFlow.js';
 import { isCxyGen2Printer } from '../public/assets/finish-print-printers.js';
@@ -24,33 +24,26 @@ test('la comprobación espera el registro del 3MF y descarta tareas anteriores',
   assert.equal(await readPrintIdForTask(page, {}, 'device-1', 'new'), 'new-print');
 });
 
-test('3MF conserva identidad, compatibilidad y cantidades al guardar y recuperar una programación', () => {
-  const files = normalizeGcodeRecords([project, { id: 'g1', name: 'Prueba.gcode', quantity: 1 }]);
+test('la selección activa descarta 3MF y conserva cantidades G-code', () => {
+  const files = normalizeGcodeRecords([project, { id: 'g1', name: 'Prueba.gcode', quantity: 2 }]);
   const [saved] = normalizeFinishPrintProfiles({ printerProfiles: [{ id: 'p1', printerName: printer.name,
-    cloudFiles: files.map((file) => file.name), cloudFileRecords: files, printMode: 'quantities' }] });
-  const [loaded] = normalizeFinishPrintProfiles(JSON.parse(JSON.stringify({ printerProfiles: [saved] })));
-  assert.deepEqual(loaded.cloudFileRecords, files);
-  assert.deepEqual(buildPrintShuffleBag(loaded), ['Caja.3mf', 'Caja.3mf', 'Prueba.gcode']);
-  assert.equal(loaded.cloudFileRecords[0].projectId, 'project-1');
+    cloudFiles: [project.name, 'Prueba.gcode'], cloudFileRecords: [project, ...files], printMode: 'quantities' }] });
+  assert.deepEqual(saved.cloudFileRecords, files);
+  assert.deepEqual(buildPrintShuffleBag(saved), ['Prueba.gcode', 'Prueba.gcode']);
 });
 
-test('impresión manual usa el proyecto elegido y su impresora', () => {
-  const config = manualVirtualPrintConfig({}, { printer, file: project });
-  assert.equal(config.printerModel, 'Ender-3 V3');
-  assert.equal(config.cloudFileRecords[0].kind, '3mf');
-  assert.equal(config.cloudFileRecords[0].projectId, 'project-1');
-  assert.match(buildProjectPrintUrl('project-1'), /saveProjectId=project-1$/);
+test('impresión manual rechaza proyectos 3MF', () => {
+  assert.throws(() => manualVirtualPrintConfig({}, { printer, file: project }), { code: 'FINISH_PRINT_FILE_REQUIRED' });
 });
 
-test('un proyecto rechaza impresoras clásicas y otros modelos Gen2', () => {
-  assert.doesNotThrow(() => validateProjectPrinter(project, printer));
-  assert.throws(() => validateProjectPrinter(project, { model: 'Ender-3' }), { code: 'FINISH_PRINT_3MF_GEN2_REQUIRED' });
-  assert.throws(() => validateProjectPrinter(project, { model: 'K2' }), { code: 'FINISH_PRINT_3MF_INCOMPATIBLE' });
-  assert.equal(isCxyGen2Printer({ model: 'K1C' }), true);
+test('el envío rechaza 3MF antes de abrir el navegador, incluso con extensión G-code', () => {
+  for (const file of [project, { ...project, name: 'Trampa.gcode' }, { id: 'project', name: 'Caja.3mf' }]) {
+    assert.throws(() => executeVirtualPrint({ deviceName: 'device-1', file }), { code: 'FINISH_PRINT_GCODE_REQUIRED' });
+  }
 });
 
 test('laminado en la nube sin printId conserva el bloqueo y no vuelve a enviar', async () => {
-  const config = manualVirtualPrintConfig({}, { printer, file: project });
+  const config = { printerName: 'Taller', cloudFiles: ['Prueba.gcode'], cloudFileRecords: [{ id: 'g1', name: 'Prueba.gcode' }] };
   applyStartedVirtualPrint(config, { details: { taskId: 'task-1', printId: '', deviceName: 'device-1', file: project } });
   assert.equal(config.pendingVerification.taskId, 'task-1');
   assert.equal(config.pendingVerification.deviceName, 'device-1');
@@ -69,13 +62,13 @@ function uiContext(names, extra = {}) {
   return context;
 }
 
-test('selector combinado filtra los proyectos por impresora y conserva los G-code', () => {
+test('selector excluye proyectos guardados y conserva G-code', () => {
   const context = uiContext(['finishStatusFilesForPrinter', 'finishPrinterIsOffline'], {
     state: { finishPrintStatusFiles: { files: [{ id: 'g', name: 'Prueba.gcode' },
       { ...project, targetPrinterName: 'Taller' }] },
     finishPrintStatuses: [{ printerName: 'Clásica', connected: false }, { printerName: 'Taller', connected: true }] }
   });
-  assert.equal(context.finishStatusFilesForPrinter('Taller').length, 2);
+  assert.equal(context.finishStatusFilesForPrinter('Taller').length, 1);
   assert.equal(context.finishStatusFilesForPrinter('Clásica').length, 1);
   assert.equal(context.finishPrinterIsOffline({ name: 'Clásica' }), true);
   assert.equal(context.finishPrinterIsOffline({ name: 'Taller', connectionState: 0 }), true);
@@ -83,18 +76,18 @@ test('selector combinado filtra los proyectos por impresora y conserva los G-cod
   assert.equal(context.finishPrinterIsOffline({ name: 'Otra', connectionState: 0 }), true);
 });
 
-test('selección programada de 3MF preserva metadatos al cambiar modo o cantidad', () => {
-  const previous = { id: 'p1', printerName: 'Taller', available3mf: [project] };
-  const input = { dataset: { fileId: project.id, fileName: project.name, printTime: '0' },
+test('selección programada conserva metadatos y cantidades G-code', () => {
+  const gcode = { id: 'g1', name: 'Prueba.gcode', printTime: 123 };
+  const previous = { id: 'p1', printerName: 'Taller', availableFiles: [gcode] };
+  const input = { dataset: { fileId: gcode.id, fileName: gcode.name, printTime: '123' },
     closest: () => ({ querySelector: () => ({ textContent: '3' }) }) };
   const values = { windowStart: '08:00', windowEnd: '20:00', dailyLimit: '2', minIntervalMinutes: '10', printMode: 'quantities' };
   const card = { dataset: { printerProfileId: 'p1', printerName: 'Taller' }, querySelectorAll: () => [input],
-    querySelector: (selector) => ({ value: values[selector.match(/="(.*?)"/)[1]] }) };
+    querySelector: selector => ({ value: values[selector.match(/="(.*?)"/)[1]] }) };
   const context = uiContext(['collectFinishPrinterProfiles'], { $$: () => [card],
     state: { finishPrintDraftProfiles: [previous], finishPrintDiscovery: { printers: [printer] } } });
   const [profile] = context.collectFinishPrinterProfiles();
-  assert.equal(profile.cloudFileRecords[0].kind, '3mf');
-  assert.equal(profile.cloudFileRecords[0].projectId, 'project-1');
+  assert.equal(profile.cloudFileRecords[0].id, 'g1');
   assert.equal(profile.cloudFileRecords[0].quantity, 3);
 });
 

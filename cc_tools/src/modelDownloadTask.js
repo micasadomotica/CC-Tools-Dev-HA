@@ -1,3 +1,6 @@
+import { discoverApiDesigns } from './apiDesignDiscovery.js';
+import { excludedApiDesign } from './apiDesignCommon.js';
+import { catalogCategoryUrl, sameCatalogCategoryUrl } from './catalogCategories.js';
 import fs from 'fs/promises';
 import { createWriteStream } from 'fs';
 import path from 'path';
@@ -78,6 +81,22 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
   const screenshots = [];
 
   try {
+    const previous = await readDesigns();
+    const api = await discoverApiDesigns({ limit: dailyLimit, ownUserId: options.ownUserId, categories: catalogCategories,
+      previous, excluded: await readExcludedDesigns(), signal: options.signal, minIntervalMs: minIntervalMinutes * 60000,
+      sleep: async ms => { await new Promise((resolve, reject) => {
+        const aborted = () => { clearTimeout(timer); reject(options.signal.reason); };
+        const timer = setTimeout(() => { options.signal?.removeEventListener('abort', aborted); resolve(); }, ms);
+        options.signal?.addEventListener('abort', aborted, { once: true });
+        if (options.signal?.aborted) aborted();
+      }); },
+      favorites: selectPriorityDownloadCandidates(previous, taskConfig.prioritizeFavorites, options.ownUserId),
+      saveFiles: (urls, title) => persistSignedDownloads(urls, batchDir, title),
+      recordDesign: async design => { const stored = await appendDesign(design); return stored.excluded ? null : stored.record; },
+      quarantine: design => excludeModelCandidate(design, 'api_download_requires_review'),
+      canUse: async design => !excludedApiDesign({ id: design.modelGroupId, urlAlias: modelSlugFromUrl(design.url) }, await readExcludedDesigns())
+    });
+    if (api.result) return api.result;
     return await withAutomationBrowser({ acceptDownloads: true }, async (context) => {
       let page = context.pages()[0] || await context.newPage();
       let observer = observeCrealityPage(page, 'modelDownloads');
@@ -428,38 +447,22 @@ async function collectCandidateModels(page, seenModels, desiredCount, observer, 
   return { candidates: shuffle(Array.from(found.values())), stats };
 }
 
-async function openCatalogCategory(page, observer, categoryName = '') {
-  await page.goto(CATALOG_URL, { waitUntil: 'domcontentloaded' });
+export async function openCatalogCategory(page, observer, categoryName = '') {
+  const target = catalogCategoryUrl(categoryName);
+  if (!target) throw taskError('CATALOG_CATEGORY_NOT_FOUND', 'catalog', 'La categoría no se reconoce.');
+  await page.goto(target, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(3500);
-
   const diagnostic = await inspectCrealityPage(page, observer, { requireBody: true });
-  if (diagnostic) {
-    const screenshot = await captureDiagnosticScreenshot(page, 'model-catalog', diagnostic.code);
-    throw diagnosticError(diagnostic, screenshot);
+  if (diagnostic) throw diagnosticError(diagnostic, await captureDiagnosticScreenshot(page, 'model-catalog', diagnostic.code));
+  if (!sameCatalogCategoryUrl(page.url(), target)) {
+    const error = taskError('CATALOG_CATEGORY_NOT_FOUND', 'catalog', 'Creality Cloud no abrió la categoría solicitada.');
+    error.technical = JSON.stringify({ requestedUrl: target, finalUrl: page.url().split(/[?#]/)[0] });
+    throw error;
   }
-  if (!categoryName) return;
-
-  const matches = page.getByText(categoryName, { exact: true });
-  let selected = false;
-  for (let index = 0; index < await matches.count(); index += 1) {
-    const category = matches.nth(index);
-    if (!(await category.isVisible().catch(() => false))) continue;
-    selected = await category.click({ timeout: 8000 }).then(() => true).catch(() => false);
-    if (selected) break;
-  }
-  if (!selected) {
-    throw taskError(
-      'CATALOG_CATEGORY_NOT_FOUND',
-      'catalog',
-      `No se pudo abrir la categoría "${categoryName}" del catálogo.`,
-      false
-    );
-  }
-  await page.waitForTimeout(2500);
 }
 
 export async function collectCatalogCandidates(page, knownDesigns = [], desiredCount = 20, observer, categoryNames = []) {
-  const seenModels = buildSeenModels(knownDesigns);
+  const seenModels = buildSeenModels([...knownDesigns, ...await readExcludedDesigns()]);
   const result = await collectCandidateModels(page, seenModels, desiredCount, observer, categoryNames);
   return result.candidates;
 }

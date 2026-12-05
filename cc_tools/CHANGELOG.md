@@ -1,5 +1,95 @@
 # Changelog
 
+## 1.0.77 — API First
+
+Integra los ocho bloques sobre 1.0.76. Conserva la identidad de la app, el puerto 8088, los datos de /data y la biblioteca /media. Pendiente de validación real con la cuenta del usuario en Home Assistant.
+
+### Redirecciones de idioma — issue #37
+
+- Acepta que Creality Cloud añada, quite o cambie un prefijo de idioma conocido al navegar a la misma página. Mantiene el origen, el resto de la ruta y los parámetros solicitados; no acepta un login, otro modelo ni otro dominio.
+- Evita los falsos NAVIGATION_TARGET_MISMATCH y conserva la captura del historial de comentarios tras estas redirecciones. Se aplica también al respaldo Chromium y a la continuación tras una verificación de seguridad.
+
+### Revisión conjunta
+
+950 pruebas generales superadas y una omitida por requerir Linux; 47 pruebas de navegador superadas en ejecución conjunta. El grupo de migración, con una nueva prueba de conservación exacta de registros API y sesión guardada, pasa 48 pruebas y omite una; se solapa con la suite general. Sintaxis comprobada en 113 archivos JavaScript. Se corrige el límite global demasiado corto de la prueba de progreso MakeNow, manteniendo un límite separado para buscar elementos.
+
+No se han ejecutado la compilación ni las integraciones Docker en este equipo, donde Docker no está disponible. La publicación requiere superar CI para ambas arquitecturas. La prueba real en Home Assistant se realiza después de actualizar. Véase LEEME-1.0.77.txt para instalación y conservación de datos.
+
+### MakeNow por API y catálogo actual
+
+- Prioriza la sesión API común para consultar los proyectos por herramienta y crear un proyecto vacío. Revalida el perfil CC y el cupo, calcula el MD5 del documento JSON, lo sube con la autorización temporal devuelta por Creality Cloud y verifica el identificador, la herramienta y el título. No genera modelos, reclama tareas por separado, finaliza ni elimina proyectos.
+- Contratos revisados el 5 de diciembre de 2026 en el código público de MakeNow: [cliente API](https://makenow.crealitycloud.com/makenow/assets/mainStore-Zh9oHyDo.js) y [gestión de proyectos](https://makenow.crealitycloud.com/makenow/assets/main-DWy1w2-k.js). La lista API no devuelve el límite: se usan los límites del cliente web revisado, 50 para FrameStudio, SnapForm, MagicRelief y ClickerMaker; 30 para las otras herramientas permitidas.
+- Conserva Chromium como respaldo antes del envío y adapta sus recorridos a My Works y Create Custom. Lee el límite en la lista de trabajos, espera a que cargue el contador y vuelve al botón de proyecto vacío. Nunca pulsa Make Your Own o Generate Now. Mantiene la recompensa Use MakeNow verificada en la tarjeta de tareas, separada de la creación del proyecto.
+- Conserva las ocho herramientas permitidas, las exclusiones, los cupos guardados, la elección de menor ocupación, las notificaciones de cupo lleno, el historial por perfil y todos los cambios anteriores. Las plantillas comparten el cupo de su herramienta; Dragon Maker y otras herramientas nuevas no se habilitan automáticamente. Añade el enlace al catálogo actual de plantillas.
+- Registra una reserva persistente compartida entre API y Chromium. Un envío, subida o verificación inciertos bloquean nuevos proyectos para esa cuenta, también tras reiniciar o cambiar de herramienta, hasta revisar y resolver el intento. Solo un rechazo explícito o una creación verificada liberan la reserva; no se cambia a Chromium después de enviar.
+- Deja de reconocer el editor temporal -1 como un proyecto guardado. Conserva los registros anteriores, excluye esos marcadores del número de proyectos identificados y no suma una unidad al cupo si no se obtuvo un identificador válido.
+
+Validación local del bloque 8: 948 pruebas generales superadas y una omitida por requerir Linux; 46 pruebas específicas y 8 pruebas de Chromium superadas. Se revisó el catálogo y los cupos en la web con sesión, y se probaron las mutaciones con respuestas simuladas. No se crearon ni eliminaron proyectos reales. Pendiente de validar la creación API y la recompensa con la cuenta real en Home Assistant. Incluido en 1.0.77.
+
+### Canje de premios por API
+
+- Prioriza la API común para canjear cupones y productos físicos de una unidad. Comprueba cuenta, región, catálogo, existencias, saldo, moneda, cantidad mínima y precio aplicable, incluidos descuentos y condiciones de membresía. Revalida precio y región antes de enviar el pedido.
+- Para productos físicos utiliza una dirección predeterminada inequívoca o la única dirección disponible de la región. Comprueba sus campos y el identificador fiscal cuando corresponde; no guarda direcciones ni credenciales en el registro del intento.
+- Mantiene Chromium como respaldo antes del envío. Ambos canales guardan el intento antes de gastar puntos y exigen un número de pedido para confirmar el canje. Los rechazos explícitos permiten revisión; una respuesta incierta bloquea nuevos canjes de esa cuenta, incluso tras reiniciar o cambiar el objetivo, hasta revisar y resolver el intento.
+- Conserva los pedidos confirmados por cuenta y objetivo para recuperar el resultado sin comprar de nuevo. Un fallo posterior al consultar el saldo no invalida un pedido confirmado, y la recuperación no restaura saldos antiguos. Conserva la espera por saldo o existencias y las notificaciones de Dev.
+- Conecta la cancelación del planificador a las peticiones API y mantiene todos los bloques anteriores, incluidas las correcciones de impresión de TitoTB 1.0.55.
+
+Validación local del bloque 7: 935 pruebas generales superadas y una omitida por requerir Linux; 48 pruebas afectadas superadas tras la revalidación final de precio y región, y 16 pruebas en Chromium con respuestas simuladas. No se han realizado canjes reales. Pendiente de validación con una cuenta real y en Home Assistant.
+
+### Impresión G-code por API y correcciones de TitoTB 1.0.55
+
+- Prioriza la API común para validar y enviar G-code, consultar la finalización y enviar órdenes de pausa, reanudación y parada. Mantiene Chromium como respaldo antes de las mutaciones, la detección de Cloudflare, la identidad de cuenta y los controles de Dev para impresoras desconectadas, ocupadas o pausadas.
+- Guarda el intento antes del envío por API o Chromium. Conserva los identificadores aceptados y la fecha original tras reiniciar, evita envíos simultáneos a la misma impresora y bloquea reintentos ante respuestas inciertas. Los intentos sin identificadores confirmados requieren revisión; no se liberan por tiempo transcurrido.
+- Adapta los cambios de TitoTB v1.0.55 (commit e5939be): reconcilia registros que siguen activos con telemetría terminal del mismo dispositivo y printId, posterior al inicio y a la identificación del trabajo. Comparte esa lógica entre el monitor, Mis impresoras y la recuperación, conservando el estado original y la evidencia en el diagnóstico.
+- Comprueba la recompensa por separado y libera el envío confirmado al finalizar el seguimiento. Eliminar proceso exige comprobar la finalización y no elimina otro envío ni manda una orden de parada. Después de pedir una parada, el monitor conserva el seguimiento hasta comprobar el resultado.
+- Conserva modos, cantidades, perfiles, programación y aprendizaje de duración de G-code. Mantiene los bloques anteriores y los datos de trabajos antiguos, sin recuperar el envío de proyectos 3MF.
+
+Validación local del bloque 6: 911 pruebas generales superadas y una omitida por requerir Linux; prueba de envío G-code de respaldo en Chromium superada con respuestas simuladas. Tras conservar la fecha original en la recuperación, 36 pruebas afectadas superadas. Pendiente de validación con una cuenta real, impresora física y Home Assistant.
+
+### Comentarios por API
+
+- Prioriza la API común para comentarios de texto y con imagen. Comprueba identidad, propietario, recompensa diaria e historial completo antes de publicar; valida el texto y las imágenes mediante Creality. La subida de imágenes utiliza credenciales temporales de OSS sin guardarlas ni registrarlas.
+- Conserva Chromium como respaldo antes de publicar cuando la sesión, el historial o la subida API no están disponibles. Si un favorito no se puede comprobar, vuelve al navegador antes de escoger otro diseño. Mantiene exclusiones, descarga verificada, prioridad configurable de favoritos, límites diarios, biblioteca y límite de usos por comentario.
+- Registra comentarios externos sin repetirlos ni aumentar el uso de la biblioteca. Una publicación confirmada aumenta el uso aunque su recompensa no se confirme; solo un progreso acreditado suma puntos.
+- Guarda el intento antes del envío tanto por API como por Chromium. Exige una respuesta con identificador de publicación; una respuesta incierta bloquea nuevos comentarios de ambos tipos y el respaldo, también tras reiniciar. Como en el bloque 4, los intentos pendientes requieren revisar el resultado remoto y no caducan automáticamente.
+- Conserva los cambios de los bloques anteriores. No modifica MakeNow ni recupera la impresión 3MF o la valoración suspendida.
+
+Validación local del bloque 5: 883 pruebas generales superadas y una omitida por requerir Linux. Tras los últimos ajustes, 36 pruebas específicas superadas y 17 comprobaciones de comentarios e historial superadas, incluida la publicación en Chromium con respuestas simuladas. Pendiente de validación con una cuenta real y en Home Assistant.
+
+### Descubrimiento y acciones sobre diseños por API
+
+- Prioriza API para descubrir y descargar diseños, dar me gusta, añadir a la colección, aplicar boosts y participar en sus loterías. Reutiliza el cliente y la sesión común, fija la cuenta de cada operación y conserva la detección de Cloudflare y los límites de peticiones.
+- Mantiene Chromium como respaldo cuando las consultas previas no permiten actuar con certeza. Resuelve favoritos desde sus autores antes de elegir recomendaciones, conserva exclusiones y categorías, y reconoce subcategorías por ID. El respaldo abre categorías por su ruta y acepta cambios de idioma sin ampliar el filtro.
+- Registra descargas, me gusta y colecciones ya realizados en Creality Cloud sin repetirlos. Guarda y verifica los archivos antes de confirmar la descarga; mantiene el intervalo configurado, la prioridad de favoritos y el límite diario de boosts de Dev. Conserva los nombres de premios de puntos y almacenamiento.
+- Persiste una reserva por cuenta y acción antes de cada envío. Una respuesta incierta impide repetir por API o Chromium, también después de reiniciar. Estas reservas quedan en api-design-intents dentro del directorio de datos y requieren comprobar el resultado remoto antes de resolverlas; no caducan automáticamente. Una acción aceptada sin recompensa confirmada no se cuenta como punto ganado.
+- Conserva los bloques anteriores: impresión por G-code, datos anteriores de 3MF, valoración suspendida con sus notificaciones ocultas, sesión común y consultas API. La migración de MakeNow se describe en su apartado de esta versión.
+
+Validación local del bloque 4: 866 pruebas generales superadas y una omitida por requerir Linux; cuatro pruebas adicionales superadas en Chromium con respuestas simuladas. Tras fijar la identidad de cuenta por operación, las 39 pruebas afectadas se repitieron con éxito. Pendiente de validación con una cuenta real y en Home Assistant.
+
+### Consultas API, puntos y progreso diario
+
+- Consulta por API el perfil, saldo y movimientos, tareas recompensadas, check-in, boletos boost, catálogo y pedidos, perfiles y modelos de favoritos, impresoras, telemetría y biblioteca G-code. Conserva Chromium cuando la API no está disponible o devuelve datos incompletos; los desafíos de seguridad y límites de peticiones mantienen su diagnóstico.
+- Conserva los identificadores de movimientos para no duplicar créditos ni fusionar recompensas distintas que coinciden en hora e importe. Mantiene la reparación de duplicados horarios de versiones anteriores y cuenta las impresiones acreditadas con la zona horaria configurada, en el progreso común de interfaz y Home Assistant.
+- Actualiza puntos al inicio y final de las tareas, con tiempo límite y sin convertir un fallo de consulta en un fallo de la acción. Rechaza respuestas de otra cuenta, historiales truncados y páginas repetidas; conserva los últimos datos válidos.
+- MakeNow mantiene su comprobación de tarjeta en Chromium durante sus ejecuciones y cuando su programación está activada. La API de esa tarea había mostrado un contador distinto; la creación de proyectos por API conserva esta comprobación visual. Valorar perfil impresión sigue oculto y desactivado, y no se recupera la impresión 3MF.
+
+Validación local del bloque 3: 835 pruebas generales superadas y una omitida por requerir Linux; 22 pruebas adicionales superadas en Chromium con respuestas simuladas. Tras endurecer la paginación, las 49 pruebas afectadas se repitieron con éxito. Pendiente de validación con una cuenta real y en Home Assistant.
+
+### Sesión y cliente API común
+
+- Incorpora un cliente API compartido y recuperación OAuth de la cuenta recordada, adaptados del trabajo de TitoTB. Verifica la identidad antes de aceptar la sesión y mantiene los tokens fuera de la configuración y los registros.
+- Comprueba primero la sesión mediante API cuando el navegador está libre. Conserva Chromium como respaldo y la detección de Cloudflare, incluidos los desafíos con HTTP 200, 403 o 429. Una sesión API válida no levanta una pausa de verificación del navegador.
+- Desactivar el inicio automático revoca la recuperación en curso y elimina su copia privada de la cuenta recordada. No añade reintentos automáticos de acciones; los módulos utilizan esta sesión común en los bloques siguientes.
+
+Validación local del bloque 2: 807 pruebas generales superadas y una omitida por requerir Linux; 17 pruebas de sesión y 9 de desafíos de seguridad superadas en Chromium con respuestas simuladas. Pendiente de validación con una cuenta real y en Home Assistant.
+
+### Impresión G-code y valoración suspendida
+
+- Retira la selección, búsqueda y envío de proyectos 3MF desde Realizar una impresión. Mantiene G-code, sus cantidades, orden, programación y controles de impresora.
+- Guarda las selecciones y programaciones 3MF anteriores en `retiredFeatures.print3mf` de la configuración antes de apartarlas de la selección activa. Desactiva las programaciones que se quedan sin G-code y conserva el seguimiento de trabajos ya enviados. No borra proyectos en Creality Cloud ni modifica la subida o descarga de diseños 3MF.
+- Oculta temporalmente Valorar perfil impresión y sus tres opciones de notificación. Bloquea la ejecución manual, programada y del monitor, y sus avisos. Conserva comentarios, preferencias, pendientes e historial; la configuración previa se guarda en `retiredFeatures.rateMake`.
+- Conserva la protección de los perfiles pendientes en la limpieza automática de diseños.
+
 ## 1.0.76 — Conexión de impresoras y seguimiento de 3MF
 
 - Corrige la Ender-3 que aparecía En línea con telemetría antigua aunque el Banco de trabajo indicaba Desconectado.

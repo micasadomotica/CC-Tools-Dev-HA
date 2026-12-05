@@ -40,6 +40,18 @@ const profile = () => ({ id: 'hab', printerName: 'HAb - Ender-3',
   windowStart: '21:30', windowEnd: '23:59', dailyLimit: 5, minIntervalMinutes: 10,
   cloudFiles: ['CCTools_Dev_v2.gcode'],
   cloudFileRecords: [{ id: 'v2', name: 'CCTools_Dev_v2.gcode', printTime: 0 }] });
+
+test('a profile without G-code never regenerates slots on the next day', () => {
+  const h = harness();
+  const empty = { ...profile(), cloudFiles: [], cloudFileRecords: [],
+    printPlanDate: '2026-10-08', printPlan: ['2026-10-09T20:00:00Z'], nextRunAt: '2026-10-09T20:00:00Z' };
+  h.ensureFinishPrintProfilePlan(empty, [], new FixedDate(), 'Europe/Madrid', false);
+  assert.equal(empty.printPlan.length, 0);
+  assert.equal(empty.nextRunAt, '');
+  h.ensureFinishPrintProfilePlan(empty, [], new Date('2026-10-10T08:00:00Z'), 'Europe/Madrid', false);
+  assert.equal(empty.printPlan.length, 0);
+  assert.equal(empty.nextRunAt, '');
+});
 const manual = (printerName, extra = {}) => ({ taskId: 'finishPrint', source: 'manual', status: 'success',
   finishedAt: '2026-10-09T18:20:00Z', details: { printId: 'p', manualSelection: true, printerName, ...extra } });
 function config() {

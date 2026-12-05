@@ -7,6 +7,7 @@
 //   gen2 printer and is not rated by the user, and launch it through FlowSlicer.
 // The monitor (rateProfileMonitor.js) runs the first case every few minutes.
 import { withAutomationBrowser } from './browserManager.js';
+import { assertRateProfileEnabled } from './retiredFeatures.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
 import { captureDiagnosticScreenshot, diagnoseTaskError, observeCrealityPage } from './crealityDiagnostics.js';
 import { compareIncentiveProgress, readIncentiveProgress, waitForIncentiveProgress } from './incentiveTasks.js';
@@ -21,6 +22,7 @@ export const ADD_MAKE_TITLE = 'Add Make';
 const MAX_SKIPPED_PROFILES = 200;
 
 export async function runRateProfile(taskConfig = {}, options = {}) {
+  assertRateProfileEnabled();
   const config = await readConfig();
   const printer = rateProfilePrinter(config);
   if (!printer) {

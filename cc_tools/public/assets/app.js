@@ -1677,9 +1677,6 @@ async function saveConfig(options = {}) {
       notifyOnMakeNowToolFull: fields.notifyMakeNowToolFull.checked,
       notifyOnMakeNow: fields.notifyMakeNow.checked,
       notifyOnMakeNowError: fields.notifyMakeNowError.checked,
-      notifyOnRateMake: fields.notifyRateMake.checked,
-      notifyOnRateMakeError: fields.notifyRateMakeError.checked,
-      notifyOnRateMakeWarning: fields.notifyRateMakeWarning.checked,
       notifyOnDesignCompleted: fields.notifyDesignCompleted.checked,
       notifyOnModelBoost: fields.notifyModelBoost.checked,
       notifyOnModelBoostError: fields.notifyModelBoostError.checked,
@@ -2054,7 +2051,7 @@ async function loadFinishPrinterStatusFiles({ force = false, button } = {}) {
   );
   if (!hasInactivePrinter) return;
   const cached = state.finishPrintStatusFiles;
-  if (!force && cached.files.length && !cached.error && cached.projectsLoaded) return;
+  if (!force && cached.files.length && !cached.error) return;
   state.finishPrintStatusFiles = { files: cached.files || [], loading: true, error: '' };
   renderFinishPrinterStatuses();
   const result = await apiWhenBrowserAvailable('/api/tasks/finish-print/discover-library', { method: 'POST' }, button);
@@ -2068,21 +2065,6 @@ async function loadFinishPrinterStatusFiles({ force = false, button } = {}) {
     : result.error === 'FINISH_PRINT_GCODES_NOT_FOUND'
       ? { files: [], loading: false, error: '' }
       : { files: [], loading: false, error: result.error || 'FINISH_PRINT_GCODE_DISCOVERY_FAILED' };
-  let projectsLoaded = true;
-  for (const printer of knownFinishPrinters().filter((item) => isCxyGen2Printer(item))) {
-    const projects = await apiWhenBrowserAvailable('/api/tasks/finish-print/discover-3mf', {
-      method: 'POST', body: { printerName: printer.name, printerInterName: printer.printerInterName, printerModel: printer.model }
-    }, button);
-    if (projects.ok) {
-      state.finishPrintStatusFiles.files.push(...(projects.projects || []).map((project) => ({
-        ...project, projectId: project.id, id: `3mf:${project.id}`, kind: '3mf', targetPrinterName: printer.name
-      })));
-    } else if (projects.cancelled || projects.error !== 'FINISH_PRINT_3MF_NOT_FOUND') {
-      projectsLoaded = false;
-      if (!projects.cancelled) toast(projects.message || 'No se pudieron cargar los proyectos 3MF.');
-    }
-  }
-  state.finishPrintStatusFiles.projectsLoaded = projectsLoaded;
   renderFinishPrinterStatuses();
 }
 
@@ -2146,7 +2128,7 @@ function renderFinishPrinterStatuses() {
       ? `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(printer.printerName)}">`
       : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>';
     const gen2 = isCxyGen2Printer({ ...knownFinishPrinters().find((item) => item.name === printer.printerName), ...printer });
-    const fileLabel = gen2 ? 'G-code o 3MF' : 'G-code';
+    const fileLabel = 'G-code';
     const fileState = state.finishPrintStatusFiles;
     const files = finishStatusFilesForPrinter(printer.printerName);
     const selectedFileId = files.some((file) => file.id === state.finishPrintStatusSelections[printer.printerName])
@@ -2195,10 +2177,10 @@ function finishStatusFilesForPrinter(printerName) {
   const files = new Map();
   for (const source of sources) {
     if (!source || typeof source !== 'object') continue;
-    if (source.kind === '3mf' && source.targetPrinterName !== printerName) continue;
+    if (source.kind === '3mf' || /^3mf:/i.test(String(source.id || ''))) continue;
     const id = String(source.id || source.gcodeId || '').trim();
     const name = String(source.name || source.fileName || '').trim();
-    if (id && name && !files.has(id)) files.set(id, { ...source, id, name });
+    if (id && /\.gcode$/i.test(name) && !files.has(id)) files.set(id, { ...source, id, name });
   }
   return [...files.values()];
 }
@@ -2228,7 +2210,7 @@ async function handleFinishPrinterStatusAction(event) {
     const fileId = card?.querySelector('[data-printer-gcode]')?.value || '';
     const printer = knownFinishPrinters().find((item) => item.name === printerName);
     const file = finishStatusFilesForPrinter(printerName).find((item) => item.id === fileId);
-    if (!printer || !file) return toast('Selecciona un archivo G-code o 3MF.');
+    if (!printer || !file) return toast('Selecciona un archivo G-code.');
     await sendSelectedFinishPrint(printer, file, printButton, { refreshStatus: true });
     return;
   }
@@ -2239,7 +2221,7 @@ async function handleFinishPrinterStatusAction(event) {
   const action = button.dataset.printerControl;
   const labels = { pause: 'pausar', resume: 'reanudar', stop: 'detener', kill: 'eliminar el proceso pendiente de' };
   const warning = action === 'kill'
-    ? `¿Quieres eliminar el proceso pendiente de ${printerName}? Esto desbloqueará CC Tools Dev, pero no enviará ninguna orden a la impresora.`
+    ? `¿Quieres eliminar el proceso pendiente de ${printerName}? Se comprobará que la impresión haya terminado y se liberará su envío guardado. No se enviará ninguna orden de parada.`
     : `¿Quieres ${labels[action]} la impresión de ${printerName}?`;
   if (!confirm(warning)) return;
   button.disabled = true;
@@ -2410,19 +2392,13 @@ function renderFinishPrinterProfiles() {
   </div>`;
 }
 
-// "Buscar 3MF" is only offered for cxy-gen2 printers (see finish-print-printers.js).
-function finishProfileSupports3mf(profile) {
-  const printer = state.finishPrintDiscovery.printers.find((item) => profile.printerDeviceId
-    ? String(item.deviceId || '') === String(profile.printerDeviceId)
-    : item.name === profile.printerName) || {};
-  return isCxyGen2Printer({ printerInterName: profile.printerInterName, printerModel: profile.printerModel, model: printer.model });
-}
-
 function finishPrinterProfileMarkup(profile) {
   const availableFiles = [...new Map([
-    ...(profile.availableFiles || []), ...(profile.available3mf || []),
+    ...(profile.availableFiles || []),
     ...(profile.cloudFileRecords?.length ? profile.cloudFileRecords : profile.cloudFiles || [])
-  ].map((file) => [typeof file === 'string' ? file : file.id, file])).values()];
+  ].filter((file) => typeof file === 'string' ? /\.gcode$/i.test(file)
+    : file.kind !== '3mf' && !/^3mf:/i.test(String(file.id || '')) && /\.gcode$/i.test(file.name || ''))
+    .map((file) => [typeof file === 'string' ? file : file.id, file])).values()];
   const selectedRecords = profile.cloudFileRecords?.length ? profile.cloudFileRecords : profile.cloudFiles || [];
   const selected = new Set(selectedRecords
     .flatMap((file) => typeof file === 'string' ? [file] : [String(file.id || ''), String(file.name || '')]));
@@ -2445,7 +2421,6 @@ function finishPrinterProfileMarkup(profile) {
       <h4>${escapeHtml(profile.printerName)}</h4>
       <div class="finish-printer-profile-actions">
         <button class="finish-gcode-search" type="button" data-finish-profile-action="discover-files"><span>Buscar GCODE</span></button>
-        ${finishProfileSupports3mf(profile) ? '<button class="finish-gcode-search finish-3mf-search" type="button" data-finish-profile-action="discover-3mf" title="Buscar proyectos 3MF para impresoras de nueva generación"><span>Buscar 3MF</span></button>' : ''}
         <label class="finish-print-mode-field"><span>Modo</span><select data-finish-profile-field="printMode"><option value="quantities" ${printMode === 'quantities' ? 'selected' : ''}>Cantidades</option><option value="ordered" ${printMode === 'ordered' ? 'selected' : ''}>En orden</option><option value="random" ${printMode === 'random' ? 'selected' : ''}>Aleatorio</option></select></label>
         <a class="button-like secondary icon-action-button" href="https://www.crealitycloud.com/es/flowslicer/project?tab=gcode" target="_blank" rel="noopener noreferrer" title="Abrir archivos G-code" aria-label="Abrir archivos G-code"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V160H384c-17.7 0-32-14.3-32-32V0H64zM384 0V128H512L384 0z"/></svg></a>
         <button class="icon-action-button finish-printer-remove" type="button" data-finish-profile-action="remove" title="Eliminar programación" aria-label="Eliminar programación"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32S433.7 32 416 32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button>
@@ -2487,7 +2462,7 @@ function collectFinishPrinterProfiles() {
     const printerName = card.dataset.printerName || previous.printerName || '';
     const printer = state.finishPrintDiscovery.printers.find((item) => item.name === printerName) || previous;
     const cloudFileRecords = Array.from(card.querySelectorAll('.finish-files-list input:checked')).map((input) => ({
-      ...[...(previous.availableFiles || []), ...(previous.available3mf || []), ...(previous.cloudFileRecords || [])].find((file) => file.id === input.dataset.fileId),
+      ...[...(previous.availableFiles || []), ...(previous.cloudFileRecords || [])].find((file) => file.id === input.dataset.fileId),
       id: input.dataset.fileId || '',
       name: input.dataset.fileName || '',
       printTime: Math.max(0, Number(input.dataset.printTime) || 0),
@@ -2559,20 +2534,6 @@ async function handleFinishPrintProfileAction(event) {
     state.finishPrintDraftProfiles = collectFinishPrinterProfiles();
     return;
   }
-  if (action === 'discover-3mf') {
-    if (!profile?.printerName) return toast('Selecciona primero una impresora.');
-    button.disabled = true;
-    const result = await apiWhenBrowserAvailable('/api/tasks/finish-print/discover-3mf', {
-      method: 'POST',
-      body: { printerName: profile.printerName, printerInterName: profile.printerInterName || '', printerModel: profile.printerModel || '' }
-    }, button);
-    button.disabled = false;
-    if (result.cancelled) return;
-    if (!result.ok) return toast(result.message || errorMessage(result.error, result));
-    profile.available3mf = (result.projects || []).map((project) => ({ ...project, projectId: project.id, id: `3mf:${project.id}`, kind: '3mf' }));
-    renderFinishPrinterProfiles();
-    return toast(`${profile.available3mf.length} proyecto(s) 3MF encontrado(s).`);
-  }
   button.disabled = true;
   if (action === 'discover-files') {
     if (!profile?.printerName) {
@@ -2581,7 +2542,7 @@ async function handleFinishPrintProfileAction(event) {
     }
     const result = await apiWhenBrowserAvailable('/api/tasks/finish-print/discover-files', {
       method: 'POST',
-      body: { printerName: profile.printerName, printerInterName: profile.printerInterName || '', deviceType: profile.printerDeviceType }
+      body: { printerName: profile.printerName, deviceName: profile.printerDeviceName || '', printerInterName: profile.printerInterName || '', deviceType: profile.printerDeviceType }
     }, button);
     button.disabled = false;
     if (result.cancelled) return;
@@ -2618,7 +2579,7 @@ async function saveFinishPrinterProfiles() {
   for (const profile of profiles) {
     const records = profile.cloudFileRecords || [];
     if (fields.finishPrintEnabled.checked && profile.dailyLimit > 0 && !records.length) {
-      toast(`Selecciona al menos un archivo G-code o 3MF para ${profile.printerName}.`);
+      toast(`Selecciona al menos un archivo G-code para ${profile.printerName}.`);
       return false;
     }
     const durations = records.map((file) => Math.ceil(Math.max(0, Number(file.printTime) || 0) / 60)).filter(Boolean);
@@ -2725,6 +2686,7 @@ async function discoverFinishFiles() {
     body: {
       printerName,
       printerInterName: printer?.printerInterName || '',
+      deviceName: printer?.deviceName || '',
       deviceType: printer?.deviceType
     }
   });
@@ -3379,14 +3341,14 @@ function render() {
   fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
-  const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId);
+  const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId && !['-1', '0', 'null', 'undefined'].includes(String(item.projectId)));
   $('#makenow-project-inventory').innerHTML = makeNowInventory.length
     ? '<p>Última actualización: ' + escapeHtml(formatDate(makeNowAccount.checkedAt))
       + '. Consulta completa: ' + escapeHtml(makeNowAccount.fullScanAt ? formatDate(makeNowAccount.fullScanAt) : 'pendiente')
       + '. Proyectos identificados de Dev: ' + makeNowProjects.length + '.</p><ul>'
       + makeNowInventory.map(tool => '<li>' + escapeHtml(tool.name) + ': ' + escapeHtml(tool.used === undefined
         ? (tool.status === 'restricted' ? 'acceso restringido' : 'sin verificar')
-        : `${tool.used}/${tool.limit}${tool.status === 'full' ? ' · lleno, no se usa hasta que tenga espacio' : ''}`) + '</li>').join('') + '</ul>'
+        : `${tool.used}/${tool.limit}${tool.status === 'full' ? ' · lleno, no se usa hasta que tenga espacio' : tool.status === 'unknown' ? ' · pendiente de verificar' : tool.status === 'restricted' ? ' · acceso restringido' : ''}${tool.capacitySource === 'api' ? ' · API' : ''}`) + '</li>').join('') + '</ul>'
     : 'Se consultarán los cupos al ejecutar. Los proyectos anteriores no se atribuyen automáticamente a Dev.';
   fields.makeNowEnabled.checked = makeNow.enabled;
   fields.makeNowWindowStart.value = makeNow.windowStart;

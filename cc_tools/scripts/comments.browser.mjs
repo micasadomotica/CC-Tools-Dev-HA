@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { postComment } from '../src/modelCommentTask.js';
+test('Chromium publica después de guardar el intento y distingue rechazo de respuesta incierta',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try {
+  const page=await browser.newPage();let body={code:0,result:{id:'posted'}},requests=0,reserved=false;
+  await page.route('**/*',route=>{
+   if(route.request().method()==='POST') {assert.equal(reserved,true);requests++;return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});}
+   return route.fulfill({contentType:'text/html',body:`<textarea></textarea><button onclick="fetch('/api/cxy/comment/postComment',{method:'POST',body:'{}'})">Publicar</button>`});
+  });
+  await page.goto('https://www.crealitycloud.com/es/model-detail/fixture');
+  const before=async()=>{reserved=true;};
+  assert.equal((await postComment(page,{text:'Buen modelo'},'text',before)).response.result.id,'posted');
+  body={code:1,msg:'Rejected'};await assert.rejects(postComment(page,{text:'Buen modelo'},'text',before),{code:'COMMENT_REJECTED'});
+  body={code:0,result:{}};await assert.rejects(postComment(page,{text:'Buen modelo'},'text',before),{code:'COMMENT_PUBLICATION_UNCERTAIN'});
+  const count=requests;await assert.rejects(postComment(page,{text:'Buen modelo'},'text',async()=>{throw Error('storage');}),/storage/);assert.equal(requests,count);
+ } finally {await browser.close();}
+});

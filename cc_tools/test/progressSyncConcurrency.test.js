@@ -17,7 +17,11 @@ function harness() {
   const configGate = deferred();
   const state = { browserActive:false, launches:0, checkins:0, deferConfig:false, writes:0, failWrite:false, runs:[] };
   const config = { timezone:'Europe/Madrid', dailyProgress:{}, tasks:{creality:{retainDays:7}} };
-  const context = vm.createContext({ Date, Promise, AbortController, setTimeout, clearTimeout, process, normalizeCaughtError, console:{log(){},error(){},warn(){}},
+  const context = vm.createContext({
+    readApiFavorite: async () => null, scanApiFavorite: async () => null,
+    readApiIncentiveProgress: async () => null, readApiPointsSummary: async () => null,
+    apiReadPost: async () => ({ ok: false, reason: 'NO_SESSION' }),
+    refreshPointsFromApi: async () => ({ status: 'unavailable' }), Date, Promise, AbortController, setTimeout, clearTimeout, process, normalizeCaughtError, console:{log(){},error(){},warn(){}},
     assertMigrationReviewed,
     withBrowserTrace,
     challengeClock: () => 0, browserChallengeState: () => ({ active: false }),
@@ -141,3 +145,23 @@ for (const taskId of ['creality', 'makeNow']) {
     });
   }
 }
+
+test('la sincronización usa API sin Chromium y conserva las observaciones anteriores',async()=>{
+  const h=harness();
+  h.config.crealityProfile={userId:'123'};
+  h.config.dailyProgress.tasks={makeNow:{found:true,done:1,valid:1,checkedAt:new Date().toISOString()}};
+  h.context.readApiIncentiveProgress=async()=>({'Finish a Print':{found:true,done:2,valid:10,checkedAt:new Date().toISOString()}});
+  h.context.readApiPointsSummary=async()=>({status:'current',total:100});
+  h.context.apiReadPost=async()=>({ok:true,result:{hasDid:true}});
+  const result=await h.context.synchronizeDailyProgress({force:true});
+  assert.equal(result.ok,true);assert.equal(h.state.launches,0);
+  assert.equal(h.config.dailyProgress.tasks.creality.done,1);
+  assert.equal(h.config.dailyProgress.tasks.makeNow.done,1);
+});
+test('el programador actualiza puntos antes y después sin cambiar el resultado de la tarea',async()=>{
+  const h=harness();const calls=[];
+  h.context.refreshPointsFromApi=async({reason})=>{calls.push(reason);return {status:'unavailable'};};
+  h.context.executePendingTask=async()=>{calls.push('action');return {success:true,details:{}};};
+  assert.equal((await h.context.runTaskNow('creality')).status,'success');
+  assert.deepEqual(calls,['creality:start','action','creality:finish']);
+});

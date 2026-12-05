@@ -26,6 +26,16 @@ test('captures a feed arriving during a long navigation without a premature dead
   assert.equal(await feed.read(), response);
 });
 
+test('captures comment history after a language redirect without losing model identity', async t => {
+  const { page, frame, request, response } = fixture();
+  frame.url = () => target.replace('/es/', '/');
+  const feed = captureCommentFeed(page, target);
+  t.after(feed.stop);
+  page.emit('request', request);
+  page.emit('response', response);
+  assert.equal(await feed.read(), response);
+});
+
 test('gives the feed its full deadline after navigation finishes', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { page, request, response } = fixture();

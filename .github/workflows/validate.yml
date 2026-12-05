@@ -60,6 +60,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run tests
         run: npm test
+      - name: Test G-code selectors and suspended rating controls
+        run: npm run test:gcode:browser
       - name: Test migration with the real Docker archive API
         run: node scripts/migrationDocker.integration.mjs
       - name: Test authenticated session confirmation in browser
@@ -76,6 +78,12 @@ jobs:
         run: npm run test:incentives:browser
       - name: Test MakeNow project capacity and selection in browser
         run: npm run test:makenow:browser
+      - name: Test G-code API fallback in browser
+        run: npm run test:print:browser
+      - name: Test comment publication fallback in browser
+        run: npm run test:comments:browser
+      - name: Test catalog category fallback in browser
+        run: npm run test:catalog:browser
       - name: Test setup and download defaults in browser
         run: npm run test:setup:browser
       - name: Test shop redemption confirmation in browser
