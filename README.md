@@ -6,6 +6,8 @@ CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una ed
 
 ### Novedades de 1.0.77
 
+- Corrige la issue #37: acepta redirecciones de idioma en Creality Cloud conservando el destino y los parámetros solicitados.
+
 - Sesión y consultas API compartidas; descubrimiento, acciones, comentarios, impresión G-code, canje y MakeNow por API, conservando el respaldo en Chromium.
 - Protección persistente ante envíos inciertos, conservación de favoritos y exclusiones, y correcciones de impresión de TitoTB 1.0.55.
 - MakeNow actualizado a My Works y Create Custom; creación de proyectos vacíos sin generar modelos.

@@ -37,6 +37,39 @@ test('acepta una navegación lenta cuando el documento solicitado ya está dispo
   assert.equal(isNavigationTimeout(timeout), true);
 });
 
+test('issue 37: acepta cambios de idioma sin cambiar la página ni sus parámetros', () => {
+  const origin = 'https://www.crealitycloud.com';
+  for (const prefix of ['', '/es', '/en', '/fr', '/pt-BR', '/zh-HK']) {
+    const actual = `${origin}${prefix}/incentive-points?thirdType=earn-points&source=task`;
+    const expected = `${origin}/es/incentive-points?thirdType=earn-points`;
+    assert.equal(sameNavigationTarget(actual, expected), true);
+    assert.equal(sameNavigationTarget(expected, actual.replace('&source=task', '')), true);
+  }
+  for (const actual of [
+    `${origin}/incentive-points?thirdType=other`, `${origin}/incentive-points`,
+    `${origin}/fr/model-detail/another?thirdType=earn-points`,
+    `${origin}/login?thirdType=earn-points`, `${origin}/unknown/incentive-points?thirdType=earn-points`,
+    'https://example.com/incentive-points?thirdType=earn-points',
+    'http://www.crealitycloud.com/incentive-points?thirdType=earn-points'
+  ]) assert.equal(sameNavigationTarget(actual, `${origin}/es/incentive-points?thirdType=earn-points`), false);
+  assert.equal(sameNavigationTarget('https://example.com/es/page', 'https://example.com/page'), false);
+  assert.equal(sameNavigationTarget(`${origin}/fr/model-detail/2`, `${origin}/es/model-detail/1`), false);
+});
+
+test('issue 37: no repite la navegación tras una redirección de idioma, también con timeout', async () => {
+  for (const timedOut of [false, true]) {
+    let calls = 0;
+    const page = {
+      goto: async () => { calls++; if (timedOut) throw new Error('page.goto: Timeout 45000ms exceeded.'); },
+      url: () => 'https://www.crealitycloud.com/incentive-points?thirdType=earn-points',
+      locator: () => ({ first: () => ({ isVisible: async () => true }) }),
+      waitForTimeout: async () => assert.fail('No debe reintentar la página correcta')
+    };
+    await navigateToCrealityPage(page, 'https://www.crealitycloud.com/es/incentive-points?thirdType=earn-points');
+    assert.equal(calls, 1);
+  }
+});
+
 test('reintenta con commit si el primer intento permanece en la página anterior', async () => {
   const target = 'https://www.crealitycloud.com/es/model-detail/example';
   let current = 'https://www.crealitycloud.com/es/incentive-points?thirdType=earn-points';

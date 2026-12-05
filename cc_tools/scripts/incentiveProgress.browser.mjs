@@ -13,11 +13,18 @@ const html='<!doctype html><html><head><title>Creality Cloud</title></head><body
 <div class="task-item-title"><h5>${title}</h5><div class="progress-text"><span class="done-times">${done}</span>/<span class="vaild-times">${valid}</span></div></div>
 <div class="tip">+1 Points (Rewards issued after approval)</div></div></div><div class="do-task-btn">${done===valid?'Completado':'Por completar'}</div></div></div>`).join('')+'</body></html>';
 
-async function withPage(callback, makeNowInApi=false) {
+async function withPage(callback, makeNowInApi=false, redirectLanguage=false) {
   const page=await browser.newPage();
   page.setDefaultTimeout(1500);
   const apiTasks=tasks.filter(([title])=>makeNowInApi || title!=='Use MakeNow').map(([title,done,valid],i)=>({taskId:String(i+1),taskName:title,doneTimes:title==='Use MakeNow'?1:done,vaildTimes:valid}));
-  await page.route('**/*',route=>route.request().url().includes('/api/') ? route.fulfill({contentType:'application/json',body:JSON.stringify({data:{list:apiTasks}})}) : route.fulfill({contentType:'text/html',body:html}));
+  await page.route('**/*',route=> {
+    const url = new URL(route.request().url());
+    if (redirectLanguage && url.pathname === '/es/incentive-points') {
+      // A client-side language redirect keeps every request inside the fixture.
+      return route.fulfill({contentType:'text/html',body:html.replace('<head>', `<head><script>history.replaceState(null,'','/incentive-points${url.search}')</script>`)});
+    }
+    return url.pathname.includes('/api/') ? route.fulfill({contentType:'application/json',body:JSON.stringify({data:{list:apiTasks}})}) : route.fulfill({contentType:'text/html',body:html});
+  });
   // The page is static; omit deliberate network-settling pauses, keep locator timeouts real.
   page.waitForTimeout=async()=>{};
   let timeout;
@@ -40,3 +47,10 @@ test('DOM real: MakeNow visible 0/1 prevalece frente a 1/1 en la API',async()=>w
   assert.equal(result.done,0);
   assert.equal(result.completed,false);
 },true));
+
+test('issue 37: lee las tareas después de una redirección de idioma de /es/ a la ruta sin idioma',async()=>withPage(async page=>{
+  const result=await readIncentiveProgress(page,null,'Use MakeNow',{includePoints:false});
+  assert.equal(new URL(page.url()).pathname,'/incentive-points');
+  assert.equal(result.done,0);
+  assert.equal(result.completed,false);
+},true,true));

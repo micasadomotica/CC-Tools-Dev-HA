@@ -4,6 +4,11 @@
 
 Integra los ocho bloques sobre 1.0.76. Conserva la identidad de la app, el puerto 8088, los datos de /data y la biblioteca /media. Pendiente de validación real con la cuenta del usuario en Home Assistant.
 
+### Redirecciones de idioma — issue #37
+
+- Acepta que Creality Cloud añada, quite o cambie un prefijo de idioma conocido al navegar a la misma página. Mantiene el origen, el resto de la ruta y los parámetros solicitados; no acepta un login, otro modelo ni otro dominio.
+- Evita los falsos NAVIGATION_TARGET_MISMATCH y conserva la captura del historial de comentarios tras estas redirecciones. Se aplica también al respaldo Chromium y a la continuación tras una verificación de seguridad.
+
 ### Revisión conjunta
 
 950 pruebas generales superadas y una omitida por requerir Linux; 47 pruebas de navegador superadas en ejecución conjunta. El grupo de migración, con una nueva prueba de conservación exacta de registros API y sesión guardada, pasa 48 pruebas y omite una; se solapa con la suite general. Sintaxis comprobada en 113 archivos JavaScript. Se corrige el límite global demasiado corto de la prueba de progreso MakeNow, manteniendo un límite separado para buscar elementos.

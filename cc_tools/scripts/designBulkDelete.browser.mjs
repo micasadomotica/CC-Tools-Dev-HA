@@ -94,23 +94,8 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.waitForFunction(() => !document.querySelector('#designs-cleanup-scope').disabled);
     assert.deepEqual(config.designCleanup, { enabled: true, scope: 'all' });
     if (process.env.CCTOOLS_CLEANUP_SCREENSHOT) await page.screenshot({ path: process.env.CCTOOLS_CLEANUP_SCREENSHOT });
-    const appSource = await fs.readFile(new URL('../public/assets/app.js', import.meta.url), 'utf8');
-    const promptStart = appSource.indexOf('function askRateProfileCheck(');
-    const promptEnd = appSource.indexOf('async function ensureDesignProfilesChecked()', promptStart);
-    await page.addScriptTag({ content: `(() => {
-      const $ = selector => document.querySelector(selector);
-      ${appSource.slice(promptStart, promptEnd)}
-      window.openProfilePrompt = () => { window.profilePromptResult = null; askRateProfileCheck({pending:678,total:900,available:3}).then(value => window.profilePromptResult = value); };
-    })();` });
-    for (const decision of ['cancel', 'designs', 'check', 'continue', 'escape']) {
-      await page.evaluate(() => window.openProfilePrompt());
-      assert.equal(await page.locator('#ratemake-profile-check-summary').innerText(), 'Hay 678 diseños descargados sin comprobar de 900 en total.');
-      if (decision === 'cancel' && process.env.CCTOOLS_RATE_PROMPT_SCREENSHOT) await page.locator('#ratemake-profile-check-dialog').screenshot({ path: process.env.CCTOOLS_RATE_PROMPT_SCREENSHOT });
-      if (decision === 'escape') await page.keyboard.press('Escape');
-      else await page.locator(`#ratemake-profile-check-dialog button[value="${decision}"]`).click();
-      await page.waitForFunction(() => window.profilePromptResult !== null);
-      assert.equal(await page.evaluate(() => window.profilePromptResult), decision === 'escape' ? 'cancel' : decision);
-    }
+    // Rating is suspended; its prompt must stay hidden, while design checks remain usable.
+    assert.equal(await page.locator('#ratemake-profile-check-dialog').isVisible(), false);
     await page.locator('#check-design-profiles').click();
     assert.equal(await page.locator('#design-profile-check-scope').inputValue(), 'all');
     await page.locator('#cancel-design-profile-check').click();
