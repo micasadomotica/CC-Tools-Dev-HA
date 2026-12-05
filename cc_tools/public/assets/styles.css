@@ -5019,3 +5019,6 @@ textarea {
   pointer-events: none;
   opacity: 0.45;
 }
+
+/* Suspended controls remain mounted to preserve saved preferences. */
+[data-retired-feature] { display: none !important; }

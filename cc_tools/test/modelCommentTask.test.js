@@ -18,7 +18,7 @@ import {
 test('sin descargas verificadas omite la tarea antes de abrir el navegador', async () => {
   const source = fs.readFileSync(new URL('../src/modelCommentTask.js', import.meta.url), 'utf8')
     .replace(/^import[\s\S]*?;\r?$/gm, '').replace(/^export /gm, '');
-  const context = vm.createContext({ Date, isOwnModel, commentAvailable, commentMaxUses,
+  const context = vm.createContext({ readExcludedDesigns: async () => [], excludedApiDesign: () => false, Date, isOwnModel, commentAvailable, commentMaxUses,
     readDesigns: async () => [{ url: 'https://example.test/indexed', indexedOnly: true, favoriteActive: true }],
     readRuns: async () => [],
     withAutomationBrowser: async () => assert.fail('No debe abrir el navegador') });

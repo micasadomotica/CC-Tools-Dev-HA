@@ -8,7 +8,9 @@ test('lee el cupo sin confundir un texto incompleto con cero', () => {
   assert.deepEqual(parseProjectCapacity('My Projects\n(29/30)'), { used: 29, limit: 30 });
   assert.deepEqual(parseProjectCapacity('Mis proyectos (30/30)'), { used: 30, limit: 30 });
   assert.equal(parseProjectCapacity('My Projects'), null);
-  assert.equal(parseProjectCapacity('My Projects (31/30)'), null);
+  assert.deepEqual(parseProjectCapacity('My Projects (31/30)'), { used: 31, limit: 30 });
+  assert.deepEqual(parseProjectCapacity('My Works\n(7/50)'), { used: 7, limit: 50 });
+  assert.equal(parseProjectCapacity('My Works (7)'), null);
 });
 const state = (tool, used = 0, status = 'available') => ({ ...tool, used, limit: 30, status });
 test('elige la menor ocupación y excluye herramientas llenas, desconocidas y comerciales', () => {
@@ -21,6 +23,7 @@ test('elige la menor ocupación y excluye herramientas llenas, desconocidas y co
 test('registra solo identidades del editor y elimina parámetros de sesión', () => {
   const identity = projectIdentity('https://makenow.crealitycloud.com/makenow/ModelingTools/ProjectEdit/17/abc123?token=private', '17');
   assert.equal(identity.projectId, 'abc123');
+  assert.equal(projectIdentity('https://makenow.crealitycloud.com/makenow/ModelingTools/ProjectEdit/10/-1?templateId=christmas', '10'), null);
   assert.equal(identity.projectUrl, 'https://www.crealitycloud.com/es/makenow/ModelingTools/ProjectEdit/17/abc123');
   assert.equal(projectIdentity('https://www.crealitycloud.com/es/makenow/ModelingTools/ProjectInfoManage/17', '17'), null);
   assert.equal(projectIdentity('https://example.test/makenow/ModelingTools/ProjectEdit/17/abc', '17'), null);
@@ -179,4 +182,22 @@ test('needsFullMakeNowScan exige todas las herramientas y fecha válida', () => 
   assert.equal(needsFullMakeNowScan(storedState(), now.toISOString(), now), false);
   assert.equal(needsFullMakeNowScan(storedState().slice(1), now.toISOString(), now), true);
   assert.equal(needsFullMakeNowScan(storedState(), '', now), true);
+});
+
+test('editor sin proyecto guardado conserva el cupo y lo marca pendiente, sin probar otra herramienta', async () => {
+  let creates = 0;
+  const h = harness(async (_page, tool) => state(tool, 5), async () => { creates++; return { status: 'clicked' }; });
+  const result = await h.run();
+  assert.equal(creates, 1);
+  assert.equal(result.inventory[0].used, 5);
+  assert.equal(result.inventory[0].status, 'unknown');
+  assert.deepEqual(result.newlyFullTools, []);
+});
+
+test('el cupo guardado usa la revalidación final de la creación API', async () => {
+  const h = harness(async (_page, tool) => state(tool, 5), async () => ({ projectId: 'new', capacityBefore: { used: 8, limit: 50 } }));
+  const result = await h.run();
+  assert.equal(result.inventory[0].used, 9);
+  assert.equal(result.inventory[0].limit, 50);
+  assert.deepEqual(result.capacityBefore, { used: 8, limit: 50 });
 });

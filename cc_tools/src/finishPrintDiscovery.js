@@ -1,3 +1,4 @@
+import { apiReadPost as apiPost } from './apiRead.js';
 import { withAutomationBrowser } from './browserManager.js';
 
 export const WORKBENCH_URL = 'https://www.crealitycloud.com/en/workbench-beta/?type=1';
@@ -15,7 +16,13 @@ const GCODE_LIBRARY_PAGE_SIZE = 12;
 const MAX_GCODE_PAGES = 50;
 const DEVICE_DISCOVERY_WAIT_MS = 8000;
 
-export function discoverPrinters() {
+export async function discoverPrinters() {
+  const response = await apiPost(LIMIT_DEVICE_LIST_PATH, {});
+  if (response.ok && Array.isArray(response.result?.limitList)) {
+    const printers = parsePrinterResponse({ code: 0, result: response.result });
+    const count = Number(response.result.deviceCount);
+    if (printers.length === response.result.limitList.length && (!Number.isFinite(count) || count === printers.length)) return printers;
+  }
   return withAutomationBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const deviceListResponse = waitForEndpoint(page, LIMIT_DEVICE_LIST_PATH);
@@ -67,7 +74,7 @@ async function printersFromResponses(response, groupsResponse) {
   ]);
 }
 
-export function discoverGcodeFiles(printer = {}) {
+export async function discoverGcodeFiles(printer = {}) {
   const requestedPrinter = String(printer.name || '').trim();
   const printerInterName = String(printer.printerInterName || '').trim();
   const deviceType = Number(printer.deviceType);
@@ -77,6 +84,18 @@ export function discoverGcodeFiles(printer = {}) {
       'FINISH_PRINT_PRINTER_METADATA_REQUIRED',
       'Actualiza las impresoras y vuelve a seleccionar la impresora.'
     );
+  }
+
+  const library = printer.deviceName ? await apiGcodeLibrary() : null;
+  if (library) {
+    const compatible = [];
+    let complete = true;
+    for (const file of library) {
+      const check = await apiPost('/api/rest/print/cluster/devices/checkGcodePrintDevice', { dn: printer.deviceName, selectedGcodeId: file.id });
+      if (!check.ok || check.result?.printable == null || ![0, 1].includes(Number(check.result?.printable))) { complete = false; break; }
+      if (Number(check.result?.printable) === 1) compatible.push(file);
+    }
+    if (complete) return compatible;
   }
 
   return withAutomationBrowser({}, async (context) => {
@@ -207,7 +226,9 @@ function normalizePrinterModel(value) {
   return String(value || '').trim().toLowerCase().replace(/^creality\s+/, '').replace(/\s+/g, ' ');
 }
 
-export function discoverGcodeLibrary() {
+export async function discoverGcodeLibrary() {
+  const files = await apiGcodeLibrary();
+  if (files) return files;
   return withAutomationBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const authenticationHeadersPromise = waitForAuthenticationHeaders(page);
@@ -656,4 +677,26 @@ function discoveryError(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
+}
+
+async function apiGcodeLibrary() {
+  const payloads = [];
+  let receivedRows = 0;
+  const seenPages = new Set();
+  const signal = AbortSignal.timeout(60000);
+  for (let page = 1; page <= MAX_GCODE_PAGES; page++) {
+    const response = await apiPost(GCODE_OWNER_LIST_PATH, buildGcodeLibraryPayload(page), { signal });
+    if (!response.ok || !Array.isArray(response.result?.list)) return null;
+    if (parseGcodeRecords([{ code: 0, result: response.result }]).length !== response.result.list.length) return null;
+    const signature = JSON.stringify(response.result.list);
+    if (response.result.list.length && seenPages.has(signature)) return null;
+    seenPages.add(signature);
+    payloads.push({ code: 0, result: response.result });
+    receivedRows += response.result.list.length;
+    const count = Number(response.result.count ?? Number.NaN);
+    if (Number.isFinite(count) && count < receivedRows) return null;
+    if (Number.isFinite(count) && receivedRows < count && response.result.list.length < GCODE_LIBRARY_PAGE_SIZE) return null;
+    if (response.result.list.length < GCODE_LIBRARY_PAGE_SIZE || (Number.isFinite(count) && receivedRows >= count)) return parseGcodeRecords(payloads);
+  }
+  return null;
 }

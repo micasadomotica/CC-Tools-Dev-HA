@@ -1,3 +1,6 @@
+import { releaseConfirmedPrintTracking } from './printTracking.js';
+import { parsePrintRecord } from './finishPrintExecution.js';
+import { captureRememberedApiAccount } from './apiSessionRecovery.js';
 import { rateProfileCandidates } from './rateProfileSelection.js';
 import { dailyProgress, reconcileDailyPlans } from './dailyProgress.js';
 import { designCleanupRoutes } from './designCleanupRoutes.js';
@@ -43,7 +46,7 @@ import { browserChallengeState, challengeEvents } from './browserChallenge.js';
 import { browserDiagnosticJournal } from './browserDiagnosticJournal.js';
 import { buildHealthMetrics } from './healthMetrics.js';
 import { mergePointsState, readPointsSummary } from './pointsCounter.js';
-import { discover3mfProjects, discoverGcodeFiles, discoverGcodeLibrary, discoverPrinters } from './finishPrintDiscovery.js';
+import { discoverGcodeFiles, discoverGcodeLibrary, discoverPrinters } from './finishPrintDiscovery.js';
 import { controlPrinter, readPrinterStatuses } from './finishPrintStatus.js';
 import {
   recoverStalePendingFinishPrint,
@@ -53,9 +56,8 @@ import {
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
-import { gen2PrinterProfiles, rateProfilePrinter } from './rateProfilePrinter.js';
-import { normalizeRatingComments } from './rateProfileComments.js';
-import { startRateProfileMonitor, stopRateProfileMonitor } from './rateProfileMonitor.js';
+import { rateProfilePrinter } from './rateProfilePrinter.js';
+import { stopRateProfileMonitor } from './rateProfileMonitor.js';
 import { readFavoriteProfile } from './crealityFavoriteProfile.js';
 import { favoriteFollowing } from './favoriteFollowing.js';
 import { DEFAULT_FAVORITE_PROFILES, normalizeFavoriteProfiles, parseFavoriteProfileUrl } from './favoriteProfiles.js';
@@ -509,6 +511,7 @@ app.post('/api/tasks/finish-print/discover-files', async (req, res) => {
     const files = await discoverGcodeFiles({
       name: String(req.body?.printerName || '').trim(),
       printerInterName: String(req.body?.printerInterName || '').trim(),
+      deviceName: String(req.body?.deviceName || '').trim(),
       deviceType: req.body?.deviceType
     });
     res.json({ ok: true, files });
@@ -517,17 +520,8 @@ app.post('/api/tasks/finish-print/discover-files', async (req, res) => {
   }
 });
 
-app.post('/api/tasks/finish-print/discover-3mf', async (req, res) => {
-  try {
-    const projects = await discover3mfProjects({
-      name: String(req.body?.printerName || '').trim(),
-      printerInterName: String(req.body?.printerInterName || '').trim(),
-      model: String(req.body?.printerModel || '').trim()
-    });
-    res.json({ ok: true, projects });
-  } catch (error) {
-    res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
-  }
+app.post('/api/tasks/finish-print/discover-3mf', (_req, res) => {
+  res.status(410).json({ ok: false, error: 'FINISH_PRINT_3MF_DISABLED', message: 'La impresión de proyectos 3MF se ha retirado. Utiliza G-code.' });
 });
 
 app.post('/api/tasks/finish-print/discover-library', async (req, res) => {
@@ -571,7 +565,8 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
         || pending.printerName === status.printerName
       ));
       if (status.pending) {
-        status.canStop = !status.preparing && status.connected !== false && Boolean(status.telemetryId)
+        if (!pending.deviceName && status.deviceName) { pending.deviceName = status.deviceName; changed = true; }
+        status.canStop = status.controlIdentityConfirmed !== false && !status.preparing && status.connected !== false && Boolean(status.telemetryId)
           && (pending.file?.kind !== '3mf' || status.canStop);
         if (!status.gcodeName) status.gcodeName = pending.file?.name || '';
       }
@@ -598,8 +593,7 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
   try {
     const config = await readConfig();
     if (action === 'kill') {
-      const task = config.tasks.finishPrint;
-      const pending = task.pendingVerification;
+      const pending = config.tasks.finishPrint.pendingVerification;
       if ((!pending?.printId && !pending?.taskId) || (pending.printerName && pending.printerName !== printerName)) {
         return res.status(409).json({
           ok: false,
@@ -607,12 +601,21 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
           message: 'No hay ningún proceso pendiente de esta impresora que se pueda eliminar.'
         });
       }
+      const profile = normalizeFinishPrintProfiles(config.tasks.finishPrint).find(item => item.id === pending.printerProfileId || item.printerName === pending.printerName);
+      const released = await releaseConfirmedPrintTracking({ ...pending, deviceName: pending.deviceName || profile?.printerDeviceName || '' }, {
+        userId: String(config.crealityProfile?.userId || ''), parseRecord: parsePrintRecord
+      });
+      const latestConfig = await readConfig();
+      if (String(latestConfig.crealityProfile?.userId || '') !== String(config.crealityProfile?.userId || '') || latestConfig.tasks.finishPrint.pendingVerification?.printId !== pending.printId || latestConfig.tasks.finishPrint.pendingVerification?.taskId !== pending.taskId) {
+        return res.status(409).json({ ok: false, error: 'FINISH_PRINT_PROCESS_CHANGED', message: 'El seguimiento ha cambiado. Actualiza Mis impresoras.' });
+      }
+      const task = latestConfig.tasks.finishPrint;
       const finishedAt = new Date().toISOString();
       task.pendingVerification = null;
       task.lastRunAt = finishedAt;
       task.lastStatus = 'failed';
       task.lastMessage = `Proceso de impresión eliminado manualmente: ${pending.file?.name || pending.printId}.`;
-      await writeConfig(config);
+      await writeConfig(latestConfig);
       await appendRun({
         taskId: 'finishPrint',
         source: 'manual',
@@ -621,6 +624,9 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
         finishedAt,
         details: {
           controlAction: 'kill',
+          printRecord: released.printRecord,
+          releasedIntent: released.releasedIntent,
+          rewardVerification: { status: 'unverified' },
           printerName,
           printId: pending.printId,
           releasedPending: true,
@@ -635,41 +641,14 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
       action,
       knownPrinters: finishPrintKnownPrinters(profiles, config.tasks.finishPrint)
     });
-    const pending = config.tasks.finishPrint.pendingVerification;
-    let releasedPending = false;
-    if (action === 'stop' && pending?.printId && (
-      pending.printId === result.printId || pending.printerName === result.printerName
-    )) {
-      config.tasks.finishPrint.pendingVerification = null;
-      config.tasks.finishPrint.lastRunAt = new Date().toISOString();
-      config.tasks.finishPrint.lastStatus = 'failed';
-      config.tasks.finishPrint.lastMessage = `Impresión detenida manualmente: ${pending.file?.name || result.printId || result.printerName}.`;
-      releasedPending = true;
-      await writeConfig(config);
-      await appendRun({
-        taskId: 'finishPrint',
-        source: 'manual',
-        status: 'failed',
-        message: config.tasks.finishPrint.lastMessage,
-        finishedAt: config.tasks.finishPrint.lastRunAt,
-        details: {
-          controlAction: 'stop',
-          printerName: result.printerName,
-          printId: result.printId,
-          stateBefore: result.stateBefore,
-          stateBeforeLabel: result.stateBeforeLabel,
-          controlResponses: result.responses,
-          releasedPending: true,
-          file: pending.file || {}
-        }
-      });
-    }
+    // The monitor releases tracking only after this exact job is terminal.
+    const releasedPending = false;
     if (action === 'stop' && !releasedPending) {
       await appendRun({
         taskId: 'finishPrint',
         source: 'manual',
         status: 'failed',
-        message: `Impresión detenida manualmente en ${result.printerName}.`,
+        message: `Orden de parada enviada a ${result.printerName}; finalización pendiente de comprobar.`,
         finishedAt: new Date().toISOString(),
         details: {
           controlAction: 'stop',
@@ -894,6 +873,7 @@ app.patch('/api/config', async (req, res) => {
       ...(config.crealitySession || {}),
       autoLoginEnabled: input.session.autoLoginEnabled === true
     };
+    if (!config.crealitySession.autoLoginEnabled) await captureRememberedApiAccount(null, false);
     for (const task of Object.values(config.tasks)) {
       task.timezone = timezone;
     }
@@ -922,9 +902,6 @@ app.patch('/api/config', async (req, res) => {
     config.telegram.notifyOnMakeNow = input.telegram.notifyOnMakeNow !== false;
     config.telegram.notifyOnMakeNowError = input.telegram.notifyOnMakeNowError !== false;
     config.telegram.notifyOnMakeNowToolFull = input.telegram.notifyOnMakeNowToolFull !== false;
-    config.telegram.notifyOnRateMake = input.telegram.notifyOnRateMake !== false;
-    config.telegram.notifyOnRateMakeError = input.telegram.notifyOnRateMakeError !== false;
-    config.telegram.notifyOnRateMakeWarning = input.telegram.notifyOnRateMakeWarning !== false;
     config.telegram.notifyOnDesignCompleted = input.telegram.notifyOnDesignCompleted !== false;
     config.telegram.notifyOnModelBoost = input.telegram.notifyOnModelBoost !== false;
     config.telegram.notifyOnModelBoostError = input.telegram.notifyOnModelBoostError !== false;
@@ -1093,23 +1070,7 @@ app.patch('/api/config', async (req, res) => {
     task.nextRunAt = task.enabled ? scheduleNextRun(task) : '';
   }
 
-  if (input.rateMake) {
-    const task = config.tasks.rateMake;
-    task.windowStart = validClock(input.rateMake.windowStart, task.windowStart);
-    task.windowEnd = validClock(input.rateMake.windowEnd, task.windowEnd);
-    task.timezone = config.timezone || 'Europe/Madrid';
-    task.dailyLimit = 2;
-    if (input.rateMake.printerProfileId !== undefined) {
-      // Only a gen2 printer saved in «Mis impresoras» can be chosen.
-      const requested = String(input.rateMake.printerProfileId || '').trim();
-      task.printerProfileId = gen2PrinterProfiles(config).some((profile) => profile.id === requested) ? requested : '';
-    }
-    if (input.rateMake.ratingScore !== undefined) task.ratingScore = clamp(Number(input.rateMake.ratingScore), 1, 5, 5);
-    if (Array.isArray(input.rateMake.ratingComments)) task.ratingComments = normalizeRatingComments(input.rateMake.ratingComments, task.ratingComments);
-    // The schedule needs a gen2 printer to print the profiles on.
-    if (input.rateMake.enabled !== undefined) task.enabled = Boolean(input.rateMake.enabled) && Boolean(rateProfilePrinter(config));
-    task.nextRunAt = task.enabled ? scheduleNextRun(task) : '';
-  }
+  // Rating preferences are retained while this feature is suspended.
 
   if (input.modelBoosts) {
     const task = config.tasks.modelBoosts;
@@ -1179,6 +1140,7 @@ app.patch('/api/config', async (req, res) => {
 
   await writeConfig(config);
   if (reconcileDailyPlans(config, await readRuns())) await writeConfig(config);
+  if (input.session && !config.crealitySession.autoLoginEnabled) await captureRememberedApiAccount(null, false);
   if (setupCompletedNow) {
     queueFavoriteProfilesFullRefresh(normalizeFavoriteProfiles(config.crealityFavorites), { source: 'schedule' })
       .catch((error) => console.error('[favorites] initial refresh:', error.message));
@@ -1583,7 +1545,6 @@ await recoverStalePendingFinishPrint();
 if (!shutdown.isStopping()) {
   startScheduler();
   startFinishPrintMonitor();
-  startRateProfileMonitor(runTaskNow);
   startFavoriteModelIndex();
   startDesignMetadataRepair();
   server.listen(port, host, () => {

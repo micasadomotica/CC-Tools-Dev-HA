@@ -28,6 +28,7 @@ function harness(code = 'TASK_EXECUTION_TIMEOUT') {
     error.technical = 'Navigation timeout al abrir Creality Cloud.';
   }
   const context = vm.createContext({
+    refreshPointsFromApi: async () => ({ status: 'unavailable' }),
     challengeClock: () => 0, browserChallengeState: () => ({ active: false }),
     assertMigrationReviewed,
     withBrowserTrace,

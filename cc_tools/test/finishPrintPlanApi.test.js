@@ -56,6 +56,25 @@ test('the real server reprograms from account rewards, preserving G-code despite
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.ok(ready, logs);
+    // Retired entry points remain blocked even for clients using the old UI.
+    const retiredDiscovery = await fetch(baseUrl + '/api/tasks/finish-print/discover-3mf', { method: 'POST' });
+    assert.equal(retiredDiscovery.status, 410);
+    assert.equal((await retiredDiscovery.json()).error, 'FINISH_PRINT_3MF_DISABLED');
+    const retiredRating = await fetch(baseUrl + '/api/tasks/ratemake/run', { method: 'POST' });
+    assert.equal(retiredRating.status, 409);
+    assert.equal((await retiredRating.json()).error, 'RATE_PROFILE_DISABLED');
+    const beforeRating = await fetch(baseUrl + '/api/status').then(r => r.json());
+    const ratingChange = await fetch(baseUrl + '/api/config', { method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        rateMake: { enabled: true, ratingComments: [{ id: 'injected', text: 'Replace saved comments' }] },
+        telegram: { ...beforeRating.config.telegram, notifyOnRateMake: false,
+          notifyOnRateMakeError: false, notifyOnRateMakeWarning: false }
+      }) }).then(r => r.json());
+    assert.equal(ratingChange.config.tasks.rateMake.enabled, false);
+    assert.deepEqual(ratingChange.config.tasks.rateMake.ratingComments, beforeRating.config.tasks.rateMake.ratingComments);
+    for (const key of ['notifyOnRateMake', 'notifyOnRateMakeError', 'notifyOnRateMakeWarning']) {
+      assert.equal(ratingChange.config.telegram[key], beforeRating.config.telegram[key]);
+    }
     const response = await fetch(baseUrl + '/api/config', { method: 'PATCH',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ finishPrint: {
         enabled: true, printerProfiles: [{ id: 'hab', printerName: 'HAb - Ender-3', printerDeviceName: 'test-device',

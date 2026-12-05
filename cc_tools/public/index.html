@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CC Tools Dev</title>
     <link rel="icon" type="image/png" href="/assets/app-icon.png">
-    <link rel="stylesheet" href="/assets/styles.css?v=1.0.76">
-    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.76">
+    <link rel="stylesheet" href="/assets/styles.css?v=1.0.77">
+    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.77">
   </head>
   <body>
     <aside id="security-challenge-banner" class="security-challenge-banner" role="status" hidden>
@@ -244,7 +244,7 @@
           <span id="uploads-daily-badge" class="daily-badge" title="Progreso confirmado en Upload Models">0/5</span>
           <button id="open-uploads-config" class="corner-config" type="button" title="Configuración de Subir diseños" aria-label="Configuración de Subir diseños"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z"/></svg></button>
         </article>
-        <article id="ratemake-card" class="tool-card">
+        <article id="ratemake-card" class="tool-card" data-retired-feature hidden>
           <div class="tool-card-content">
             <h2 class="tool-title"><svg class="tool-title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span>Valorar perfil impresión</span></h2>
             <p>Imprime un perfil de impresión publicado en tu impresora y valóralo al terminar para la recompensa diaria de Add Make. Cada perfil solo se puede valorar una vez.</p>
@@ -520,11 +520,11 @@
                   <input id="notify-upload-design-error" type="checkbox">
                   <span>Cuando falle "Subir un diseño"</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option" data-retired-feature hidden>
                   <input id="notify-ratemake" type="checkbox">
                   <span>Cuando se lance o valore un perfil de impresión</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option" data-retired-feature hidden>
                   <input id="notify-ratemake-error" type="checkbox">
                   <span>Cuando falle "Valorar perfil impresión"</span>
                 </label>
@@ -555,7 +555,7 @@
                   <span>Cuando una herramienta de MakeNow se llene</span>
                 </label>
                 <span class="notification-option-placeholder" aria-hidden="true"></span>
-                <label class="check-option">
+                <label class="check-option" data-retired-feature hidden>
                   <input id="notify-ratemake-warning" type="checkbox">
                   <span>Cuando no queden perfiles por valorar o se agoten los laminados acelerados</span>
                 </label>
@@ -1094,7 +1094,7 @@
       </form>
     </div>
 
-    <dialog id="ratemake-profile-check-dialog" class="modal-card" aria-labelledby="ratemake-profile-check-title" aria-describedby="ratemake-profile-check-summary ratemake-profile-check-estimate ratemake-profile-check-help">
+    <dialog id="ratemake-profile-check-dialog" class="modal-card" data-retired-feature aria-labelledby="ratemake-profile-check-title" aria-describedby="ratemake-profile-check-summary ratemake-profile-check-estimate ratemake-profile-check-help">
       <form method="dialog">
         <h2 id="ratemake-profile-check-title">Diseños pendientes de comprobar</h2>
         <p id="ratemake-profile-check-summary"></p>
@@ -1109,7 +1109,7 @@
       </form>
     </dialog>
 
-    <div id="ratemake-config-modal" class="modal" hidden>
+    <div id="ratemake-config-modal" class="modal" data-retired-feature hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="ratemake-config-title">
         <div class="panel-heading">
           <div>
@@ -1183,7 +1183,8 @@
           </div>
           <button id="close-makenow-config" class="icon-button" type="button" aria-label="Cerrar">×</button>
         </div>
-        <p class="muted">Elige la herramienta con menos proyectos y espacio disponible usando los cupos guardados, y solo comprueba esa herramienta antes de crear el proyecto. Los cupos de todas se consultan si no hay datos, si tienen más de 7 días, si ninguna tiene espacio o al pulsar <strong>Actualizar cupos</strong>. Una herramienta llena se avisa por Telegram y no se usa hasta que tenga espacio. Excluye AI Create Lab, Fanforge-Football y FlexiToys. No genera, finaliza ni elimina proyectos. Si la recompensa ya está completada, no abre otro proyecto.</p>
+        <p class="muted">Elige la herramienta con menos proyectos y espacio disponible usando los cupos guardados, y solo comprueba esa herramienta antes de crear el proyecto. Los cupos de todas se consultan si no hay datos, si tienen más de 7 días, si ninguna tiene espacio o al pulsar <strong>Actualizar cupos</strong>. Una herramienta llena se avisa por Telegram y no se usa hasta que tenga espacio. Consulta los cupos y crea proyectos vacíos por API, con Chromium como respaldo antes del envío. Las plantillas de SnapForm, MagicRelief y ClickerMaker comparten el cupo de su herramienta. Conserva las exclusiones de AI Create Lab, Fanforge-Football y FlexiToys; las herramientas nuevas no se activan automáticamente. No genera, finaliza ni elimina proyectos. Un envío sin confirmar requiere revisión antes de crear otro. Si la recompensa ya está completada, no abre otro proyecto.</p>
+        <p><a href="https://www.crealitycloud.com/es/makenow/ModelingTools/Templates" target="_blank" rel="noopener noreferrer">Ver las plantillas actuales de MakeNow</a></p>
         <details><summary>Cupos y proyectos registrados para este perfil CC</summary><div id="makenow-project-inventory" class="muted">Se consultarán al ejecutar.</div></details>
         <div class="form-grid tool-config-grid">
           <label>
@@ -1413,7 +1414,7 @@ SUBIR: Si</pre>
       </div>
     </div>
 
-    <script src="/assets/upload-designs.js?v=1.0.76" type="module"></script>
-    <script src="/assets/app.js?v=1.0.76" type="module"></script>
+    <script src="/assets/upload-designs.js?v=1.0.77" type="module"></script>
+    <script src="/assets/app.js?v=1.0.77" type="module"></script>
   </body>
 </html>

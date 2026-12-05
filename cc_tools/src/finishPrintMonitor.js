@@ -1,3 +1,4 @@
+import { finishPrintIntent } from './apiPrintIntents.js';
 import { verifyVirtualPrint } from './finishPrintExecution.js';
 import { applyRewardResult } from './dailyProgress.js';
 import { mergePointsState } from './pointsCounter.js';
@@ -72,7 +73,8 @@ export async function checkPendingFinishPrint() {
     const result = await verifyVirtualPrint({
       printId: pending.printId,
       taskId: pending.taskId,
-      deviceName: pending.deviceName,
+      deviceName: pending.deviceName || finishPrintProfileForPending(config.tasks.finishPrint, pending)?.printerDeviceName,
+      startedAt: pending.startedAt,
       gcodeId: pending.file?.kind === '3mf' ? '' : pending.file?.id,
       rewardBefore: pending.rewardBefore,
       timezone: pending.timezone
@@ -149,6 +151,7 @@ export async function checkPendingFinishPrint() {
     const points = result.rewardVerification?.after?.pointsSummary;
     if (points) freshConfig.points = mergePointsState(freshConfig.points, points);
     await writeConfig(freshConfig);
+    await settleFinishedIntent(freshConfig, current, result.printRecord);
     await appendRun({
       taskId: 'finishPrint',
       source: current.source || 'schedule',
@@ -266,6 +269,7 @@ async function finalizeFailedPrint(config, pending, result) {
   config.tasks.finishPrint.lastStatus = 'failed';
   config.tasks.finishPrint.lastMessage = `La impresión ${file.name || 'G-code'} terminó en ${state.toLowerCase()}; se liberó el bloqueo.`;
   await writeConfig(config);
+  await settleFinishedIntent(config, pending, result.printRecord);
   await appendRun({
     taskId: 'finishPrint',
     source: pending.source || 'schedule',
@@ -331,6 +335,7 @@ async function finalizeCompletedWithoutVerifiedReward(config, pending, result) {
   const points = rewardVerification.after?.pointsSummary;
   if (points) config.points = mergePointsState(config.points, points);
   await writeConfig(config);
+  await settleFinishedIntent(config, pending, result.printRecord);
   await appendRun({
     taskId: 'finishPrint',
     source: pending.source || 'schedule',
@@ -425,4 +430,11 @@ function normalizePrintTimestamp(value) {
   const timestamp = Math.max(0, Number(value) || 0);
   if (!timestamp) return 0;
   return timestamp >= 1e12 ? timestamp / 1000 : timestamp;
+}
+
+async function settleFinishedIntent(config, pending, record) {
+  if (!config.crealityProfile?.userId || record?.printId !== pending.printId || (!record?.completed && !record?.failed)) return;
+  const device = pending.deviceName || finishPrintProfileForPending(config.tasks.finishPrint, pending)?.printerDeviceName;
+  try { await finishPrintIntent(String(config.crealityProfile.userId), device, pending.printId); }
+  catch (error) { console.error('[finish-print-intent]', error.code || 'SETTLEMENT_FAILED'); }
 }

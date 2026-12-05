@@ -1,0 +1,77 @@
+CC Tools Dev 1.0.77 - Prueba de los ocho bloques
+
+ESTADO
+Versión 1.0.77 sobre 1.0.76. La publicación no instala ni actualiza tu Home Assistant.
+La creación de proyectos, los comentarios, los canjes y las impresiones se han
+probado con respuestas simuladas; la validación real corresponde a la prueba en HA.
+
+CONTENIDO
+- Sesión API común, recuperación y detección de Cloudflare; Chromium de respaldo.
+- Consultas de puntos, tareas, favoritos, catálogo, impresoras, G-code y pedidos.
+- Descubrimiento, likes, colecciones, boosts y comentarios por API; conserva
+  exclusiones, prioridad de favoritos y verificaciones de recompensa.
+- Impresión G-code por API y correcciones de TitoTB 1.0.55.
+- Canje por API con verificación de identidad, precio, región y pedido.
+- MakeNow por API: proyectos vacíos, cupos por herramienta y respaldo actualizado.
+- Impresión 3MF retirada y valoración de perfiles suspendida con sus avisos ocultos.
+  Sus datos anteriores se conservan. Subir diseños 3MF sigue disponible.
+
+ELEGIR EL PAQUETE
+source.zip: copia revisada del repositorio. Mantiene image: ghcr.io/... en config.yaml.
+Para instalar como app local usa local-build.zip, que construye la imagen localmente.
+Para actualizar la instalación del repositorio con sus datos e identidad, crea un
+backup y actualiza CC Tools Dev desde Home Assistant cuando aparezca 1.0.77.
+No cambies la URL del repositorio ni el slug. No desinstales la app.
+
+local-build.zip: contiene cc_tools sin la clave image, para que Supervisor construya
+el Dockerfile. No contiene sesiones, configuraciones privadas, datos ni node_modules.
+Una app local tiene una identidad distinta a la app del repositorio: instalar este
+ZIP no actualiza la instalación del repositorio ni importa sus datos automáticamente.
+Si utilizas la app del repositorio, actualízala desde Home Assistant para conservar
+la misma instalación. No desinstales tu app actual.
+
+PRUEBA COMO APP LOCAL
+1. Si ya utilizas local_cc_tools, espera a que acaben sus tareas, detén la app y crea
+   un backup completo. Guarda la versión anterior de /addons/cc_tools.
+2. Extrae cc_tools en /addons/cc_tools. No copies nada a /data ni a .storage.
+3. Recarga la tienda de apps y actualiza o reconstruye la app local.
+4. Si creas una instalación local nueva, mantén detenida cualquier otra app que use
+   la misma cuenta. Asigna un puerto libre si 8088 pertenece a otra instalación.
+5. Comprueba el arranque y que la interfaz muestra 1.0.77.
+
+COMPROBACIONES EN HOME ASSISTANT
+- Antes de activar la programación, revisa perfil CC, favoritos, exclusiones,
+  horarios, comentarios, biblioteca y cantidades de G-code.
+- Verifica que los datos antiguos de 3MF no se han perdido y que no aparecen como
+  archivos imprimibles. Valorar perfil impresión y sus avisos deben estar ocultos.
+- Actualiza perfil, puntos y progreso; compara el saldo y las tareas con la web.
+- Actualiza los cupos de MakeNow: esa consulta no crea proyectos.
+- Prueba las acciones de una en una y revisa el canal API/Chromium y su recompensa.
+- La prueba de impresión debe hacerse con la impresora supervisada y un G-code
+  conocido. Comprueba que solo hay un envío y que se mantiene el seguimiento.
+- Un canje real gasta puntos: elige explícitamente el producto antes de ejecutarlo.
+- Un proyecto MakeNow debe aparecer como vacío; abrirlo no demuestra por sí solo
+  que se haya acreditado la recompensa diaria.
+- Si aparece un envío pendiente de comprobar, consulta el estado en Creality Cloud.
+  No borres los registros api-*-intents ni repitas la acción para intentar desbloquearla.
+
+DATOS Y VUELTA ATRÁS
+La actualización en la misma instalación conserva /data y /media. Los registros
+api-design-intents, api-print-intents y api-shop-intents forman parte de los datos
+persistentes; no son caché. Los ajustes suspendidos están en retiredFeatures.
+Para volver a 1.0.76 utiliza el backup anterior y revisa primero las acciones que
+pudieron ejecutarse después de crearlo; restaurar un backup no deshace acciones
+realizadas en Creality Cloud ni una impresión física.
+
+VALIDACIÓN LOCAL - 5 de diciembre de 2026
+- Suite general: 950 pruebas superadas, una omitida por requerir Linux, cero fallos.
+- Migración, incluida la nueva comprobación de conservación de registros API:
+  48 pruebas superadas, una omitida por requerir Linux, cero fallos.
+  Este grupo se solapa con la suite general; no se suman los recuentos.
+- Navegador: 47 pruebas superadas en ejecución conjunta, cero fallos.
+- Sintaxis: 113 archivos JavaScript comprobados; run.sh conserva finales LF.
+- Corregido el límite global demasiado corto de la prueba de progreso MakeNow;
+  se mantienen límites independientes para encontrar elementos inexistentes.
+- Sin Docker disponible en este equipo: compilación amd64/aarch64 y pruebas de
+  integración Docker pendientes. El flujo de CI del repositorio las incluye.
+- Sin instalación en HA ni envíos reales a impresoras, comentarios, tienda o MakeNow.

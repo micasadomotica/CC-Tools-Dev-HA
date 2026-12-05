@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { MAKENOW_TOOLS, selectAndCreateMakeNowProject, acceptMakeNowFeatureNotice } from '../src/makeNowProjects.js';
+import { MAKENOW_TOOLS, selectAndCreateMakeNowProject, acceptMakeNowFeatureNotice, inspectMakeNowToolBrowser, createMakeNowProjectBrowser } from '../src/makeNowProjects.js';
 
 let browser;
 before(async () => { browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) }); });
@@ -116,3 +116,56 @@ test('no acepta un Agree de otro popup ni un aviso sin los controles esperados',
     await assert.rejects(acceptMakeNowFeatureNotice(page), { code: 'MAKENOW_AI_NOTICE_BLOCKED' });
   } finally { await page.close(); }
 });
+
+// Current guide -> My Works -> list -> back -> Create Custom flow, observed 2026-12-05.
+async function withModernTool({ used = 7, limit = 50, saved = true, disabled = false } = {}, callback) {
+  const page = await browser.newPage();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'www.crealitycloud.com') return route.fulfill({ contentType: 'text/html', body: '<iframe id="makenowIframe" src="https://makenow.crealitycloud.com/makenow/ModelingTools/Home"></iframe>' });
+    if (url.hostname !== 'makenow.crealitycloud.com') return route.abort();
+    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body><button onclick="guide()">SnapForm</button><script>
+      function guide() {
+        history.replaceState({}, '', '/makenow/ModelingTools/ProjectEdit/10/-1');
+        document.body.innerHTML = '<h1>SnapForm</h1><button id="custom" ${disabled ? 'disabled' : ''}>plus Create Custom</button><button id="works">folder-open My Works (${used})</button><button id="generate">Make Your Own</button>';
+        document.getElementById('works').onclick = () => {
+          history.replaceState({}, '', '/makenow/ModelingTools/ProjectInfoManage/10');
+          document.body.innerHTML = '<button onclick="guide()">arrow-left SnapForm</button><div class="container-Loading">Loading...</div><span class="project-num-main"><span class="title">My Works</span><span class="count">(0/50)</span></span>';
+          setTimeout(() => { document.querySelector('.count').textContent = '(${used}/${limit})'; document.querySelector('.container-Loading').remove(); }, 800);
+        };
+        document.getElementById('custom').onclick = () => {
+          window.created = (window.created || 0) + 1;
+          history.replaceState({}, '', '/makenow/ModelingTools/ProjectEdit/10/${saved ? 'saved-project' : '-1'}');
+          document.body.innerHTML = '<h1>Blank editor</h1><button>Generate Now</button>';
+        };
+        document.getElementById('generate').onclick = () => { window.generated = true; };
+      }
+    </script>` });
+  });
+  try { await callback(page); } finally { await page.close(); }
+}
+
+test('My Works lee el cupo real, vuelve a Create Custom y no pulsa generar', async () => withModernTool({}, async page => {
+  const tool = MAKENOW_TOOLS.find(tool => tool.id === '10');
+  const state = await inspectMakeNowToolBrowser(page, tool);
+  assert.equal(state.used, 7); assert.equal(state.limit, 50); assert.equal(state.creationAction, 'custom');
+  const project = await createMakeNowProjectBrowser(page, state, { record: () => {}, reserveAttempt: async () => ({ attemptId: 'modern' }) });
+  assert.equal(project.projectId, 'saved-project');
+  const frame = page.frames().find(frame => frame.url().includes('makenow.crealitycloud.com'));
+  assert.equal(await frame.evaluate(() => window.created), 1); assert.equal(await frame.evaluate(() => window.generated), undefined);
+}));
+
+test('My Works lleno o con Create Custom deshabilitado no permite crear', async () => {
+  for (const fixture of [{ used: 50 }, { disabled: true }]) await withModernTool(fixture, async page => {
+    const state = await inspectMakeNowToolBrowser(page, MAKENOW_TOOLS.find(tool => tool.id === '10'));
+    assert.equal(state.status, fixture.disabled ? 'restricted' : 'full');
+  });
+});
+
+test('abrir el editor -1 no registra un proyecto guardado', async () => withModernTool({ saved: false }, async page => {
+  const state = await inspectMakeNowToolBrowser(page, MAKENOW_TOOLS.find(tool => tool.id === '10'));
+  const updates = [];
+  const project = await createMakeNowProjectBrowser(page, state, { record: () => {}, reserveAttempt: async () => ({ attemptId: 'draft' }), updateAttempt: async (_a, patch) => updates.push(patch) });
+  assert.equal(project.projectId, undefined); assert.equal(project.status, 'clicked');
+  assert.equal(updates.some(patch => patch.status === 'created'), false);
+}));

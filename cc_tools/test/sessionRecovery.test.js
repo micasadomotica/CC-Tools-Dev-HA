@@ -43,6 +43,8 @@ function harness({ mode = '', authenticated = false, userId = '', accounts, expi
     normalizeCaughtError: error => error,
     launchFixture: async () => { calls.launched++; return fixtureContext; },
     checkFixture: async () => ({ ...sessionCheckOutcome(authenticated ? 'authenticated' : 'unknown'), userId }),
+    tryApiSession: async () => ({ authenticated: false, reason: 'NO_SESSION' }),
+    apiResultError: result => Object.assign(new Error(result.reason), { code: result.reason }),
     confirmAuthenticatedSession: async () => { calls.confirmed++; return { authenticated: true }; }
   });
   const source = fs.readFileSync(new URL('../src/browserManager.js', import.meta.url), 'utf8')
@@ -248,6 +250,8 @@ function workbenchWithoutRedirect({ loginButton = true, userId = 'configured' } 
       if (!loggedIn) throw Object.assign(new Error('La sesión de Creality Cloud ha caducado o no está iniciada.'), { code: 'LOGIN_REQUIRED' });
       return { ...sessionCheckOutcome('authenticated'), userId };
     },
+    tryApiSession: async () => ({ authenticated: false, reason: 'NO_SESSION' }),
+    apiResultError: result => Object.assign(new Error(result.reason), { code: result.reason }),
     confirmAuthenticatedSession: async () => { calls.confirmed++; return { authenticated: true }; }
   });
   const source = fs.readFileSync(new URL('../src/browserManager.js', import.meta.url), 'utf8')
@@ -288,4 +292,20 @@ test('con la sesión ya iniciada no abre el acceso', async () => {
   assert.equal(result.authenticated, true);
   assert.equal(h.calls.clicked, 0);
   assert.deepEqual(h.calls.visited, [h.appUrl]);
+});
+
+test('sesión API válida verifica sin abrir Chromium', async () => {
+  const h = harness();
+  h.context.tryApiSession = async () => ({ authenticated: true, userId: '123' });
+  assert.equal((await h.context.verifyPersistedSession()).channel, 'api');
+  assert.equal((await h.context.attemptRememberedSessionLogin()).channel, 'api');
+  assert.equal(h.calls.launched, 0);
+  assert.equal(h.calls.confirmed, 2);
+});
+test('Cloudflare API conserva el diagnóstico si Chromium no confirma la sesión', async () => {
+  const h = harness();
+  h.context.tryApiSession = async () => ({ authenticated: false, reason: 'SECURITY_CHALLENGE' });
+  await assert.rejects(h.context.verifyPersistedSession(), { code: 'SECURITY_CHALLENGE' });
+  assert.equal(h.calls.launched, 1);
+  assert.equal(h.calls.confirmed, 0);
 });

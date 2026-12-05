@@ -1,3 +1,4 @@
+import { dailyPrintRewardCount, mergePointTransactions } from './pointsCounter.js';
 import { scheduleNextRun } from './timeWindow.js';
 import { normalizeFinishPrintProfiles, syncActiveFinishPrintProfile, activateNextFinishPrintProfile } from './finishPrintProfiles.js';
 import { countCreditedFinishPrintRun } from './finishPrintSelection.js';
@@ -83,13 +84,13 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   // local time, so the same credit can be stored twice, a whole number of hours
   // apart (e.g. 10:47:11 and 11:47:11). Count those copies once.
   const seenCredits = new Set();
-  for (const transaction of config.points?.transactions || []) {
+  for (const transaction of mergePointTransactions(config.points?.transactions || [], [])) {
     if (transaction.date !== today || !(transaction.amount > 0)) continue;
     const title = String(transaction.sourceType || '').toLowerCase();
     const key = Object.keys(REWARD_TITLES).find(id => REWARD_TITLES[id].toLowerCase() === title);
     const minuteSecond = /^\d{1,2}:(\d{2}:\d{2})$/.exec(String(transaction.time || ''))?.[1];
     if (key && minuteSecond) {
-      const creditKey = `${key}|${transaction.amount}|${minuteSecond}`;
+      const creditKey = transaction.id ? `id:${transaction.id}` : `${key}|${transaction.amount}|${minuteSecond}`;
       if (seenCredits.has(creditKey)) continue;
       seenCredits.add(creditKey);
     }
@@ -100,6 +101,7 @@ export function dailyProgress(config, runs = [], now = new Date()) {
     if (transaction.type === 'Check-in diario') history.creality = 1;
     if (transaction.type === 'Impulsos dados') history.modelBoosts = 1;
   }
+  history.finishPrint = Math.max(history.finishPrint || 0, dailyPrintRewardCount(config.points, { timezone, now }));
   const counters = {};
   const limits = {};
   for (const key of Object.keys(local)) {

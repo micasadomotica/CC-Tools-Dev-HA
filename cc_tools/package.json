@@ -1,12 +1,13 @@
 {
   "name": "cc-tools",
-  "version": "1.0.76",
+  "version": "1.0.77",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
+    "test:gcode:browser": "node --test scripts/gcodeOnly.browser.mjs",
     "test:shop:browser": "node --test scripts/shopRedemption.browser.mjs",
     "test:favorites:browser": "node --test --test-concurrency=1 scripts/favoriteEmpty.browser.mjs scripts/favoriteProfile.browser.mjs scripts/favoriteFollow.browser.mjs scripts/favoriteFollowingUi.browser.mjs",
     "test:incentives:browser": "node --test scripts/incentiveProgress.browser.mjs",
@@ -18,7 +19,10 @@
     "test:designs:browser": "node --test scripts/designBulkDelete.browser.mjs",
     "test:boosts:browser": "node --test scripts/modelBoost.browser.mjs",
     "test:session:browser": "node --test scripts/authenticatedSession.browser.mjs",
-    "test:challenge:browser": "node --test scripts/browserChallenge.browser.mjs scripts/browserReuse.browser.mjs"
+    "test:challenge:browser": "node --test scripts/browserChallenge.browser.mjs scripts/browserReuse.browser.mjs",
+    "test:catalog:browser": "node --test scripts/catalogCategories.browser.mjs",
+    "test:comments:browser": "node --test scripts/comments.browser.mjs",
+    "test:print:browser": "node --test scripts/printApiFallback.browser.mjs"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

@@ -1,3 +1,4 @@
+import { runApiLottery } from './apiLottery.js';
 import path from 'path';
 import { screenshotsDir } from './storage.js';
 import {
@@ -160,6 +161,8 @@ async function executeCheckin(page, screenshots, observer) {
 
 export async function executeRaffle(page, screenshots = [], options = {}) {
   const activeChannel = Number(options.activeChannel) || 6;
+  const api = options.skipApi ? null : await runApiLottery(activeChannel, { signal: options.signal });
+  if (api) return api;
   const raffleUrl = `https://share.crealitycloud.com/boost-sign-in?activeChannel=${activeChannel}`;
   await page.goto(raffleUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(5000);

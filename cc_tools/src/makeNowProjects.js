@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readConfig, writeConfig } from './storage.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
+import { inspectApiMakeNowTool, createApiMakeNowProject, assertNoPendingMakeNow,
+  reserveMakeNowIntent, finishMakeNowIntent } from './apiMakeNow.js';
 
 export const MAKENOW_HOME = 'https://www.crealitycloud.com/es/makenow/ModelingTools/Home';
+export const MAKENOW_TEMPLATES = 'https://www.crealitycloud.com/es/makenow/ModelingTools/Templates';
 // Only tools whose project-list workflow has been inspected. New tools are not opted in automatically.
 export const MAKENOW_TOOLS = Object.freeze([
   { id: '17', name: 'Lampshade Generator' }, { id: '13', name: 'FrameStudio' },
@@ -13,11 +16,11 @@ export const MAKENOW_TOOLS = Object.freeze([
 export const MAKENOW_EXCLUDED = Object.freeze(['AI Create Lab', 'Fanforge-Football', 'FlexiToys']);
 
 export function parseProjectCapacity(text) {
-  const match = String(text || '').match(/(?:My Projects|Mis proyectos)\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)/i);
+  const match = String(text || '').match(/(?:My Projects|Mis proyectos|My Works|Mis trabajos)\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)/i);
   if (!match) return null;
   const used = Number(match[1]);
   const limit = Number(match[2]);
-  return limit > 0 && used <= limit ? { used, limit } : null;
+  return Number.isSafeInteger(used) && Number.isSafeInteger(limit) && limit > 0 ? { used, limit } : null;
 }
 
 export function availableMakeNowTools(inventory) {
@@ -29,9 +32,9 @@ export function availableMakeNowTools(inventory) {
 export function projectIdentity(url, toolId) {
   try {
     const parsed = new URL(url);
-    if (!['www.crealitycloud.com', 'makenow.crealitycloud.com'].includes(parsed.hostname)) return null;
+    if (parsed.protocol !== 'https:' || !['www.crealitycloud.com', 'makenow.crealitycloud.com'].includes(parsed.hostname)) return null;
     const match = parsed.pathname.match(/\/makenow\/ModelingTools\/ProjectEdit\/([^/]+)\/([a-zA-Z0-9_-]+)\/?$/);
-    if (!match || match[1] !== toolId) return null;
+    if (!match || match[1] !== toolId || ['-1', '0', 'undefined', 'null'].includes(match[2])) return null;
     return { projectId: match[2], projectUrl: `https://www.crealitycloud.com/es/makenow/ModelingTools/ProjectEdit/${toolId}/${match[2]}` };
   } catch { return null; }
 }
@@ -79,7 +82,7 @@ async function enterMakeNowTool(page, frame, tool, options) {
   while (Date.now() < deadline) {
     options.signal?.throwIfAborted();
     if (await acceptMakeNowFeatureNotice(page, options)) clicked = false;
-    if (await frame.locator('.project-num').isVisible()) return;
+    if (await capacityLocator(frame).isVisible() || await worksButton(frame).isVisible()) return;
     if (!clicked) {
       try {
         await link.click({ timeout: 750 });
@@ -94,43 +97,100 @@ async function enterMakeNowTool(page, frame, tool, options) {
   throw projectError('MAKENOW_CAPACITY_UNKNOWN', `No se pudo abrir la lista de proyectos de ${tool.name}.`);
 }
 
+const NEW_PROJECT = /^(?:plus\s+|\+\s*)?(?:New Project|Nuevo proyecto)$/i;
+const CUSTOM_PROJECT = /^(?:plus\s+|\+\s*)?(?:Create Custom|Crear personalizado)$/i;
+
+function capacityLocator(frame) {
+  // Current markup nests title/count under project-num-main; older pages use project-num.
+  return frame.locator('.project-num-main, .project-num:not(:has(.project-num-main))').first();
+}
+
+function worksButton(frame) {
+  return frame.getByRole('button', { name: /^(?:(?:folder|folder-open)\s+)?(?:My Works|Mis trabajos)\s*\(\d+\)$/i });
+}
+
+function toolContentFrame(page, tool) {
+  return page.frames().find(item => {
+    try {
+      const url = new URL(item.url());
+      return url.hostname === 'makenow.crealitycloud.com'
+        && [`/makenow/ModelingTools/ProjectInfoManage/${tool.id}`, `/makenow/ModelingTools/ProjectEdit/${tool.id}/-1`].includes(url.pathname);
+    } catch { return false; }
+  });
+}
+
 export async function inspectMakeNowTool(page, tool, options = {}) {
+  const state = await inspectApiMakeNowTool(tool, options);
+  if (state) return state;
+  return inspectMakeNowToolBrowser(page, tool, options);
+}
+
+export async function inspectMakeNowToolBrowser(page, tool, options = {}) {
   const { signal } = options;
+  tool = { ...tool, capacitySource: 'browser' };
   signal?.throwIfAborted();
   // Direct wrapper URLs can leave the iframe at Home: enter through the catalogue.
   await navigateToCrealityPage(page, MAKENOW_HOME, { timeout: 20000, attempts: 1 });
   const frame = page.frameLocator('#makenowIframe');
   await enterMakeNowTool(page, frame, tool, options);
-  const contentFrame = page.frames().find(item => {
-    try { return new URL(item.url()).pathname === `/makenow/ModelingTools/ProjectInfoManage/${tool.id}`; }
-    catch { return false; }
-  });
+  const contentFrame = toolContentFrame(page, tool);
   if (!contentFrame) throw projectError('MAKENOW_CAPACITY_UNKNOWN', `No se pudo identificar la lista de ${tool.name}.`);
   // The page initially renders 0/30 while its saved projects are still loading.
   await contentFrame.waitForLoadState('networkidle', { timeout: 15000 });
   await frame.locator('.container-Loading').waitFor({ state: 'hidden', timeout: 10000 });
+  const custom = await worksButton(frame).isVisible();
+  if (custom) {
+    // The template landing page only shows a count. Read the actual shared limit in My Works.
+    await worksButton(frame).click({ timeout: 5000 });
+    await capacityLocator(frame).waitFor({ state: 'visible', timeout: 15000 });
+    await contentFrame.waitForLoadState('networkidle', { timeout: 15000 });
+    await frame.locator('.container-Loading').waitFor({ state: 'hidden', timeout: 10000 });
+    if (!toolContentFrame(page, tool)) throw projectError('MAKENOW_CAPACITY_UNKNOWN', `La lista no corresponde a ${tool.name}.`);
+  }
   signal?.throwIfAborted();
   const body = await frame.locator('body').innerText({ timeout: 5000 });
   if (/upgrade to commercial access|commercial access required|mejorar.*acceso comercial/i.test(body)) {
     return { ...tool, status: 'restricted', checkedAt: new Date().toISOString() };
   }
-  const capacity = parseProjectCapacity(await frame.locator('.project-num').innerText({ timeout: 5000 }));
+  const capacity = parseProjectCapacity(await capacityLocator(frame).innerText({ timeout: 5000 }));
   if (!capacity) throw projectError('MAKENOW_CAPACITY_UNKNOWN', `No se pudo leer el cupo de ${tool.name}.`);
   if (capacity.used >= capacity.limit) return { ...tool, ...capacity, status: 'full', checkedAt: new Date().toISOString() };
-  const newProject = frame.getByRole('button', { name: /^(?:plus\s+|\+\s*)?(?:New Project|Nuevo proyecto)$/i });
+  if (custom) {
+    const escaped = tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await frame.getByRole('button', { name: new RegExp(`^(?:arrow-left\\s+)?${escaped}$`, 'i') }).click({ timeout: 5000 });
+  }
+  const newProject = frame.getByRole('button', { name: custom ? CUSTOM_PROJECT : NEW_PROJECT });
+  await newProject.waitFor({ state: 'visible', timeout: 10000 });
+  await contentFrame.waitForLoadState('networkidle', { timeout: 15000 });
+  signal?.throwIfAborted();
   if (!await newProject.isEnabled()) return { ...tool, ...capacity, status: 'restricted', checkedAt: new Date().toISOString() };
-  return { ...tool, ...capacity, status: 'available', checkedAt: new Date().toISOString() };
+  return { ...tool, ...capacity, creationAction: custom ? 'custom' : 'new', status: 'available', checkedAt: new Date().toISOString() };
 }
 
-export async function createMakeNowProject(page, tool, { reserveAttempt, updateAttempt, record, signal }) {
+export async function createMakeNowProject(page, tool, options) {
+  const project = await createApiMakeNowProject(tool, options);
+  if (project) return project;
+  // API scans do not navigate. Re-check the actual browser tool and capacity before a fallback click.
+  if (tool.capacitySource === 'api') {
+    tool = await inspectMakeNowToolBrowser(page, tool, options);
+    if (tool.status !== 'available') throw projectError('MAKENOW_CREATE_UNAVAILABLE', 'La herramienta ya no tiene espacio y acceso confirmados en Chromium.');
+  }
+  return createMakeNowProjectBrowser(page, tool, options);
+}
+
+export async function createMakeNowProjectBrowser(page, tool, { reserveAttempt, updateAttempt, record, signal, expectedUserId }) {
   signal?.throwIfAborted();
+  await assertNoPendingMakeNow(expectedUserId);
   await acceptMakeNowFeatureNotice(page, { signal, record });
+  if (!toolContentFrame(page, tool)) throw projectError('MAKENOW_TOOL_CHANGED', 'La herramienta abierta ha cambiado; se cancela la creación.');
+  const button = page.frameLocator('#makenowIframe').getByRole('button', { name: tool.creationAction === 'custom' ? CUSTOM_PROJECT : NEW_PROJECT });
+  if (!await button.isVisible() || !await button.isEnabled()) throw projectError('MAKENOW_CREATE_UNAVAILABLE', 'No está disponible el botón para abrir un proyecto vacío.');
   const attempt = await reserveAttempt(tool);
+  const intent = await reserveMakeNowIntent(expectedUserId, tool);
   signal?.throwIfAborted();
-  const button = page.frameLocator('#makenowIframe').getByRole('button', { name: /^(?:plus\s+|\+\s*)?(?:New Project|Nuevo proyecto)$/i });
   // No retries after this point: even a timeout may mean the server created it.
   await button.click({ timeout: 15000 });
-  record(`Pulsado New Project en ${tool.name}. No se genera ni finaliza el proyecto.`);
+  record(`Pulsado ${tool.creationAction === 'custom' ? 'Create Custom' : 'New Project'} en ${tool.name}. No se genera ni finaliza el proyecto.`);
   await updateAttempt?.(attempt, { status: 'clicked', clickedAt: new Date().toISOString() });
   let identity = null;
   for (let index = 0; index < 10; index++) {
@@ -141,6 +201,7 @@ export async function createMakeNowProject(page, tool, { reserveAttempt, updateA
   }
   const project = { ...attempt, ...(identity || {}), status: identity ? 'created' : 'clicked' };
   await updateAttempt?.(attempt, project);
+  if (identity) await finishMakeNowIntent(intent);
   record(identity ? `Editor abierto con identificador ${identity.projectId}. La recompensa todavía no está confirmada.` : 'Clic registrado; no se detectó el identificador del editor. La recompensa todavía no está confirmada.');
   return project;
 }
@@ -186,6 +247,7 @@ export async function scanMakeNowInventory(page, options, dependencies = {}) {
 }
 
 export async function selectAndCreateMakeNowProject(page, options, dependencies = {}) {
+  await assertNoPendingMakeNow(options.expectedUserId);
   const inspect = dependencies.inspectTool || inspectMakeNowTool;
   const create = dependencies.createProject || createMakeNowProject;
   const previous = Array.isArray(options.storedInventory) ? options.storedInventory : [];
@@ -218,10 +280,13 @@ export async function selectAndCreateMakeNowProject(page, options, dependencies 
       }
       options.record(`Seleccionada ${current.name}: ${current.used}/${current.limit} proyectos.`);
       const project = await create(page, current, options);
-      const used = current.used + 1;
-      inventory[index] = { ...current, used, status: used >= current.limit ? 'full' : 'available', checkedAt: new Date().toISOString() };
+      // Opening the template editor (-1) does not prove a project was saved.
+      const confirmed = Boolean(project?.projectId && !['-1', '0', 'null', 'undefined'].includes(project.projectId));
+      const capacityBefore = project?.capacityBefore || { used: current.used, limit: current.limit };
+      const used = capacityBefore.used + (confirmed ? 1 : 0);
+      inventory[index] = { ...current, limit: capacityBefore.limit, used, status: !confirmed ? 'unknown' : used >= capacityBefore.limit ? 'full' : 'available', checkedAt: new Date().toISOString() };
       await options.saveInventory?.(inventory);
-      return { tool: current.name, toolId: current.id, capacityBefore: { used: current.used, limit: current.limit }, project };
+      return { tool: current.name, toolId: current.id, capacityBefore, project };
     }
     return null;
   };

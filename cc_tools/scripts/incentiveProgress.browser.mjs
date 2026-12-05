@@ -15,13 +15,15 @@ const html='<!doctype html><html><head><title>Creality Cloud</title></head><body
 
 async function withPage(callback, makeNowInApi=false) {
   const page=await browser.newPage();
+  page.setDefaultTimeout(1500);
   const apiTasks=tasks.filter(([title])=>makeNowInApi || title!=='Use MakeNow').map(([title,done,valid],i)=>({taskId:String(i+1),taskName:title,doneTimes:title==='Use MakeNow'?1:done,vaildTimes:valid}));
   await page.route('**/*',route=>route.request().url().includes('/api/') ? route.fulfill({contentType:'application/json',body:JSON.stringify({data:{list:apiTasks}})}) : route.fulfill({contentType:'text/html',body:html}));
   // The page is static; omit deliberate network-settling pauses, keep locator timeouts real.
   page.waitForTimeout=async()=>{};
   let timeout;
   try {
-    await Promise.race([callback(page),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('El lector espera selectores inexistentes en la tarjeta real')),4000);})]);
+    // Bound missing-element waits separately from total Chromium execution time.
+    await Promise.race([callback(page),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('La lectura de progreso no terminó en 20 segundos')),20000);})]);
   } finally {clearTimeout(timeout);await page.close();}
 }
 

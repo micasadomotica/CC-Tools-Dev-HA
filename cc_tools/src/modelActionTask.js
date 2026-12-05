@@ -1,4 +1,6 @@
-import { appendDesign, readDesigns, updateDesignAction, updateDesignOwnership } from './storage.js';
+import { tryApiModelAction } from './apiModelActions.js';
+import { excludedApiDesign } from './apiDesignCommon.js';
+import { appendDesign, readDesigns, readExcludedDesigns, updateDesignAction, updateDesignOwnership } from './storage.js';
 import { withAutomationBrowser } from './browserManager.js';
 import {
   captureDiagnosticImage,
@@ -48,7 +50,8 @@ export async function runModelAction(actionKey, taskConfig = {}, options = {}) {
   const action = ACTIONS[actionKey];
   if (!action) throw new Error(`Acción desconocida: ${actionKey}`);
 
-  const designs = await readDesigns();
+  const excluded = await readExcludedDesigns();
+  const designs = (await readDesigns()).filter(design => !excludedApiDesign({ id: design.modelGroupId, url: design.url, urlAlias: design.modelSlug }, excluded));
   const candidates = chooseCandidates(
     designs,
     action.completedField,
@@ -57,6 +60,13 @@ export async function runModelAction(actionKey, taskConfig = {}, options = {}) {
     taskConfig.prioritizeFavorites !== false,
     Math.random
   );
+
+  const api = await tryApiModelAction(actionKey, candidates, options.ownUserId, {
+    excluded, knownDesigns: designs, signal: options.signal,
+    canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns()), markAction: updateDesignAction,
+    recordDesign: async design => { const stored = await appendDesign(design); return stored.excluded ? null : stored.record; }
+  });
+  if (api) return api;
 
   const failures = [];
   const acted = [];

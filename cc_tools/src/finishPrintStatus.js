@@ -1,3 +1,8 @@
+import { pendingPrintForPrinter, reconcileConfirmedPrinterState } from './printerPrintState.js';
+import { readConfig } from './storage.js';
+import { tryApiPrinterControl, sendPrinterCommand } from './apiPrinterControl.js';
+import { apiReadPost, apiReadGet } from './apiRead.js';
+import { apiResultError } from './apiTransport.js';
 import { withAutomationBrowser, withParallelSessionBrowser } from './browserManager.js';
 import {
   LIMIT_DEVICE_LIST_PATH,
@@ -128,6 +133,9 @@ export function parsePrinterTelemetry(printer, attributesPayload, timeseriesPayl
       progress,
       connect: finiteNumber(attributes.connect, null),
       active: attributes.active ?? null,
+      stateUpdatedAt: latestRecordTimestamp(attributesPayload?.result, ['state']),
+      printIdUpdatedAt: latestRecordTimestamp(attributesPayload?.result, ['printId']),
+      printIdentityUpdatedAt,
       lastTelemetryUpdate: latestAttributeTimestamp(attributesPayload?.result)
     }
   };
@@ -161,8 +169,28 @@ export function pendingProjectStatus(status, pending, printId = '', printRecord 
   };
 }
 
-export function readPrinterStatuses(knownPrinters = [], pending = null) {
-  return withPrinterSession(async ({ page, headers, printers }) => {
+export async function readPrinterStatuses(knownPrinters = [], pending = null) {
+  // Pending legacy 3MF jobs retain their existing browser association logic.
+  if (pending?.file?.kind !== '3mf') {
+    const response = await apiReadPost(LIMIT_DEVICE_LIST_PATH, {});
+    if (response.ok && Array.isArray(response.result?.limitList)) {
+      const printers = mergeKnownPrinters(parsePrinterResponse({ code: 0, result: response.result }), knownPrinters);
+      try {
+        return await collectPrinterStatuses({ page: null, headers: {}, printers }, pending, async (_page, path, body, _headers, method) => {
+          const result = await (method === 'GET' ? apiReadGet(path) : apiReadPost(path, body));
+          if (!result.ok) throw apiResultError(result);
+          return { code: 0, result: result.result };
+        }, true);
+      } catch (error) {
+        if (['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED', 'SESSION_CHANGED'].includes(error.code)) throw error;
+      }
+    }
+  }
+  return withPrinterSession(session => collectPrinterStatuses(session, pending), knownPrinters,
+    { parallel: true, workbench: pending?.file?.kind === '3mf' });
+}
+
+async function collectPrinterStatuses({ page, headers, printers }, pending, request = requestJson, api = false) {
     const statuses = [];
     for (const printer of printers) {
       if (!printer.telemetryId) {
@@ -171,8 +199,8 @@ export function readPrinterStatuses(knownPrinters = [], pending = null) {
       }
       try {
         const [attributes, timeseries] = await Promise.all([
-          requestJson(page, `/api/rest/iotrouter/plugins/telemetry/${encodeURIComponent(printer.telemetryId)}/values/attributes`, null, headers, 'GET'),
-          requestJson(page, `/api/rest/iotrouter/${encodeURIComponent(printer.telemetryId)}/values/timeseries`, null, headers, 'GET')
+          request(page, `/api/rest/iotrouter/plugins/telemetry/${encodeURIComponent(printer.telemetryId)}/values/attributes`, null, headers, 'GET'),
+          request(page, `/api/rest/iotrouter/${encodeURIComponent(printer.telemetryId)}/values/timeseries`, null, headers, 'GET')
         ]);
         const attributeMap = recordsByKey(attributes?.result);
         const pendingProject = pending?.file?.kind === '3mf' && pending.taskId
@@ -181,21 +209,25 @@ export function readPrinterStatuses(knownPrinters = [], pending = null) {
         const projectPrintId = pendingProject
           ? String(pending.printId || await readPrintIdForTask(page, headers, printer.deviceName, pending.taskId))
           : '';
-        const printId = projectPrintId || String(attributeMap.printId || '').trim();
+        const confirmedPending = pending?.file?.kind === '3mf' ? null : pendingPrintForPrinter(printer, pending, printers);
+        const printId = projectPrintId || confirmedPending?.printId || String(attributeMap.printId || '').trim();
         const connectionState = finiteNumber(printerConnectionState(printer), attributeMap.connect, null);
         const telemetryState = finiteNumber(attributeMap.state, null);
         const inactive = connectionState !== 0
           && finiteNumber(printer.idleState, null) === 0
           && ![1, 5].includes(telemetryState);
         let printRecord = null;
-        if (printId && connectionState !== 0 && (!inactive || projectPrintId)) {
-          const detail = await requestJson(page, PRINT_RECORD_DETAIL_PATH, { id: printId }, headers, 'POST')
-            .catch(() => null);
+        if (printId && connectionState !== 0 && (!inactive || projectPrintId || confirmedPending)) {
+          const detail = await request(page, PRINT_RECORD_DETAIL_PATH, { id: printId }, headers, 'POST')
+            .catch(error => { if (api || ['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED'].includes(error.code)) throw error; return null; });
           if (detail?.code === 0 && detail.result) printRecord = parsePrintRecord(detail);
         }
         const status = parsePrinterTelemetry(printer, attributes, timeseries, printRecord);
-        statuses.push(pendingProjectStatus(status, pending, projectPrintId, printRecord));
+        statuses.push(confirmedPending
+          ? reconcileConfirmedPrinterState(status, confirmedPending, printRecord, { attributes: attributeMap, queryStatus: printRecord ? 'confirmed' : 'unavailable' })
+          : pendingProjectStatus(status, pending, projectPrintId, printRecord));
       } catch (error) {
+        if (api || ['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED'].includes(error.code)) throw error;
         statuses.push({
           ...parsePrinterTelemetry(printer, null, null),
           state: null,
@@ -206,7 +238,6 @@ export function readPrinterStatuses(knownPrinters = [], pending = null) {
       }
     }
     return statuses;
-  }, knownPrinters, { parallel: true, workbench: pending?.file?.kind === '3mf' });
 }
 
 export function controlPrinter({ printerName, action, knownPrinters = [] }) {
@@ -214,6 +245,10 @@ export function controlPrinter({ printerName, action, knownPrinters = [] }) {
   if (!['pause', 'resume', 'stop'].includes(action)) {
     throw statusError('FINISH_PRINT_CONTROL_INVALID', 'La orden solicitada no es válida.');
   }
+  return (async () => {
+    const userId = String((await readConfig()).crealityProfile?.userId || '');
+    const api = await tryApiPrinterControl({ userId, printerName: normalizedName, action }, { validate: validateControlResponse, stateLabel: printerStateLabel });
+    if (api) return api;
   return withPrinterSession(async ({ page, headers, printers }) => {
     const printer = printers.find((item) => item.name === normalizedName);
     if (!printer?.telemetryId) {
@@ -227,40 +262,13 @@ export function controlPrinter({ printerName, action, knownPrinters = [] }) {
       'GET'
     );
     const values = recordsByKey(attributes?.result);
-    const printId = String(values.printId || '').trim();
-    const stateBefore = finiteNumber(values.state, printer.deviceState);
-    const responses = {};
-
-    if (action === 'stop' && printId) {
-      responses.record = await requestJson(page, PRINT_SET_STATE_PATH, { id: printId, state: 4 }, headers, 'POST');
-      validateControlResponse(responses.record, 'FINISH_PRINT_STOP_RECORD_REJECTED');
-    }
-    const params = action === 'stop'
-      ? { stop: 1 }
-      : { pause: action === 'pause' ? 1 : 0 };
-    responses.device = await requestJson(
-      page,
-      `/api/rest/iotrouter/rpc/twoway/${encodeURIComponent(printer.telemetryId)}`,
-      { method: 'set', params },
-      headers,
-      'POST'
-    );
-    validateControlResponse(responses.device, 'FINISH_PRINT_DEVICE_CONTROL_REJECTED');
-    return {
-      action,
-      printerName: printer.name,
-      deviceName: printer.deviceName || '',
-      telemetryId: printer.telemetryId,
-      printId,
-      stateBefore,
-      stateBeforeLabel: printerStateLabel(stateBefore),
-      responses: {
-        recordCode: responses.record?.code ?? null,
-        deviceCode: responses.device?.code ?? null,
-        deviceResultCode: responses.device?.result?.code ?? null
-      }
-    };
+    if (String((await readConfig()).crealityProfile?.userId || '') !== userId) throw statusError('SESSION_CHANGED', 'La cuenta ha cambiado.');
+    const result = await sendPrinterCommand({ userId, printer, action, values,
+      validate: validateControlResponse, stateLabel: printerStateLabel,
+      request: (endpoint, payload) => requestJson(page, endpoint, payload, headers, 'POST') });
+    return { ...result, execution: { channel: 'browser', label: 'Chromium (respaldo)', fallbackUsed: true } };
   }, knownPrinters);
+  })();
 }
 
 async function withPrinterSession(callback, knownPrinters = [], options = {}) {

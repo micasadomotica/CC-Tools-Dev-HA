@@ -10,7 +10,7 @@ const source = name => fs.readFileSync(new URL(`../src/${name}.js`, import.meta.
 function harness(completed = true) {
   const state = { launches: 0, availabilityChecks: 0, likes: 0, makeNow: 0 };
   const config = { crealityProfile: { userId: 'owner' } };
-  const context = vm.createContext({ Date, console, isOwnModel,
+  const context = vm.createContext({ Date, console, isOwnModel, readExcludedDesigns: async () => [],
     readRuns: async () => [{ taskId: 'modelBoosts', status: 'success', finishedAt: new Date().toISOString(), details: { boostConsumed: true } }],
     readDesigns: async () => [{ id: 'design', url: 'https://example.com/model', favoriteActive: true }],
     dailyProgress: () => ({ counters: { modelBoosts: +completed, modelLikes: 1, makeNow: 1 }, remaining: { modelBoosts: completed ? 0 : 1, modelLikes: 0, makeNow: 0 } }),

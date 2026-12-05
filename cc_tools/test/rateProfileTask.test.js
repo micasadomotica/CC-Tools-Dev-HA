@@ -59,12 +59,12 @@ test('la valoración se envía como la captura de la web: 5 estrellas, modelo y 
   });
 });
 
-test('el monitor solo comprueba una impresión pendiente lanzada hace al menos 10 minutos', () => {
+test('el monitor suspendido conserva pendientes sin ejecutar valoraciones', () => {
   const now = new Date('2026-11-29T12:00:00Z');
   const withPending = (launchedAt) => ({ tasks: { rateMake: { pending: { taskId: 't1', launchedAt } } } });
   assert.equal(shouldCheckPendingRateProfile({ tasks: { rateMake: { pending: null } } }, now), false);
   assert.equal(shouldCheckPendingRateProfile(withPending('2026-11-29T11:55:00Z'), now), false);
-  assert.equal(shouldCheckPendingRateProfile(withPending('2026-11-29T11:40:00Z'), now), true);
+  assert.equal(shouldCheckPendingRateProfile(withPending('2026-11-29T11:40:00Z'), now), false);
   assert.equal(shouldCheckPendingRateProfile({ ...withPending('2026-11-29T11:00:00Z'), automationHealth: { state: 'paused' } }, now), false);
 });
 

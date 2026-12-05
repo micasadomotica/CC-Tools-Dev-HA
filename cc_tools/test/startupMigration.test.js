@@ -59,6 +59,26 @@ test('normal 1.0.51 update does not require Docker, Supervisor, or create migrat
   await assert.rejects(fs.stat(path.join(f.dataDir, MIGRATION_DIR)), { code: 'ENOENT' });
 });
 
+test('migration preserves API submission guards and remembered session data byte for byte', async t => {
+  const f = await fixture(t);
+  const records = {
+    'api-design-intents/design.json': { nonce: 'design', action: 'comments', userId: '42' },
+    'api-design-intents/makenow.json': { nonce: 'makenow', action: 'makenow', userId: '42' },
+    'api-print-intents/print.json': { nonce: 'print', user: '42', device: 'device' },
+    'api-shop-intents/account/pending.json': { nonce: 'shop', key: 'goal' },
+    'api-remembered-account.json': { userId: '42', token: 'test-only-secret' }
+  };
+  for (const [name, content] of Object.entries(records)) {
+    await fs.mkdir(path.dirname(path.join(f.original, name)), { recursive: true });
+    await write(path.join(f.original, name), content);
+  }
+  await migrateAtStartup(f.dependencies);
+  for (const name of Object.keys(records)) {
+    assert.deepEqual(await fs.readFile(path.join(f.dataDir, name)), await fs.readFile(path.join(f.original, name)));
+  }
+  assert.ok(f.calls.every(line => !String(line).includes('test-only-secret')));
+});
+
 for (const source of ['local_cc_tools', '8966b8c7_cc_tools']) {
   test(`imports all data from ${source}, preserves options and source, keeps destination backup and review pause`, async t => {
     const f = await fixture(t, source);

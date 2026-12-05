@@ -1,9 +1,15 @@
+import { apiReadPost } from './apiRead.js';
 import { withAutomationBrowser } from './browserManager.js';
 
 const PROFILE_PAGE_URL = 'https://www.crealitycloud.com/es/workbench-beta/?type=1';
 const PROFILE_API_PATH = '/api/cxy/v3/user/getInfo';
 
 export async function readCrealityProfile() {
+  const api = await apiReadPost(PROFILE_API_PATH);
+  if (api.ok) {
+    const profile = parseCrealityProfile({ result: api.result });
+    if (profile.userId && profile.name) return profile;
+  }
   return withAutomationBrowser({ diagnosticSource: 'profile_refresh' }, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const profileResponse = page.waitForResponse((response) => (

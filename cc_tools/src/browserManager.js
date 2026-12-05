@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { chromium } from 'playwright';
-import { browserSessionDir } from './storage.js';
+import { browserSessionDir, readConfig } from './storage.js';
 import { inspectCrealityPage, normalizeCaughtError, observeCrealityPage } from './crealityDiagnostics.js';
 import { isNavigationTimeout, navigateToCrealityPage } from './crealityNavigation.js';
 import { confirmAuthenticatedSession } from './sessionMonitor.js';
@@ -9,6 +9,9 @@ import { installChallengeHandling, browserChallengeState, challengeResolvedAt } 
 import { bindBrowserDiagnostics, recordBrowserLifecycle } from './browserLifecycle.js';
 import { launchExternalChromium, externalConnectionDiagnostics } from './externalChromium.js';
 import { installCookieConsentHandling } from './cookieConsent.js';
+import { captureBrowserApiSession, tryApiSession } from './apiSessionBridge.js';
+import { clearApiSession } from './apiSession.js';
+import { apiResultError } from './apiTransport.js';
 
 const PROFILE_LOCK_FILES = ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lock'];
 const SESSION_CHECK_URL = 'https://www.crealitycloud.com/es/workbench-beta/?type=1';
@@ -183,6 +186,16 @@ export async function closeInteractiveBrowser() {
 }
 
 export async function verifyPersistedSession() {
+  assertBrowserAvailable();
+  let apiChallenge = null;
+  if (!activeMode && !browserChallengeState().active) {
+    const api = await tryApiSession();
+    assertBrowserAvailable();
+    if (activeMode) throw browserError('BROWSER_BUSY', 'El navegador está ocupado.', false);
+    if (api.authenticated) return { ...await confirmAuthenticatedSession(), checked: true, channel: 'api', userId: api.userId };
+    if (['RATE_LIMITED', 'REQUEST_ABORTED'].includes(api.reason)) throw apiResultError(api);
+    if (api.reason === 'SECURITY_CHALLENGE') apiChallenge = api;
+  }
   if (activeMode === 'automation') {
     throw browserError('BROWSER_BUSY', 'Ya hay otra operación utilizando el navegador.', false);
   }
@@ -201,15 +214,18 @@ export async function verifyPersistedSession() {
   }
 
   // An inconclusive check must also preserve the pause when there is no interactive browser.
-  return withAutomationBrowser({ diagnosticSource: 'session_check' }, async (_context, sessionCheck) => ({
+  const result = await withAutomationBrowser({ diagnosticSource: 'session_check' }, async (_context, sessionCheck) => ({
     checked: sessionCheck.confirmAuthenticated,
     authenticated: sessionCheck.confirmAuthenticated,
     ...(!sessionCheck.confirmAuthenticated ? { reason: 'SESSION_CHECK_INCONCLUSIVE' } : {})
   }));
+  if (!result.authenticated && apiChallenge) throw apiResultError(apiChallenge);
+  return result;
 }
 
 export async function attemptRememberedSessionLogin(options = {}) {
-  const expectedUserId = String(options.expectedUserId || '').trim();
+  assertBrowserAvailable();
+  let expectedUserId = String(options.expectedUserId || '').trim();
   if (activeMode) {
     return {
       attempted: false,
@@ -217,6 +233,14 @@ export async function attemptRememberedSessionLogin(options = {}) {
       reason: activeMode === 'interactive' ? 'LOGIN_IN_PROGRESS' : 'BROWSER_BUSY'
     };
   }
+
+  const api = await tryApiSession({ expectedUserId, requireAutoLogin: true });
+  assertBrowserAvailable();
+  if (activeMode || browserChallengeState().active) return { attempted: false, authenticated: false, reason: 'BROWSER_BUSY' };
+  if (api.reason === 'AUTO_LOGIN_DISABLED') return { ...api, attempted: false };
+  expectedUserId = api.expectedUserId || expectedUserId;
+  if (api.authenticated) return { ...await confirmAuthenticatedSession(), attempted: true, authenticated: true, userId: api.userId, channel: 'api' };
+  if (['RATE_LIMITED', 'REQUEST_ABORTED', 'RECOVERY_CANCELLED'].includes(api.reason)) throw apiResultError(api);
 
   activeMode = 'automation';
   const owner = activeOwner = Symbol('session-recovery');
@@ -593,7 +617,19 @@ export async function assertAuthenticatedSession(context, preferredPage = null) 
       const payload = await profileResponse.json().catch(() => null);
       profileState = profileSessionState(payload, profileResponse.status());
       userId = profileSessionUserId(payload);
+      if (profileState === 'authenticated' && context === activeContext) {
+        const config = await readConfig();
+        const expected = String(config.crealityProfile?.userId || '');
+        if (expected && userId && userId !== expected) {
+          clearApiSession();
+          throw browserError('SESSION_ACCOUNT_MISMATCH', 'La cuenta del navegador no coincide con el perfil configurado.', true);
+        }
+        if (expected && !userId) profileState = 'unknown';
+        // Only the managed persistent profile may supply the shared API session.
+        if (profileState === 'authenticated') await captureBrowserApiSession(context, profileResponse, payload).catch(() => {});
+      }
       if (profileState === 'logged_out') {
+        if (context === activeContext) clearApiSession();
         throwDiagnostic({ code: 'LOGIN_REQUIRED', category: 'session', systemic: true,
           message: 'La sesión de Creality Cloud ha caducado o no está iniciada.',
           detectedAt: new Date().toISOString(), url: page.url(), httpStatus: profileResponse.status(),

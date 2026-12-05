@@ -1,0 +1,79 @@
+import crypto from 'node:crypto';
+import { isSecurityChallengeResponse, securityChallengeProvider } from './crealityDiagnostics.js';
+
+const ORIGINS = new Set(['https://api.crealitycloud.com', 'https://id.creality.com']);
+const MESSAGES = {
+  SECURITY_CHALLENGE: 'Creality Cloud requiere una verificación de seguridad.',
+  RATE_LIMITED: 'Creality Cloud ha limitado temporalmente las solicitudes.',
+  LOGIN_REQUIRED: 'La sesión de Creality Cloud ha caducado.',
+  API_TIMEOUT: 'Creality Cloud no respondió dentro del tiempo de espera.',
+  REQUEST_ABORTED: 'La consulta de Creality Cloud se ha cancelado.',
+  NETWORK_ERROR: 'No se pudo contactar con Creality Cloud.',
+  INVALID_RESPONSE: 'Creality Cloud devolvió una respuesta no reconocida.',
+  HTTP_ERROR: 'Creality Cloud no pudo completar la solicitud.',
+  API_ERROR: 'Creality Cloud rechazó la solicitud.'
+};
+
+// One request only. Callers must reconcile an uncertain mutation before retrying it.
+export async function requestCrealityJson(url, { method = 'POST', headers = {}, body, signal,
+  timeoutMs = 15000, fetcher = globalThis.fetch } = {}) {
+  let endpoint;
+  try { endpoint = new URL(url); } catch { return { ok: false, reason: 'INVALID_ENDPOINT' }; }
+  if (!ORIGINS.has(endpoint.origin) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
+    return { ok: false, reason: 'INVALID_ENDPOINT' };
+  }
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const diagnostic = { url: `${endpoint.origin}${endpoint.pathname}`, method,
+    detectedAt: new Date().toISOString(), headers: {} };
+  let sent = false;
+  const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra,
+    uncertain: sent && method !== 'GET' && !['API_ERROR', 'LOGIN_REQUIRED', 'SECURITY_CHALLENGE', 'RATE_LIMITED'].includes(reason),
+    diagnostic: { ...diagnostic, code: reason, category: reason === 'SECURITY_CHALLENGE' ? 'security'
+      : reason === 'LOGIN_REQUIRED' ? 'session' : reason === 'RATE_LIMITED' ? 'rate_limit' : 'network',
+    systemic: reason !== 'API_ERROR', message: MESSAGES[reason] || 'La consulta no se pudo completar.' } });
+  try {
+    combined.throwIfAborted();
+    sent = true;
+    const response = await fetcher(endpoint, { method, headers: { ...headers,
+      __cxy_requestid_: crypto.randomUUID(), 'content-type': 'application/json; charset=utf-8' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: combined });
+    diagnostic.httpStatus = response.status;
+    for (const name of ['cf-mitigated', 'cf-ray', 'retry-after', 'content-type', 'server',
+      'x-dd-b', 'x-datadomeresponse', 'x-datadome-traffic-rule-response']) {
+      const value = response.headers.get(name);
+      if (value) diagnostic.headers[name] = value.slice(0, 200);
+    }
+    const challenge = () => {
+      diagnostic.challengeProvider = securityChallengeProvider({ url: endpoint.href, headers: diagnostic.headers }) || 'cloudflare';
+      return fail('SECURITY_CHALLENGE', { httpStatus: response.status });
+    };
+    if (isSecurityChallengeResponse({ status: response.status, url: endpoint.href, resourceType: 'fetch', headers: diagnostic.headers })) {
+      await response.body?.cancel().catch(() => {});
+      return challenge();
+    }
+    const text = await response.text();
+    // Never return or log challenge HTML, OAuth payloads, headers containing tokens, or fetch errors.
+    if (/html/i.test(diagnostic.headers['content-type'] || '') || /^\s*</.test(text)) {
+      if (/cf-chl|challenge-platform|cf-challenge|enable javascript and cookies to continue|verify you are human|checking your browser/i.test(text)) return challenge();
+    }
+    if (response.status === 429) return fail('RATE_LIMITED', { httpStatus: response.status });
+    if (response.status === 401) return fail('LOGIN_REQUIRED', { httpStatus: response.status });
+    if (!response.ok) return fail('HTTP_ERROR', { httpStatus: response.status });
+    let payload;
+    try { payload = JSON.parse(text); } catch { return fail('INVALID_RESPONSE', { httpStatus: response.status }); }
+    if (payload?.code === 4) return fail('LOGIN_REQUIRED', { code: 4, httpStatus: response.status });
+    if (typeof payload?.code !== 'number') return fail('INVALID_RESPONSE', { httpStatus: response.status });
+    if (payload.code !== 0) return fail('API_ERROR', { code: payload.code, httpStatus: response.status });
+    if (!Object.hasOwn(payload, 'result')) return fail('INVALID_RESPONSE', { httpStatus: response.status });
+    return { ok: true, result: payload.result };
+  } catch {
+    return fail(signal?.aborted ? 'REQUEST_ABORTED' : timeout.aborted ? 'API_TIMEOUT' : 'NETWORK_ERROR');
+  }
+}
+
+export function apiResultError(result) {
+  const diagnostic = result.diagnostic || { code: result.reason, message: MESSAGES[result.reason] || 'No se pudo confirmar la sesión API.', systemic: false };
+  return Object.assign(new Error(diagnostic.message), { code: result.reason, systemic: diagnostic.systemic,
+    diagnostic, execution: { channel: 'api', label: 'API', fallbackUsed: false } });
+}

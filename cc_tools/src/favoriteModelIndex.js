@@ -1,3 +1,4 @@
+import { readApiFavorite, scanApiFavorite } from './apiFavorites.js';
 import { withIsolatedBrowser } from './browserManager.js';
 import { browserChallengeState } from './browserChallenge.js';
 import { canonicalModelUrl, modelKeyFromUrl } from './modelIdentity.js';
@@ -185,6 +186,9 @@ function latestDiscoveredAt(designs = [], fallback = '') {
 }
 
 export async function scanFavoriteProfile(profile, options = {}) {
+  const identity = await readApiFavorite(profile);
+  const api = identity ? await scanApiFavorite(identity) : null;
+  if (api) return { ...api, models: api.models.map(model => ({ ...model, modelKey: modelKeyFromUrl(model.url) })) };
   return withIsolatedBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     await page.goto(`${profile.profileUrl}/model`, { waitUntil: 'domcontentloaded' });

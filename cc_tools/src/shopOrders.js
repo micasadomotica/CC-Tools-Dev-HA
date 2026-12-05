@@ -1,3 +1,4 @@
+import { apiReadPost as apiPost } from './apiRead.js';
 import { withParallelSessionBrowser } from './browserManager.js';
 
 export const CREALITY_SHOP_ORDERS_URL = 'https://www.crealitycloud.com/es/shop-center/orders';
@@ -7,6 +8,33 @@ const PAGE_SIZE = 10;
 const MAX_PAGES = 50;
 
 export async function readShopOrders() {
+  const signal = AbortSignal.timeout(60000);
+  const seenPages = new Set();
+  const apiOrders = [];
+  let apiComplete = false;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const response = await apiPost(SHOP_ORDERS_ENDPOINT, { page, pageSize: PAGE_SIZE }, { signal });
+    if (!response.ok || !Array.isArray(response.result?.list)) break;
+    const signature = JSON.stringify(response.result.list);
+    if (response.result.list.length && seenPages.has(signature)) break;
+    seenPages.add(signature);
+    if (response.result.list.some(item => !normalizeShopOrder(item))) break;
+    for (const item of response.result.list) {
+      const order = normalizeShopOrder(item);
+      if (!order) continue;
+      if (order.statusKind === 'available' && order.orderNumber) {
+        const use = await apiPost(SHOP_ORDER_USE_ENDPOINT, { orderNo: order.orderNumber, trace: { utm_source: 'creality_cloud', utm_medium: 'eshop' } }, { signal });
+        if (use.ok) order.useUrl = normalizeOrderUseUrl(use.result?.link) || order.useUrl;
+      }
+      apiOrders.push(order);
+    }
+    const total = Number(response.result.totalCount ?? response.result.count ?? Number.NaN);
+    if (Number.isFinite(total) && total < apiOrders.length) break;
+    if (Number.isFinite(total) && apiOrders.length < total && response.result.list.length < PAGE_SIZE) break;
+    if (response.result.list.length < PAGE_SIZE) { apiComplete = true; break; }
+    if (Number.isFinite(total) && apiOrders.length >= total) { apiComplete = true; break; }
+  }
+  if (apiComplete) return [...new Map(apiOrders.map((item) => [item.id, item])).values()];
   return withParallelSessionBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
     const session = await openOrdersSession(page);

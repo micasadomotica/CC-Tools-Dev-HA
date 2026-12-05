@@ -19,6 +19,8 @@ function workflow({ saved = false, credited = true, completed = false, failReque
   const page = { locator: () => ({ first: () => control }), reload: async () => {}, waitForTimeout: async () => {} };
   const progress = done => ({ found: true, title: 'Collection Models', done, valid: 1, completed: done === 1 });
   const context = vm.createContext({
+    readExcludedDesigns: async () => [], excludedApiDesign: () => false,
+    tryApiBoost: async () => null, tryApiModelAction: async () => null, runApiLottery: async () => null,
     ACTIONS: { add_to_collection: actionInfo('add_to_collection') },
     readDesigns: async () => designs, chooseCandidates,
     withAutomationBrowser: async (_, callback) => callback({ pages: () => [page] }),
