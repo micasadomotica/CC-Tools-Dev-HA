@@ -7,9 +7,17 @@ import { hasApiCategoryMetadata, matchesApiFavorite as matchesFavorite, resolveA
 
 export async function discoverApiDesigns({ limit, ownUserId, categories, previous, excluded, favorites = [], saveFiles, recordDesign, quarantine, signal,
   post = apiReadPost, pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent,
-  progress = apiProgress, reward = apiRewardAfter, canUse = async () => true, minIntervalMs = 0, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  restoreSession, progress = apiProgress, reward = apiRewardAfter, canUse = async () => true, minIntervalMs = 0, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const outstanding = await pending(ownUserId, 'download');
-  if (outstanding) return { result: await recoverPendingDownload(outstanding, { ownUserId, post, signal, recordDesign, complete }) };
+  if (outstanding) {
+    const recover = () => recoverPendingDownload(outstanding, { ownUserId, post, signal, recordDesign, complete });
+    let result = await recover();
+    if (restoreSession && ['NO_SESSION', 'LOGIN_REQUIRED'].includes(result.details.recovery?.apiReason)) {
+      signal?.throwIfAborted();
+      if (await restoreSession()) result = await recover();
+    }
+    return { result };
+  }
   const request = (path, body = {}, options = {}) => post(path, body, { ...options, signal: signal || options.signal, expectedUserId: ownUserId });
   if (!await apiAccountMatches(ownUserId, request)) return { fallbackReason: 'API_SESSION_UNAVAILABLE' };
   if (!ownUserId) return { fallbackReason: 'API_OWNER_UNKNOWN' };
@@ -96,7 +104,15 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
       const saved = await saveFiles(urls, candidate.title);
       phase = 'confirm-download';
       const confirmation = await request('/api/cxy/v3/model/downloadSuccess', { modelId: id, status: 2 });
-      if (!confirmation.ok) throw new Error('No se pudo confirmar la descarga guardada.');
+      if (!confirmation.ok) {
+        const recovered = await recoverPendingDownload(intent, {
+          ownUserId, post, signal, complete,
+          recordDesign: (observed, options) => recordDesign({ ...candidate, ...observed, fileName: saved.name, fileSize: saved.size }, options)
+        });
+        recovered.details.confirmation = { reason: confirmation.reason, httpStatus: confirmation.httpStatus, code: confirmation.code };
+        recovered.details.downloaded = downloaded;
+        return { result: recovered };
+      }
       phase = 'local-save';
       const recorded = await recordDesign({ ...candidate, fileName: saved.name, fileSize: saved.size, downloadVerified: true, downloadMethod: 'api', rewardStatus: 'unverified' });
       if (!recorded?.id) throw new Error('No se pudo guardar la descarga confirmada.');

@@ -1,3 +1,4 @@
+import { dismissUnconfirmedPrint } from './apiPrintIntents.js';
 import { commentRuntimeConfig } from './dailyProgress.js';
 import { clearVisibleRuns } from './storage.js';
 import { releaseConfirmedPrintTracking } from './printTracking.js';
@@ -737,6 +738,14 @@ function finishPrintKnownPrinters(profiles, task = {}) {
   }));
 }
 
+app.post('/api/tasks/finish-print/dismiss-pending', async (req, res) => {
+  const { device, nonce, confirmed } = req.body || {};
+  if (confirmed !== true || typeof device !== 'string' || typeof nonce !== 'string') return res.sendStatus(400);
+  const config = await readConfig();
+  const ok = await dismissUnconfirmedPrint(String(config.crealityProfile?.userId || ''), device, nonce);
+  res.status(ok ? 200 : 409).json({ ok, message: ok ? 'Reserva anterior cerrada.' : 'La reserva ha cambiado o está en uso.' });
+});
+
 app.post('/api/tasks/finish-print/run-selected', async (req, res) => {
   try {
     const result = await runTaskNow('finishPrint', 'manual', {
@@ -748,6 +757,7 @@ app.post('/api/tasks/finish-print/run-selected', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (error) {
     res.status(409).json({
+      ...(error.pendingPrint ? { pendingPrint: error.pendingPrint } : {}),
       ok: false,
       error: error.code || 'FINISH_PRINT_EXECUTION_FAILED',
       message: error.message || 'No se pudo iniciar la impresión.'

@@ -65,7 +65,7 @@ export async function requestCrealityJson(url, { method = 'POST', headers = {}, 
     if (payload?.code === 4) return fail('LOGIN_REQUIRED', { code: 4, httpStatus: response.status });
     if (typeof payload?.code !== 'number') return fail('INVALID_RESPONSE', { httpStatus: response.status });
     if (payload.code !== 0) return fail('API_ERROR', { code: payload.code, httpStatus: response.status });
-    if (!Object.hasOwn(payload, 'result')) return fail('INVALID_RESPONSE', { httpStatus: response.status });
+    if (!Object.hasOwn(payload, 'result') && !(method === 'POST' && endpoint.pathname === '/api/cxy/v3/model/downloadSuccess')) return fail('INVALID_RESPONSE', { httpStatus: response.status });
     return { ok: true, result: payload.result };
   } catch {
     return fail(signal?.aborted ? 'REQUEST_ABORTED' : timeout.aborted ? 'API_TIMEOUT' : 'NETWORK_ERROR');

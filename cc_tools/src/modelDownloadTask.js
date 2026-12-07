@@ -17,7 +17,7 @@ import {
   tempDownloadsDir
 } from './storage.js';
 import { canonicalModelUrl, modelKeyFromUrl, modelSlugFromUrl } from './modelIdentity.js';
-import { restartAutomationBrowser, withAutomationBrowser } from './browserManager.js';
+import { verifyPersistedSession, restartAutomationBrowser, withAutomationBrowser } from './browserManager.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
 import {
   captureDiagnosticImage,
@@ -83,6 +83,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
   try {
     const previous = await readDesigns();
     const api = await discoverApiDesigns({ limit: dailyLimit, ownUserId: options.ownUserId, categories: catalogCategories,
+      restoreSession: async () => (await verifyPersistedSession()).authenticated === true,
       previous, excluded: await readExcludedDesigns(), signal: options.signal, minIntervalMs: minIntervalMinutes * 60000,
       sleep: async ms => { await new Promise((resolve, reject) => {
         const aborted = () => { clearTimeout(timer); reject(options.signal.reason); };
