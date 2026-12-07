@@ -1578,7 +1578,7 @@ async function saveConfig(options = {}) {
     const imageDailyLimit = Math.min(5, Math.max(0, Number(fields.commentsImageLimit.value) || 0));
     const textDailyLimit = Math.min(1, Math.max(0, Number(fields.commentsTextLimit.value) || 0));
     const minIntervalMinutes = Math.max(10, Number(fields.commentsMinInterval.value) || 10);
-    const requiredMinutes = (imageDailyLimit + textDailyLimit) * (minIntervalMinutes + 2);
+    const requiredMinutes = (Math.min(imageDailyLimit, state.dailyLimits.commentImage ?? 0) + Math.min(textDailyLimit, state.dailyLimits.commentText ?? 1)) * (minIntervalMinutes + 2);
     if (windowDurationMinutes(fields.commentsWindowStart.value, fields.commentsWindowEnd.value) < requiredMinutes) {
       fields.commentsWindowEnd.value = addMinutesToClock(fields.commentsWindowStart.value, requiredMinutes);
       toast(`Necesitas al menos ${requiredMinutes} minutos de ventana. He ajustado la hora de fin.`);
@@ -3311,6 +3311,8 @@ function render() {
   fields.commentsWindowEnd.value = comments.windowEnd || '20:00';
   fields.commentsPrioritizeFavorites.checked = comments.prioritizeFavorites !== false;
   fields.commentsImageLimit.value = Math.min(5, Math.max(0, Number(comments.imageDailyLimit) || 0));
+  fields.commentsImageLimit.disabled = !(state.dailyLimits.commentImage > 0);
+  fields.commentsImageLimit.title = "Preferencia conservada. Solo se programa si CC confirma una tarea de comentarios con imagen disponible hoy.";
   fields.commentsTextLimit.value = Math.min(1, Math.max(0, Number(comments.textDailyLimit) || 0));
   fields.commentsMinInterval.value = Math.max(10, Number(comments.minIntervalMinutes) || 10);
   fields.commentsMaxUses.value = commentMaxUsesValue(comments);

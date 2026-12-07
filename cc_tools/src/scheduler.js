@@ -1,3 +1,4 @@
+import { commentRuntimeConfig } from './dailyProgress.js';
 import { refreshPointsFromApi } from './pointsSync.js';
 import { dailyProgress, reconcileDailyPlans, applyRewardResult, progressDay } from './dailyProgress.js';
 import { assertMigrationReviewed } from './migrationReview.js';
@@ -593,7 +594,7 @@ async function tick() {
     if (taskId === 'finishPrint' && ensureFinishPrintPlan(task, runs, new Date())) {
       await writeConfig(config);
     }
-    if (taskId === 'comments' && ensureCommentPlan(task, runs, new Date())) {
+    if (taskId === 'comments' && ensureCommentPlan(task, runs, new Date(), dailyProgress(config, runs))) {
       await writeConfig(config);
     }
 
@@ -1245,7 +1246,8 @@ export function advanceFinishPrintPlan(taskConfig) {
   taskConfig.nextRunAt = plan[cursor] || '';
 }
 
-function ensureCommentPlan(taskConfig, runs = [], now = new Date()) {
+function ensureCommentPlan(taskConfig, runs = [], now = new Date(), progress = null) {
+  const effective = progress ? commentRuntimeConfig(taskConfig, progress) : taskConfig;
   const today = dayKey(taskConfig.timezone || 'Europe/Madrid', now);
   const counts = countTodayComments(runs, taskConfig.timezone, now);
   const creditedToday = counts.image + counts.text;
@@ -1275,12 +1277,12 @@ function ensureCommentPlan(taskConfig, runs = [], now = new Date()) {
     return changed;
   }
 
-  const imageRemaining = Math.max(0, Math.min(5, Number(taskConfig.imageDailyLimit) || 0) - counts.image);
-  const textRemaining = Math.max(0, Math.min(1, Number(taskConfig.textDailyLimit) || 0) - counts.text);
+  const imageRemaining = Math.max(0, Number(effective.imageDailyLimit) - Math.max(counts.image, effective.synchronizedCounts?.image || 0));
+  const textRemaining = Math.max(0, Math.min(1, Number(effective.textDailyLimit) || 0) - Math.max(counts.text, effective.synchronizedCounts?.text || 0));
   const generated = generateDownloadPlan(taskConfig, now, { remainingCount: imageRemaining + textRemaining });
   taskConfig.commentPlanDate = generated.date;
   taskConfig.commentPlan = generated.plan;
-  taskConfig.commentKindPlan = buildCommentKindPlan(taskConfig, counts);
+  taskConfig.commentKindPlan = buildCommentKindPlan(effective, effective.synchronizedCounts || counts);
   taskConfig.commentPlanCursor = generated.cursor;
   taskConfig.commentPlanDoneCount = doneCount;
   taskConfig.nextRunAt = generated.nextRunAt;
@@ -1394,7 +1396,7 @@ async function executePendingTask(taskId, taskConfig, options, config) {
     if (kind && progress.remaining[kind === 'image' ? 'commentImage' : 'commentText'] === 0) {
       options = { ...options, commentKind: progress.remaining.commentImage > 0 ? 'image' : 'text' };
     }
-    taskConfig = { ...taskConfig, synchronizedCounts: { image: progress.counters.commentImage, text: progress.counters.commentText } };
+    taskConfig = commentRuntimeConfig(taskConfig, progress);
   }
   if (taskId === 'modelDownloads' && !options.single && !options.test) taskConfig = { ...taskConfig, dailyLimit: Math.min(taskConfig.dailyLimit, progress.remaining.modelDownloads) };
   return executeTask(taskId, taskConfig, options, config);

@@ -108,12 +108,12 @@ export function dailyProgress(config, runs = [], now = new Date()) {
     counters[key] = Math.max(local[key], observations[key]?.done || 0, history[key] || 0);
     if (['makeNow', 'rateMake'].includes(key) && observations[key]) counters[key] = observations[key].done;
     if (singles.includes(key)) counters[key] = Math.min(1, counters[key]);
-    limits[key] = observations[key]?.valid || ({ uploadDesigns: 5, commentImage: 5, commentText: 1, modelDownloads: 10, finishPrint: 10, rateMake: 2 }[key] || 1);
+    limits[key] = observations[key]?.valid || ({ uploadDesigns: 5, commentImage: 0, commentText: 1, modelDownloads: 10, finishPrint: 10, rateMake: 2 }[key] ?? 1);
   }
   // Old account snapshots can still advertise the former 30-download reward.
   limits.modelDownloads = Math.min(10, limits.modelDownloads);
   limits.modelBoosts = 1;
-  counters.comments = counters.commentImage + counters.commentText;
+  counters.comments = Math.min(limits.commentImage, counters.commentImage) + Math.min(limits.commentText, counters.commentText);
   limits.comments = limits.commentImage + limits.commentText;
   const targets = {};
   for (const [key, task] of Object.entries(config.tasks || {})) {
@@ -192,4 +192,13 @@ export function reconcileDailyPlans(config, runs = [], now = new Date()) {
     }
   }
   return before !== JSON.stringify(config.tasks);
+}
+
+// Preserve saved preferences; only today's runnable limits change.
+export function commentRuntimeConfig(task, progress) {
+  return { ...task,
+    imageDailyLimit: Math.min(Number(task.imageDailyLimit) || 0, progress.limits.commentImage),
+    textDailyLimit: Math.min(Number(task.textDailyLimit) || 0, progress.limits.commentText),
+    synchronizedCounts: { image: progress.counters.commentImage, text: progress.counters.commentText }
+  };
 }

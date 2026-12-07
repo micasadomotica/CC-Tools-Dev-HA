@@ -92,7 +92,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
       }); },
       favorites: selectPriorityDownloadCandidates(previous, taskConfig.prioritizeFavorites, options.ownUserId),
       saveFiles: (urls, title) => persistSignedDownloads(urls, batchDir, title),
-      recordDesign: async design => { const stored = await appendDesign(design); return stored.excluded ? null : stored.record; },
+      recordDesign: async (design, recovery) => { const stored = await appendDesign(design); return stored.excluded ? (recovery?.recovery ? { modelGroupId: design.modelGroupId, excluded: true } : null) : stored.record; },
       quarantine: design => excludeModelCandidate(design, 'api_download_requires_review'),
       canUse: async design => !excludedApiDesign({ id: design.modelGroupId, urlAlias: modelSlugFromUrl(design.url) }, await readExcludedDesigns())
     });
