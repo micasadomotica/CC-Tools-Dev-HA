@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.79 — Cupos de comentarios y recuperación diagnosticada
+
+- El contador y la programación de comentarios usan los cupos de CC: 1/1 de texto; las cinco tareas antiguas con imagen no se presuponen. Se conservan biblioteca y preferencias. Solo se habilita el cupo con imagen si CC lo confirma ese día.
+- Un comentario ya completado elimina sus horarios pendientes, también al guardar ajustes o regenerar la agenda.
+- Recuperación de descargas confirmadas aunque el diseño esté en cuarentena, conservando su exclusión. Nunca repite la descarga ni suma puntos por recuperarla.
+- Diagnóstico específico de sesión, historial incompleto, diseño ausente, guardado local y cierre de reserva. La paginación sigue el total remoto cuando el servidor limita el tamaño de página.
+
+
 ## 1.0.78 — Recuperación de descargas, comentarios y limpieza de logs
 
 - Recupera descargas pendientes únicamente al confirmar el mismo diseño en el historial remoto de la cuenta. No repite el envío ni suma recompensas. Si no hay evidencia suficiente, mantiene el bloqueo.

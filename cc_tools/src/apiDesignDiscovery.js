@@ -86,14 +86,18 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
     if (!(await canUse(candidate))) continue;
     const intent = await reserve(ownUserId, 'download', id);
     if (!intent) return { result: pendingDesignResult('download') };
+    let phase = 'request-download';
     try {
       const sent = await request('/api/cxy/v3/model/memberDownload', { modelId: id, trailType: 2, fileIds: list.map((file) => file.id) });
       if (!sent.ok) throw new Error(`Solicitud no confirmada: ${sent.reason}`);
       const urls = sent.result?.downloadUrls;
       if (!Array.isArray(urls) || urls.length !== list.length || urls.some((file) => !file?.url)) throw new Error('Enlaces de descarga incompletos.');
+      phase = 'save-files';
       const saved = await saveFiles(urls, candidate.title);
+      phase = 'confirm-download';
       const confirmation = await request('/api/cxy/v3/model/downloadSuccess', { modelId: id, status: 2 });
       if (!confirmation.ok) throw new Error('No se pudo confirmar la descarga guardada.');
+      phase = 'local-save';
       const recorded = await recordDesign({ ...candidate, fileName: saved.name, fileSize: saved.size, downloadVerified: true, downloadMethod: 'api', rewardStatus: 'unverified' });
       if (!recorded?.id) throw new Error('No se pudo guardar la descarga confirmada.');
       try { lastReward = await reward('Download Models', currentProgress, { post: request, signal }); }
@@ -107,7 +111,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
       waitBeforeNext = true;
     } catch (error) {
       await quarantine(candidate);
-      return { result: { success: false, message: 'Descarga API sin confirmar; no se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED', technical: String(error.message || 'Error desconocido').slice(0, 500) }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
+      return { result: { success: false, message: 'Descarga API sin confirmar; no se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED', phase, technical: String(error.message || 'Error desconocido').slice(0, 500) }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
     }
   }
   if (!downloaded.length && alreadyApplied.length) return { result: { success: true, skipped: true, message: 'Los diseños verificables ya estaban descargados. Se registraron y se omitieron sin repetir la descarga.', screenshots: [], details: { execution, downloaded: [], alreadyApplied, failures: [] } } };
@@ -132,27 +136,67 @@ export function orderApiDiscoveryModels(models, favorites) {
 
 // Recovery only reads remote history. Absence is never permission to resend.
 export async function recoverPendingDownload(intent, { ownUserId, post = apiReadPost, signal, recordDesign, complete = completeDesignIntent }) {
-  const blocked = () => ({ ...pendingDesignResult('download'), message: 'Descarga pendiente: no se ha podido confirmar en el historial remoto. No se repite el envío.' });
-  if (intent.unreadable || String(intent.userId) !== String(ownUserId) || !/^[a-f0-9]{24}$/i.test(intent.modelId || '')) return blocked();
+  const diagnostic = { modelId: /^[a-f0-9]{24}$/i.test(intent.modelId || '') ? intent.modelId : '', createdAt: intent.createdAt || '', phase: 'reservation', pagesRead: 0, recordsRead: 0 };
+  const labels = {
+    INVALID_INTENT: 'la reserva está dañada o no identifica el diseño',
+    ACCOUNT_MISMATCH: 'la cuenta no coincide con la reserva',
+    PROFILE_UNAVAILABLE: 'no se pudo verificar la sesión API',
+    HISTORY_UNAVAILABLE: 'falló la consulta del historial remoto',
+    INVALID_HISTORY: 'el historial tiene un formato inesperado',
+    REPEATED_PAGE: 'el historial repite una página',
+    HISTORY_TRUNCATED: 'el historial quedó incompleto',
+    NOT_IN_HISTORY: 'el diseño no aparece en el historial consultado',
+    LOCAL_SAVE_FAILED: 'el diseño está confirmado, pero falló el registro local',
+    RESERVATION_CLOSE_FAILED: 'el diseño está confirmado, pero no se pudo cerrar la reserva',
+    RECOVERY_ERROR: 'falló la comprobación'
+  };
+  const blocked = (reason, apiReason) => ({ ...pendingDesignResult('download'),
+    message: 'Descarga pendiente: ' + labels[reason] + '. No se repite el envío.',
+    details: { ...pendingDesignResult('download').details, recovery: { ...diagnostic, reason,
+      ...(typeof apiReason === 'string' && /^[A-Z0-9_]{1,80}$/.test(apiReason) ? { apiReason } : {}) } }
+  });
+  if (intent.unreadable || !/^[a-f0-9]{24}$/i.test(intent.modelId || '')) return blocked('INVALID_INTENT');
+  if (!ownUserId || String(intent.userId) !== String(ownUserId)) return blocked('ACCOUNT_MISMATCH');
   const request = (path, body = {}) => post(path, body, { signal, expectedUserId: ownUserId });
   try {
-    if (!await apiAccountMatches(ownUserId, request)) return blocked();
+    diagnostic.phase = 'profile';
+    const profile = await request('/api/cxy/v3/user/getInfo');
+    if (!profile.ok) return blocked('PROFILE_UNAVAILABLE', profile.reason);
+    if (String(profile.result?.profileUserInfo?.base?.userId || '') !== String(ownUserId)) return blocked('ACCOUNT_MISMATCH');
+    diagnostic.phase = 'history';
     const pages = new Set();
     for (let page = 1; page <= 50; page++) {
+      signal?.throwIfAborted();
       const response = await request('/api/cxy/v3/model/listUsed', { page, pageSize: 100, keyword: '' });
-      if (!response.ok || !Array.isArray(response.result?.list)) return blocked();
+      if (!response.ok) return blocked('HISTORY_UNAVAILABLE', response.reason);
+      if (!Array.isArray(response.result?.list)) return blocked('INVALID_HISTORY');
       const list = response.result.list.map(item => item?.model || item);
-      const found = list.find(item => String(item?.id) === intent.modelId);
+      diagnostic.pagesRead++;
+      diagnostic.recordsRead += list.length;
+      const found = list.find(item => String(item?.id || '').toLowerCase() === intent.modelId.toLowerCase());
       if (found) {
-        const record = await recordDesign({ modelGroupId: intent.modelId, title: String(found.groupName || found.name || intent.modelId), url: 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(found.urlAlias || intent.modelId), downloadVerified: true, downloadMethod: 'cloud-history', rewardStatus: 'unverified', previouslyDownloaded: true, indexedOnly: false });
-        if (!record?.id) return blocked();
+        diagnostic.phase = 'local-save';
+        const record = await recordDesign({ modelGroupId: intent.modelId, title: String(found.groupName || found.name || intent.modelId), url: 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(found.urlAlias || intent.modelId), downloadVerified: true, downloadMethod: 'cloud-history', rewardStatus: 'unverified', previouslyDownloaded: true, indexedOnly: false }, { recovery: true });
+        // An intentional exclusion must remain excluded. Remote confirmation is
+        // sufficient to close the reservation without adding it back to the library.
+        if (!record?.id && record?.excluded !== true) return blocked('LOCAL_SAVE_FAILED');
+        diagnostic.phase = 'close-reservation';
         await complete(intent);
-        return { success: true, skipped: true, message: 'Descarga previa confirmada en el historial remoto. Recuperada sin repetir el envío ni sumar recompensas.', screenshots: [], details: { execution: {channel:'api',label:'API',fallbackUsed:false}, downloaded: [], alreadyApplied: [record], recovered: true, rewardVerification: {status:'unverified'} } };
+        return { success: true, skipped: true, message: 'Descarga previa confirmada en el historial remoto. Recuperada sin repetir el envío ni sumar recompensas.', screenshots: [], details: { execution: {channel:'api',label:'API',fallbackUsed:false}, downloaded: [], alreadyApplied: [record], recovered: true, recovery: { ...diagnostic, reason: 'CONFIRMED', exclusionPreserved: record.excluded === true }, rewardVerification: {status:'unverified'} } };
       }
-      const signature = JSON.stringify(list);
-      if (pages.has(signature) || list.length < 100) return blocked();
+      const signature = JSON.stringify(list.map(item => item?.id));
+      if (pages.has(signature)) return blocked('REPEATED_PAGE');
       pages.add(signature);
+      const total = response.result.count == null ? null : Number(response.result.count);
+      if (total != null && (!Number.isInteger(total) || total < 0)) return blocked('INVALID_HISTORY');
+      if (total != null && diagnostic.recordsRead >= total) return blocked('NOT_IN_HISTORY');
+      if (!list.length) return blocked(total != null && diagnostic.recordsRead < total ? 'HISTORY_TRUNCATED' : 'NOT_IN_HISTORY');
+      // Servers may cap pageSize below 100. Follow count instead of stopping early.
+      if (total == null && list.length < 100) return blocked('NOT_IN_HISTORY');
     }
-  } catch (error) { if (signal?.aborted || ['SECURITY_CHALLENGE','RATE_LIMITED','SESSION_CHANGED'].includes(error.code)) throw error; }
-  return blocked();
+    return blocked('HISTORY_TRUNCATED');
+  } catch (error) {
+    if (signal?.aborted || ['SECURITY_CHALLENGE','RATE_LIMITED','SESSION_CHANGED','REQUEST_ABORTED'].includes(error.code)) throw error;
+    return blocked(diagnostic.phase === 'local-save' ? 'LOCAL_SAVE_FAILED' : diagnostic.phase === 'close-reservation' ? 'RESERVATION_CLOSE_FAILED' : 'RECOVERY_ERROR', error.code);
+  }
 }

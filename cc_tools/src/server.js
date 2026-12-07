@@ -1,3 +1,4 @@
+import { commentRuntimeConfig } from './dailyProgress.js';
 import { clearVisibleRuns } from './storage.js';
 import { releaseConfirmedPrintTracking } from './printTracking.js';
 import { parsePrintRecord } from './finishPrintExecution.js';
@@ -1044,18 +1045,19 @@ app.patch('/api/config', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'COMMENTS_UNAVAILABLE',
         message: `No hay comentarios disponibles: todos están desactivados o han llegado al límite de ${usage.maxUses} usos. Añade o importa comentarios nuevos.` });
     }
-    const requiredMinutes = task.dailyLimit * (task.minIntervalMinutes + 2);
+    const effective = commentRuntimeConfig(task, dailyProgress(config, await readRuns()));
+    const requiredMinutes = (effective.imageDailyLimit + effective.textDailyLimit) * (task.minIntervalMinutes + 2);
     if (windowDurationMinutes(task) < requiredMinutes) {
       return res.status(400).json({ ok: false, error: 'WINDOW_TOO_SHORT', requiredMinutes });
     }
     if (task.enabled) {
       const counts = countTodayComments(await readRuns(), task.timezone);
-      const remainingCount = Math.max(0, task.imageDailyLimit - counts.image)
-        + Math.max(0, task.textDailyLimit - counts.text);
+      const remainingCount = Math.max(0, effective.imageDailyLimit - effective.synchronizedCounts.image)
+        + Math.max(0, effective.textDailyLimit - effective.synchronizedCounts.text);
       const generated = generateDownloadPlan(task, new Date(), { remainingCount });
       task.commentPlanDate = generated.date;
       task.commentPlan = generated.plan;
-      task.commentKindPlan = buildCommentKindPlan(task, counts);
+      task.commentKindPlan = buildCommentKindPlan(effective, effective.synchronizedCounts);
       task.commentPlanCursor = generated.cursor;
       task.commentPlanDoneCount = counts.image + counts.text;
       task.nextRunAt = generated.nextRunAt;
@@ -2060,12 +2062,13 @@ async function rebuildSchedulesForTimezone(config) {
   const comments = config.tasks.comments;
   if (comments.enabled) {
     const counts = countTodayComments(runs, comments.timezone);
-    const remainingCount = Math.max(0, comments.imageDailyLimit - counts.image)
-      + Math.max(0, comments.textDailyLimit - counts.text);
+    const effective = commentRuntimeConfig(comments, dailyProgress(config, runs));
+    const remainingCount = Math.max(0, effective.imageDailyLimit - effective.synchronizedCounts.image)
+      + Math.max(0, effective.textDailyLimit - effective.synchronizedCounts.text);
     const generated = generateDownloadPlan(comments, new Date(), { remainingCount });
     comments.commentPlanDate = generated.date;
     comments.commentPlan = generated.plan;
-    comments.commentKindPlan = buildCommentKindPlan(comments, counts);
+    comments.commentKindPlan = buildCommentKindPlan(effective, effective.synchronizedCounts);
     comments.commentPlanCursor = generated.cursor;
     comments.commentPlanDoneCount = counts.image + counts.text;
     comments.nextRunAt = generated.nextRunAt;

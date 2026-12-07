@@ -140,12 +140,13 @@ test('el cambio de día usa Europe/Madrid', () => {
   assert.equal(dailyProgress(c, [], new Date('2026-10-04T22:01:00Z')).counters.modelDownloads,0);
 });
 
-test('11 puntos de comentarios representan cinco con imagen y uno de texto', () => {
+test('créditos históricos de imagen no inventan tareas disponibles hoy', () => {
   const c = config();
   c.points.transactions = [ ...Array.from({ length: 5 }, (_,i) => ({ date, time: `10:0${i}:00`, sourceType: 'Image comments', amount: 2 })),
     { date, time: '11:00:00', sourceType: 'Comment on models', amount: 1 } ];
   const p = dailyProgress(c, [], now);
-  assert.equal(p.counters.comments,6);
+  assert.equal(p.counters.comments,1);
+  assert.equal(p.limits.comments,1);
   assert.equal(p.remaining.comments,0);
   reconcileDailyPlans(c, [], now);
   assert.equal(c.tasks.comments.nextRunAt,'');

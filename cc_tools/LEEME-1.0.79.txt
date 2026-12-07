@@ -1,0 +1,36 @@
+CC Tools Dev 1.0.79 - Comentarios y descargas pendientes
+
+Incluye todos los cambios de 1.0.78 y de los ocho bloques anteriores.
+
+COMENTARIOS
+El contador muestra 1/1 cuando CC confirma completado Comment on models.
+No se presuponen cinco tareas Image comments. Ese cupo solo se usa si hay una
+observación positiva de CC del día actual. Se conservan las preferencias y las
+imágenes de la biblioteca. Los horarios pendientes se recortan usando el progreso
+remoto, también al guardar ajustes y regenerar la agenda. Al cambiar de día vuelve
+a estar disponible el cupo de texto, sujeto a la comprobación previa de CC.
+
+DESCARGAS
+La recuperación consulta el historial de la misma cuenta. Una confirmación remota
+permite cerrar la reserva aunque el diseño esté en cuarentena: se conserva la
+exclusión, sin añadirlo de nuevo a la biblioteca ni reenviar la descarga.
+La recuperación no suma puntos ni inicia otra descarga en esa ejecución.
+Si el servidor limita el tamaño de página, continúa siguiendo el total declarado.
+Los logs incluyen recovery.reason, phase, pagesRead y recordsRead; cuando procede,
+apiReason distingue la falta de sesión de otros fallos de consulta.
+No se libera una reserva por antigüedad, por fallo del historial o porque el diseño
+no aparezca. No se repite mediante Chromium un envío incierto.
+
+VALIDACIÓN LOCAL
+976 pruebas generales correctas y una omitida por requerir Linux.
+7 pruebas de navegador correctas (comentarios y logs).
+Pendiente: CI, imágenes Docker amd64/aarch64 y prueba real en Home Assistant.
+No se ha publicado esta versión ni se han realizado acciones en tus cuentas CC.
+
+PAQUETES
+source.zip: fuentes con la referencia GHCR. Requiere publicar las imágenes 1.0.79.
+local-build.zip: construcción como app local de Home Assistant; no actualiza la
+app instalada desde el repositorio ni importa automáticamente sus datos.
+Para actualizar tu instalación habitual, conserva repositorio y slug y espera a
+la publicación. Haz copia de seguridad antes de actualizar y no desinstales la app.
+Se conservan G-code, favoritos, exclusiones, historial, sesión y configuración.
