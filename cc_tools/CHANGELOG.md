@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.78 — Recuperación de descargas, comentarios y limpieza de logs
+
+- Recupera descargas pendientes únicamente al confirmar el mismo diseño en el historial remoto de la cuenta. No repite el envío ni suma recompensas. Si no hay evidencia suficiente, mantiene el bloqueo.
+- Conserva el mensaje del error original de descarga para facilitar el diagnóstico.
+- Comprueba la tarea de comentarios antes de publicar; si falta, prueba el otro tipo permitido por la configuración y sus límites. Si ninguno está disponible, omite la ejecución.
+- Añade Borrar últimas 24 h y Borrar todos con confirmación. Limpia el historial visible y recalcula sus estadísticas; conserva internamente las ejecuciones necesarias para límites, seguimiento y prevención de duplicados. No borra capturas ni diagnósticos globales de Chromium.
+
+
 ## 1.0.77 — API First
 
 Integra los ocho bloques sobre 1.0.76. Conserva la identidad de la app, el puerto 8088, los datos de /data y la biblioteca /media. Pendiente de validación real con la cuenta del usuario en Home Assistant.

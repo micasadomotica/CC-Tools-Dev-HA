@@ -1,3 +1,4 @@
+import { clearVisibleRuns } from './storage.js';
 import { releaseConfirmedPrintTracking } from './printTracking.js';
 import { parsePrintRecord } from './finishPrintExecution.js';
 import { captureRememberedApiAccount } from './apiSessionRecovery.js';
@@ -167,8 +168,8 @@ app.get('/api/status', async (req, res) => {
     nextExecutions: buildNextExecutions(config, runs),
     dailyCounters: buildDailyCounters(config, runs),
     dailyLimits: dailyProgress(config, runs).limits,
-    healthMetrics: buildHealthMetrics(config, runs),
-    latestRuns: runs.slice(0, 20)
+    healthMetrics: buildHealthMetrics(config, runs.filter(run => !run.logClearedAt)),
+    latestRuns: runs.filter(run => !run.logClearedAt).slice(0, 20)
   });
 });
 
@@ -190,7 +191,7 @@ app.post('/api/automation/resume', async (req, res) => {
   res.json({
     ok: true,
     message: 'Automatizaciones reactivadas.',
-    healthMetrics: buildHealthMetrics(config, runs)
+    healthMetrics: buildHealthMetrics(config, runs.filter(run => !run.logClearedAt))
   });
 });
 
@@ -394,8 +395,14 @@ app.post('/api/creality/favorites/refresh', async (req, res) => {
   });
 });
 
+app.post('/api/runs/clear', async (req, res) => {
+  if (req.body?.confirm !== true || !['24h','all'].includes(req.body?.scope)) return res.status(400).json({ok:false,error:'Confirma el intervalo que quieres borrar.'});
+  try { res.json({ok:true, ...await clearVisibleRuns(req.body.scope)}); }
+  catch { res.status(500).json({ok:false,error:'No se pudieron limpiar los logs.'}); }
+});
+
 app.get('/api/runs', async (req, res) => {
-  const runs = await readRuns();
+  const runs = (await readRuns()).filter(run => !run.logClearedAt);
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 20));
   const total = runs.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -1575,7 +1582,7 @@ async function homeAssistantState() {
     dailyLimits: dailyProgress(config, runs).limits,
     nextExecutions: buildNextExecutions(config, runs),
     schedule,
-    health: buildHealthMetrics(config, runs)
+    health: buildHealthMetrics(config, runs.filter(run => !run.logClearedAt))
   });
 }
 

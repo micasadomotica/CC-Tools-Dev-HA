@@ -330,3 +330,25 @@ test('la papelera oculta pedidos solo localmente y muestra puntos sin decimales'
     await fs.writeFile(configPath, original);
   }
 });
+
+test('limpieza con confirmación recalcula estadísticas sin borrar el historial operativo', async()=>{
+ const page=await browser.newPage();
+ await page.route('**/*',r=>r.request().url().startsWith(baseUrl)?r.continue():r.abort());
+ await page.route('**/api/status?*',async r=>{const response=await r.fetch();const status=await response.json();status.config.setup.assistantCompleted=true;await r.fulfill({json:status});});
+ for(const pattern of ['**/api/creality/profile/refresh','**/api/progress/refresh','**/api/points/**','**/api/shop/**'])await page.route(pattern,r=>r.fulfill({json:{ok:false}}));
+ try {
+  await page.goto(baseUrl);
+  await page.waitForFunction(()=>document.querySelector('#creality-session-indicator').title.startsWith('Sesión:'));
+  await page.locator('#creality-user-avatar').click();await page.locator('#creality-menu-logs').click();
+  const before=JSON.parse(await fs.readFile(path.join(dataDir,'runs.json'),'utf8'));
+  page.once('dialog',d=>d.dismiss());await page.locator('#clear-logs-all').click();
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dataDir,'runs.json'),'utf8')),before);
+  page.once('dialog',d=>d.accept());await page.locator('#clear-logs-24h').click();
+  await page.waitForFunction(()=>document.querySelector('#runs').textContent.includes('Todavía no hay ejecuciones'));
+  const status=await (await fetch(baseUrl+'/api/status')).json();assert.equal(status.healthMetrics.attempts,0);
+  const retained=JSON.parse(await fs.readFile(path.join(dataDir,'runs.json'),'utf8'));assert.equal(retained.length,before.length);assert.ok(retained.every(r=>r.logClearedAt));
+  page.once('dialog',d=>d.accept());await page.locator('#clear-logs-all').click();
+  await page.waitForFunction(()=>!document.querySelector('#clear-logs-all').disabled);
+  assert.equal((await(await fetch(baseUrl+'/api/runs')).json()).total,0);
+ } finally {await page.close();}
+});

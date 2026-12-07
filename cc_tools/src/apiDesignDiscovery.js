@@ -8,7 +8,8 @@ import { hasApiCategoryMetadata, matchesApiFavorite as matchesFavorite, resolveA
 export async function discoverApiDesigns({ limit, ownUserId, categories, previous, excluded, favorites = [], saveFiles, recordDesign, quarantine, signal,
   post = apiReadPost, pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent,
   progress = apiProgress, reward = apiRewardAfter, canUse = async () => true, minIntervalMs = 0, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  if (await pending(ownUserId, 'download')) return { result: pendingDesignResult('download') };
+  const outstanding = await pending(ownUserId, 'download');
+  if (outstanding) return { result: await recoverPendingDownload(outstanding, { ownUserId, post, signal, recordDesign, complete }) };
   const request = (path, body = {}, options = {}) => post(path, body, { ...options, signal: signal || options.signal, expectedUserId: ownUserId });
   if (!await apiAccountMatches(ownUserId, request)) return { fallbackReason: 'API_SESSION_UNAVAILABLE' };
   if (!ownUserId) return { fallbackReason: 'API_OWNER_UNKNOWN' };
@@ -106,7 +107,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
       waitBeforeNext = true;
     } catch (error) {
       await quarantine(candidate);
-      return { result: { success: false, message: 'Descarga API sin confirmar; no se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED' }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
+      return { result: { success: false, message: 'Descarga API sin confirmar; no se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED', technical: String(error.message || 'Error desconocido').slice(0, 500) }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
     }
   }
   if (!downloaded.length && alreadyApplied.length) return { result: { success: true, skipped: true, message: 'Los diseños verificables ya estaban descargados. Se registraron y se omitieron sin repetir la descarga.', screenshots: [], details: { execution, downloaded: [], alreadyApplied, failures: [] } } };
@@ -127,4 +128,31 @@ export function orderApiDiscoveryModels(models, favorites) {
     if (!seen.has(String(model.id))) { selected.push(model); seen.add(String(model.id)); }
   }
   return { models: selected, unresolved };
+}
+
+// Recovery only reads remote history. Absence is never permission to resend.
+export async function recoverPendingDownload(intent, { ownUserId, post = apiReadPost, signal, recordDesign, complete = completeDesignIntent }) {
+  const blocked = () => ({ ...pendingDesignResult('download'), message: 'Descarga pendiente: no se ha podido confirmar en el historial remoto. No se repite el envío.' });
+  if (intent.unreadable || String(intent.userId) !== String(ownUserId) || !/^[a-f0-9]{24}$/i.test(intent.modelId || '')) return blocked();
+  const request = (path, body = {}) => post(path, body, { signal, expectedUserId: ownUserId });
+  try {
+    if (!await apiAccountMatches(ownUserId, request)) return blocked();
+    const pages = new Set();
+    for (let page = 1; page <= 50; page++) {
+      const response = await request('/api/cxy/v3/model/listUsed', { page, pageSize: 100, keyword: '' });
+      if (!response.ok || !Array.isArray(response.result?.list)) return blocked();
+      const list = response.result.list.map(item => item?.model || item);
+      const found = list.find(item => String(item?.id) === intent.modelId);
+      if (found) {
+        const record = await recordDesign({ modelGroupId: intent.modelId, title: String(found.groupName || found.name || intent.modelId), url: 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(found.urlAlias || intent.modelId), downloadVerified: true, downloadMethod: 'cloud-history', rewardStatus: 'unverified', previouslyDownloaded: true, indexedOnly: false });
+        if (!record?.id) return blocked();
+        await complete(intent);
+        return { success: true, skipped: true, message: 'Descarga previa confirmada en el historial remoto. Recuperada sin repetir el envío ni sumar recompensas.', screenshots: [], details: { execution: {channel:'api',label:'API',fallbackUsed:false}, downloaded: [], alreadyApplied: [record], recovered: true, rewardVerification: {status:'unverified'} } };
+      }
+      const signature = JSON.stringify(list);
+      if (pages.has(signature) || list.length < 100) return blocked();
+      pages.add(signature);
+    }
+  } catch (error) { if (signal?.aborted || ['SECURITY_CHALLENGE','RATE_LIMITED','SESSION_CHANGED'].includes(error.code)) throw error; }
+  return blocked();
 }

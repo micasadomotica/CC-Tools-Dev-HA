@@ -9,7 +9,7 @@ function filename(userId, action, dir) {
 }
 export async function pendingDesignIntent(userId, action, dir = directory()) {
   if (!userId) return null;
-  try { return JSON.parse(await fs.readFile(filename(userId, action, dir), 'utf8')); }
+  try { return { ...JSON.parse(await fs.readFile(filename(userId, action, dir), 'utf8')), file: filename(userId, action, dir) }; }
   catch (error) {
     if (error.code === 'ENOENT') return null;
     // A damaged record is still a reservation, never permission to send again.

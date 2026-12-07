@@ -69,12 +69,12 @@ test('el monitor suspendido conserva pendientes sin ejecutar valoraciones', () =
 });
 
 test('tras lanzar o valorar, la siguiente ejecución queda en la ventana de hoy; el monitor no la toca', () => {
-  const now = new Date('2026-11-29T10:00:00+01:00');
+  const now = new Date(2026, 10, 29, 10, 0, 0);
   const task = () => ({ windowStart: '08:00', windowEnd: '22:00', timezone: 'Europe/Madrid', nextRunAt: 'kept' });
   const launched = task();
   updateNextRunAfterExecution(launched, 'rateMake', 'schedule', { details: { rateProfile: { status: 'launched' } } }, now);
   assert.ok(Date.parse(launched.nextRunAt) > now.getTime());
-  assert.ok(Date.parse(launched.nextRunAt) < Date.parse('2026-11-29T22:00:00+01:00'));
+  assert.ok(Date.parse(launched.nextRunAt) < new Date(2026, 10, 29, 22, 0, 0).getTime());
   const monitored = task();
   updateNextRunAfterExecution(monitored, 'rateMake', 'monitor', { details: { rateProfile: { status: 'rated' } } }, now);
   assert.equal(monitored.nextRunAt, 'kept');

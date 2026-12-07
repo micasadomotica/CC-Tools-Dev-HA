@@ -32,14 +32,14 @@ export async function runModelComment(taskConfig = {}, options = {}) {
   const counts = countTodayComments(runs, taskConfig.timezone);
   counts.image = Math.max(counts.image, Number(taskConfig.synchronizedCounts?.image) || 0);
   counts.text = Math.max(counts.text, Number(taskConfig.synchronizedCounts?.text) || 0);
-  const kind = selectCommentKind(taskConfig, entries, counts, options.commentKind);
+  let kind = selectCommentKind(taskConfig, entries, counts, options.commentKind);
   if (!kind) return skipped('Los comentarios configurados para hoy ya están completados.');
   if (!designs.length) return skipped('No hay diseños descargados pendientes de comentar.');
 
   const candidates = eligibleCommentsForKind(entries, kind);
-  const entry = randomItem(candidates);
+  let entry = randomItem(candidates);
   let design = null;
-  const incentive = INCENTIVES[kind];
+  let incentive = INCENTIVES[kind];
 
   const api = await tryApiComment(prioritizedCommentCandidates(designs, allDesigns, taskConfig.prioritizeFavorites !== false), entry, kind, options.ownUserId, {
     excluded, signal: options.signal, markCommented: markDesignCommented, findExisting: findUserCommentInFeed,
@@ -56,11 +56,21 @@ export async function runModelComment(taskConfig = {}, options = {}) {
     let intent = null;
     let publicationConfirmed = false;
     try {
-      const before = await readIncentiveProgress(page, observer, incentive.title, {
+      let before = await readIncentiveProgress(page, observer, incentive.title, {
         timezone: taskConfig.timezone,
         requireTaskList: true
       });
-      if (!before.found) throw taskError('INCENTIVE_TASK_NOT_FOUND', `No se encontró la tarea diaria "${incentive.title}".`);
+      if (!before.found) {
+        const alternative = kind === 'image' ? 'text' : 'image';
+        const alternativeConfig = { ...taskConfig, [kind + 'DailyLimit']: 0 };
+        if (selectCommentKind(alternativeConfig, entries, counts, alternative) === alternative) {
+          kind = alternative;
+          incentive = INCENTIVES[kind];
+          entry = randomItem(eligibleCommentsForKind(entries, kind));
+          before = await readIncentiveProgress(page, observer, incentive.title, { timezone: taskConfig.timezone, requireTaskList: true });
+        }
+        if (!before.found) return skipped('No hay tareas de comentarios disponibles para los tipos configurados. No se ha publicado.');
+      }
       if (before.completed) return skipped(`La recompensa diaria "${incentive.title}" ya estaba completada.`, { before, after: before });
 
       const candidates = prioritizedCommentCandidates(
