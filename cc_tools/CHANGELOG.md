@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.78 — Preparada, pendiente de publicación
+## 1.0.78 — Recuperación de descargas, comentarios y limpieza de logs
 
 - Recupera descargas pendientes únicamente al confirmar el mismo diseño en el historial remoto de la cuenta. No repite el envío ni suma recompensas. Si no hay evidencia suficiente, mantiene el bloqueo.
 - Conserva el mensaje del error original de descarga para facilitar el diagnóstico.

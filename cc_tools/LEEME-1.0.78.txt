@@ -1,4 +1,4 @@
-CC Tools Dev 1.0.78 - Preparada, pendiente de publicación
+CC Tools Dev 1.0.78 - Recuperación, comentarios y limpieza de logs
 
 Incluye todos los cambios de 1.0.77 y su corrección de la issue #37.
 
@@ -29,10 +29,10 @@ Los grupos se solapan: no deben sumarse como una única suite.
 Pendiente de compilación Docker y de validación real en Home Assistant.
 
 INSTALACIÓN
-No publicada en GitHub ni instalada en Home Assistant.
+La publicación no instala automáticamente la actualización en Home Assistant.
 source.zip conserva la referencia GHCR: requiere publicar la imagen 1.0.78 antes
 de ofrecer la actualización desde el repositorio.
 local-build.zip permite construir como app local. No actualiza la app del
 repositorio ni importa automáticamente sus datos. Para tu instalación actual,
-conserva el mismo repositorio y slug y espera a la publicación. Crea un backup
+conserva el mismo repositorio y slug y actualiza desde Home Assistant. Crea un backup
 antes de actualizar y no desinstales la app.
