@@ -1,0 +1,38 @@
+CC Tools Dev 1.0.78 - Preparada, pendiente de publicación
+
+Incluye todos los cambios de 1.0.77 y su corrección de la issue #37.
+
+DESCARGAS PENDIENTES
+Al volver a ejecutar Descubrir diseños, comprueba el historial remoto de la misma
+cuenta. Si encuentra el identificador pendiente, lo registra y libera la reserva
+sin solicitar otra descarga ni sumar puntos. No empieza otra descarga en esa
+misma ejecución de recuperación. Si no puede confirmarlo, mantiene el bloqueo.
+No borres los archivos api-design-intents para forzar un reintento.
+
+COMENTARIOS
+Antes de publicar comprueba la tarea recompensada. Si falta la tarea elegida,
+comprueba el otro tipo, solo si está permitido por la biblioteca y los límites
+configurados. Si ninguno está disponible, omite la ejecución sin publicar.
+
+LIMPIEZA DE LOGS
+Borrar últimas 24 h y Borrar todos piden confirmación. Limpian el historial visible
+y recalculan sus estadísticas. Los registros internos se conservan para límites
+diarios, uso de comentarios, seguimiento y prevención de duplicados. No se reinician
+puntos, recompensas ni límites diarios. No se borran capturas ni el diagnóstico
+global de Chromium. Una pausa de seguridad existente tampoco se levanta.
+
+VALIDACIÓN
+960 pruebas generales superadas y una omitida por requerir Linux.
+Pruebas específicas posteriores: recuperación y conservación del historial (6),
+comentarios (13), y navegador con cancelación y confirmación de limpieza (6).
+Los grupos se solapan: no deben sumarse como una única suite.
+Pendiente de compilación Docker y de validación real en Home Assistant.
+
+INSTALACIÓN
+No publicada en GitHub ni instalada en Home Assistant.
+source.zip conserva la referencia GHCR: requiere publicar la imagen 1.0.78 antes
+de ofrecer la actualización desde el repositorio.
+local-build.zip permite construir como app local. No actualiza la app del
+repositorio ni importa automáticamente sus datos. Para tu instalación actual,
+conserva el mismo repositorio y slug y espera a la publicación. Crea un backup
+antes de actualizar y no desinstales la app.

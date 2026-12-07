@@ -1378,3 +1378,21 @@ function latestTimestamp(values) {
   timestamps.sort((left, right) => right.time - left.time);
   return timestamps[0]?.value || new Date().toISOString();
 }
+
+// Retain operational history for daily limits; remove entries from the log view.
+export async function clearVisibleRuns(scope, now = Date.now()) {
+  if (!['24h','all'].includes(scope)) throw new Error('INVALID_LOG_SCOPE');
+  return enqueue('runs', async () => {
+    const runs = await readJsonArray(LOGS_PATH);
+    let cleared = 0;
+    const updated = runs.map(run => {
+      const at = Date.parse(run.finishedAt || run.createdAt || '');
+      if (!run.logClearedAt && (scope === 'all' || (Number.isFinite(at) && at >= now - 86400000 && at <= now))) {
+        cleared++; return {...run, logClearedAt: new Date(now).toISOString()};
+      }
+      return run;
+    });
+    await writeJsonAtomic(LOGS_PATH, updated);
+    return {cleared};
+  });
+}

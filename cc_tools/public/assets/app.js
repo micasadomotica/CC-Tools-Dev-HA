@@ -5025,3 +5025,17 @@ function updatePrintRecordLinks(userId) {
     }
   }
 }
+
+for (const scope of ['24h','all']) {
+  const button = document.querySelector('#clear-logs-' + scope);
+  button.addEventListener('click', async () => {
+    if (!confirm(scope === 'all' ? '¿Borrar todo el historial visible y recalcular sus estadísticas? Se conservan los registros internos necesarios para los límites diarios y para evitar duplicados.' : '¿Borrar las ejecuciones de las últimas 24 horas y recalcular sus estadísticas? Se conservan los límites diarios y la protección contra duplicados.')) return;
+    button.disabled = true;
+    try {
+      const result = await api('/api/runs/clear', {method:'POST', body:{scope,confirm:true}});
+      if (!result.ok) throw new Error(result.error);
+      await refresh(); await loadLogs(1); toast('Historial visible limpiado. Los límites diarios se conservan.');
+    } catch (error) { toast(error.message); }
+    finally {button.disabled = false;}
+  });
+}

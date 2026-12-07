@@ -2,9 +2,15 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.77**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+**Versión 1.0.78 preparada, pendiente de publicación**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
 
-### Novedades de 1.0.77
+### Novedades de 1.0.78
+
+- Recuperación de descargas pendientes mediante historial remoto, sin repetir envíos.
+- Comprobación de tareas de comentarios y alternativa compatible con los límites configurados.
+- Limpieza del historial visible de las últimas 24 horas o completo, con recálculo de estadísticas. Se conservan registros internos de seguridad, límites diarios, capturas y diagnósticos globales de Chromium.
+
+### Cambios conservados de 1.0.77
 
 - Corrige la issue #37: acepta redirecciones de idioma en Creality Cloud conservando el destino y los parámetros solicitados.
 
