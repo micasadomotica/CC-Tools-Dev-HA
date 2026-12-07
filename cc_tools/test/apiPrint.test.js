@@ -114,3 +114,25 @@ test('la recuperación conserva la fecha original para reconciliar telemetría t
  const h=setup(dir);await h.run();const saved=await readPrintIntent('1','dn',dir);const recovered=await h.run();assert.equal(recovered.startedAt,saved.startedAt);
  const {applyStartedVirtualPrint}=await import('../src/finishPrintTask.js');const config={fileUsageCounts:{}};applyStartedVirtualPrint(config,{details:recovered},'manual',new Date(Date.now()+3600000));assert.equal(config.pendingVerification.startedAt,saved.startedAt);assert.equal(config.pendingVerification.deviceName,'dn');
 }));
+import { dismissUnconfirmedPrint } from '../src/apiPrintIntents.js';
+test('operator can dismiss only the matching unresolved print after the sender has finished', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'print-dismiss-'));
+  try {
+    let nonce;
+    await withPrintSubmission('1','printer',async reservation => {
+      await reservation.reserve();
+      nonce = (await readPrintIntent('1','printer',dir)).nonce;
+      assert.equal(await dismissUnconfirmedPrint('1','printer',nonce,dir),false);
+    },dir);
+    await assert.rejects(withPrintSubmission('1','printer',() => assert.fail(),dir), error => error.pendingPrint.nonce === nonce);
+    assert.equal(await dismissUnconfirmedPrint('2','printer',nonce,dir),false);
+    assert.equal(await dismissUnconfirmedPrint('1','printer','other',dir),false);
+    assert.equal(await dismissUnconfirmedPrint('1','printer',nonce,dir),true);
+    await withPrintSubmission('1','printer',async reservation => {
+      await reservation.reserve();
+      await reservation.accepted({printId:'p',taskId:'t'});
+    },dir);
+    const accepted = await readPrintIntent('1','printer',dir);
+    assert.equal(await dismissUnconfirmedPrint('1','printer',accepted.nonce,dir),false);
+  } finally { await fs.rm(dir,{recursive:true,force:true}); }
+});

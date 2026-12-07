@@ -15,7 +15,11 @@ export async function withPrintSubmission(user, device, callback, dir=directory(
  try {
   const previous=await readPrintIntent(user,device,dir);
   if(previous){
-   if(!previous.accepted)throw printSubmissionError();
+   if (!previous.accepted) {
+     const error = printSubmissionError();
+     error.pendingPrint = { device: previous.device, nonce: previous.nonce, startedAt: previous.startedAt };
+     throw error;
+   }
    if(inspect && await inspect(previous))await fs.rm(key);
    else return {...previous.accepted,recoveredSubmission:true};
   }
@@ -40,4 +44,19 @@ export async function finishPrintIntent(user,device,printId,dir=directory()) {
   const record=await readPrintIntent(user,device,dir);
   if(record?.accepted?.printId===printId)await fs.rm(key);
  } finally {locks.delete(key);}
+}
+
+export async function dismissUnconfirmedPrint(user, device, nonce, dir = directory()) {
+  if (!user || !device || !nonce) return false;
+  const key = filename(user, device, dir);
+  if (locks.has(key)) return false;
+  locks.add(key);
+  try {
+    const pending = await readPrintIntent(user, device, dir);
+    if (!pending || pending.accepted || pending.nonce !== nonce) return false;
+    await fs.rm(key);
+    return true;
+  } finally {
+    locks.delete(key);
+  }
 }

@@ -2302,6 +2302,14 @@ async function sendSelectedFinishPrint(printer, file, button, { refreshStatus = 
       method: 'POST',
       body: { printer, file }
     });
+    if (result.pendingPrint) {
+      const { device, startedAt, nonce } = result.pendingPrint;
+      if (confirm(`Hay un envío pendiente del ${formatDate(startedAt)} en ${printer.name}. ¿Has comprobado en el Banco de trabajo que esta impresora no tiene trabajos activos ni en cola y quieres cerrar esa reserva?`)) {
+        const closed = await api('/api/tasks/finish-print/dismiss-pending', { method: 'POST', body: { device, nonce, confirmed: true } });
+        toast(closed.message || 'No se pudo cerrar la reserva.');
+      }
+      return;
+    }
     toast(result.ok
       ? result.message || 'Trabajo de impresión iniciado.'
       : result.message || errorMessage(result.error, result));

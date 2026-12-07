@@ -124,3 +124,36 @@ test('una operación conserva la cuenta inicial aunque cambie la sesión configu
  const result=await apiRead('/api/cxy/v3/model/modelGroupLike',{id},{expectedUserId:'1',sessionUser:()=> '2',loadConfig:async()=>({crealityProfile:{userId:'2'}}),post:async()=>{sent++;return ok({});}});
  assert.equal(result.reason,'ACCOUNT_UNVERIFIED');assert.equal(sent,0);
 });
+test('pending download restores session once and only reads the same account history',async()=>{
+  let restored = false;
+  const calls = [];
+  const d = discovery({
+    pending: async()=>({userId:'1',modelId:id}),
+    restoreSession: async()=>{restored=true;return true;},
+    post: async p=>{
+      calls.push(p.split('/').pop());
+      if (!restored) return {ok:false,reason:'NO_SESSION'};
+      return reader(p) || ok({list:[model()]});
+    }
+  });
+  assert.equal((await d.run()).result.details.recovered,true);
+  assert.deepEqual(calls,['getInfo','getInfo','listUsed']);
+});
+
+test('missing confirmation reconciles the saved download before any second send',async()=>{
+  let sent=0, confirm=0, completed=0;
+  const d=discovery({reserve:async(userId,action,modelId)=>({userId,action,modelId}),complete:async()=>completed++,
+    post:async p=>{
+      if(reader(p))return reader(p);
+      if(p.endsWith('recommendv4'))return ok({list:[model(other)]});
+      if(p.endsWith('listUsed'))return ok({list:sent?[model(other)]:[]});
+      if(p.endsWith('fileListPage'))return ok({list:[{id:file}]});
+      if(p.endsWith('memberDownload')){sent++;return ok({downloadUrls:[{url:'https://example.test/a'}]});}
+      if(p.endsWith('downloadSuccess')){confirm++;return {ok:false,reason:'API_TIMEOUT'};}
+      assert.fail(p);
+    }});
+  const result=(await d.run()).result;
+  assert.equal(result.details.recovered,true);
+  assert.equal(result.details.confirmation.reason,'API_TIMEOUT');
+  assert.deepEqual([sent,confirm,completed],[1,1,1]);
+});
