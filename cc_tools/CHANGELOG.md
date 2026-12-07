@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.80 — Recuperación de descargas e impresión
+
+Cuando una descarga queda pendiente y falta la sesión API, CC Tools intenta recuperar la sesión y consulta el historial de la misma cuenta. Si ya guardó el fichero y falla la confirmación, comprueba el historial antes de dar la descarga por resuelta. Esta comprobación no solicita otra descarga.
+
+Si el envío manual de una impresión encuentra una reserva anterior sin confirmar, muestra su fecha y la impresora. Después de comprobar que el Banco de trabajo está vacío, puedes cerrar esa reserva. Para enviar el G-code, pulsa de nuevo Enviar una impresión.
+
 ## 1.0.79 — Cupos de comentarios y recuperación diagnosticada
 
 - El contador y la programación de comentarios usan los cupos de CC: 1/1 de texto; las cinco tareas antiguas con imagen no se presuponen. Se conservan biblioteca y preferencias. Solo se habilita el cupo con imagen si CC lo confirma ese día.
