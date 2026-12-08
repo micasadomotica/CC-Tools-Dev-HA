@@ -9,6 +9,16 @@ export async function readPrintIntent(user, device, dir=directory()) {
  try { const record=JSON.parse(await fs.readFile(filename(user,device,dir),'utf8')); if(record.user!==user || record.device!==device || !record.nonce || (record.accepted && (!record.accepted.printId || !record.accepted.taskId)))throw printSubmissionError();return record; }
  catch(error){if(error.code==='ENOENT')return null;throw printSubmissionError();}
 }
+async function writePrintIntent(key, record) {
+  const temp = key + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(temp, JSON.stringify(record), { mode: 0o600, flag: 'wx' });
+    await fs.rename(temp, key);
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+}
+
 export async function withPrintSubmission(user, device, callback, dir=directory(), inspect=null) {
  if(!user || !device)throw Object.assign(Error('No se pudo identificar la cuenta o la impresora.'),{code:'FINISH_PRINT_IDENTITY_REQUIRED'});
  const key=filename(user,device,dir);if(locks.has(key))throw printSubmissionError();locks.add(key);
@@ -16,7 +26,16 @@ export async function withPrintSubmission(user, device, callback, dir=directory(
   const previous=await readPrintIntent(user,device,dir);
   if(previous){
    if (!previous.accepted) {
+     if (previous.unconfirmedChecks === 1) {
+       await fs.rm(key);
+       return {
+         skipped: true, releasedUnconfirmedPrint: true, deviceName: device, startedAt: previous.startedAt,
+         message: 'Reserva de impresión cerrada tras dos ejecuciones sin confirmar el envío. La siguiente ejecución podrá enviar un nuevo trabajo.'
+       };
+     }
+     await writePrintIntent(key, { ...previous, unconfirmedChecks: 1 });
      const error = printSubmissionError();
+     error.message += ' Primera comprobación de dos.';
      error.pendingPrint = { device: previous.device, nonce: previous.nonce, startedAt: previous.startedAt };
      throw error;
    }
@@ -30,11 +49,21 @@ export async function withPrintSubmission(user, device, callback, dir=directory(
   };
   const accepted=async result=>{
    if(!intent || !result.printId || !result.taskId)throw printSubmissionError();
-   const temp=key+'.'+intent.nonce+'.tmp';
-   try{await fs.writeFile(temp,JSON.stringify({...intent,accepted:{...result,startedAt:intent.startedAt}}),{mode:0o600});await fs.rename(temp,key);}finally{await fs.rm(temp,{force:true});}
+   await writePrintIntent(key, { ...intent, accepted: { ...result, startedAt: intent.startedAt } });
   };
   const rejected=async()=>{if(intent && (await readPrintIntent(user,device,dir))?.nonce===intent.nonce)await fs.rm(key);};
-  return await callback({reserve,accepted,rejected});
+  try {
+    return await callback({ reserve, accepted, rejected });
+  } catch (error) {
+    // Count the original failed submission only while its own reservation is still unresolved.
+    if (intent) {
+      const current = await readPrintIntent(user, device, dir);
+      if (current?.nonce === intent.nonce && !current.accepted) {
+        await writePrintIntent(key, { ...current, unconfirmedChecks: 1 });
+      }
+    }
+    throw error;
+  }
  } finally {locks.delete(key);}
 }
 export async function finishPrintIntent(user,device,printId,dir=directory()) {

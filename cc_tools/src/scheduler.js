@@ -187,7 +187,7 @@ async function runTracedTask(taskId, source, options) {
     if (result.skipped && source === 'schedule' && taskId === 'finishPrint' && result.details?.printerBusy) {
       return await deferBusyFinishPrint(result, message, startedAt, scheduledFor);
     }
-    if (result.skipped && source === 'schedule' && taskId !== 'makeNow') {
+    if (result.skipped && source === 'schedule' && taskId !== 'makeNow' && !result.details?.releasedUnconfirmedPrint) {
       const freshConfig = await readConfig();
       updateModelBoostState(freshConfig, taskId, result);
       updateNextRunAfterExecution(freshConfig.tasks[taskId], taskId, source, result);
