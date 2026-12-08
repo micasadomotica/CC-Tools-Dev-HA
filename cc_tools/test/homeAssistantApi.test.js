@@ -133,6 +133,67 @@ test('convierte ejecuciones en eventos deduplicables', () => {
   assert.equal(events[1].task, 'downloads');
 });
 
+test('la API v1 distingue la preferencia del usuario, ausencia en CC y catálogo desconocido', () => {
+  const config = fixtureConfig();
+  const checkedAt = '2026-12-08T11:02:00Z';
+  config.tasks.comments.nextRunAt = checkedAt;
+  config.tasks.finishPrint.printerProfiles[0].nextRunAt = checkedAt;
+  config.dailyProgress = { catalog: { userId: config.crealityProfile.userId, checkedAt,
+    entries: { comments: { limit: 0, missingDays: 2 }, finishPrint: { limit: 0, missingDays: 1 } } } };
+  const status = () => buildHomeAssistantState({ config, nextExecutions: { comments: '' } });
+  const paused = status();
+  assert.equal(paused.apiVersion, 1);
+  assert.equal(paused.tasks.comments.enabled, true);
+  assert.equal(paused.tasks.comments.availableInCloud, false);
+  assert.equal(paused.tasks.comments.availabilityCheckedAt, checkedAt);
+  assert.equal(paused.tasks.comments.missingDays, 2);
+  assert.equal(paused.tasks.comments.nextRunAt, '');
+  assert.equal(paused.printers[0].nextRunAt, '');
+  config.dailyProgress.catalog.entries.comments = { limit: 1, missingDays: 0 };
+  assert.equal(status().tasks.comments.availableInCloud, true);
+  assert.equal(status().tasks.comments.nextRunAt, '', 'la fecha vacía calculada prevalece');
+  config.dailyProgress.catalog.userId = 'otra-cuenta';
+  assert.equal(status().tasks.comments.availableInCloud, null);
+  assert.equal(status().tasks.comments.availabilityCheckedAt, '');
+});
+
+test('una confirmación posterior es un evento distinto del comentario y de sus puntos', () => {
+  const initial = { id: 'publicacion', taskId: 'comments', status: 'failed', details: {
+    execution: { channel: 'api' }, commented: [{ rewardStatus: 'credited' }], rewardVerification: { status: 'not_credited' } } };
+  const goal = { originalRunId: initial.id, kind: 'text', done: 1, valid: 1, checkedAt: '2026-12-08T11:02:00Z' };
+  const sync = { id: 'confirmacion', taskId: 'rewardSync', source: 'sync', status: 'success', details: { commentGoal: goal } };
+  const [late, posted] = buildHomeAssistantEvents([sync, initial]);
+  assert.equal(posted.type, 'task_failed');
+  assert.deepEqual([posted.channel, posted.executed, posted.points], ['api', 'yes', 'unverified']);
+  assert.equal(late.type, 'daily_goal_confirmed');
+  assert.equal(late.task, 'comments');
+  assert.equal(late.originalRunId, posted.id);
+  assert.notEqual(late.id, posted.id);
+  assert.deepEqual([late.executed, late.points, late.dailyGoal.done, late.dailyGoal.valid], ['no', 'unverified', 1, 1]);
+  assert.deepEqual(buildHomeAssistantEvents([sync, initial], 1), [late]);
+});
+
+test('las descargas identifican el diseño investigado incluso con una descarga anterior en el lote', () => {
+  const model = { modelId: 'modelo', title: 'Modelo pendiente', url: 'https://example.test/modelo' };
+  const run = { id: 'intento', taskId: 'modelDownloads', status: 'failed', details: { downloaded: [{ title: 'Modelo anterior' }],
+    execution: { channel: 'api' }, recovery: { ...model, reason: 'HISTORY_UNAVAILABLE' } } };
+  for (const [reason, status, type] of [['HISTORY_UNAVAILABLE', 'pending', 'task_failed'],
+    ['EXCLUDED_NOT_IN_HISTORY', 'excluded', 'download_reconciled'], ['CONFIRMED', 'confirmed', 'download_reconciled']]) {
+    run.details.recovery.reason = reason;
+    run.status = status === 'pending' ? 'failed' : 'skipped';
+    const [event] = buildHomeAssistantEvents([run]);
+    assert.equal(event.type, type);
+    assert.deepEqual(event.downloadCheck, { status, reason });
+    assert.deepEqual(event.related, { id: model.modelId, title: model.title, url: model.url, status: '' });
+  }
+  run.status = 'failed';
+  delete run.details.recovery;
+  run.details.attemptedDownloads = [{ ...model, downloadVerified: true, rewardStatus: 'not_credited' }];
+  const [attempt] = buildHomeAssistantEvents([run]);
+  assert.equal(attempt.related.title, model.title);
+  assert.deepEqual(attempt.downloadCheck, { status: 'downloaded', reason: 'not_credited' });
+});
+
 test('solo emite la finalización verificada de una impresión', () => {
   const events = buildHomeAssistantEvents([
     {

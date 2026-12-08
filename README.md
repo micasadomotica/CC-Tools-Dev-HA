@@ -129,6 +129,15 @@ Para **HA 2026.8–2026.10**, instala la integración desde **HACS**, añadiendo
 
 La integración resuelve el destino por dirección y puerto. Si conectas mediante la IP o el nombre de Home Assistant y otra app conserva también el puerto 8088, la coincidencia es ambigua aunque esté detenida: cámbiale el puerto a uno libre, por ejemplo 8089, y deja 8088 únicamente en la nueva. Durante el cambio de instalación mantén desactivado **Reinicio automático**, tanto si empiezas de cero como si migras.
 
+### Datos para automatizaciones de Home Assistant
+
+La API local conserva `apiVersion: 1`. Creality Cloud Dev HA 1.0.8 reenvía los eventos nuevos al bus de Home Assistant con el prefijo `creality_cloud_dev_`.
+
+- En `GET /api/integration/status`, cada tarea indica la preferencia del usuario en `enabled`. `availableInCloud` vale `true` si la tarea figura en el catálogo de la cuenta, `false` si se comprobó su ausencia y `null` si se desconoce. `availabilityCheckedAt` y `missingDays` indican cuándo se comprobó y cuántos días de ausencia ha registrado CC Tools (hasta dos). Una tarea ausente tiene `nextRunAt` vacío. Las subidas exponen los mismos campos en `GET /api/integration/models`, con `nextUploadAt` para su próxima ejecución.
+- En `GET /api/integration/events`, `channel` identifica el canal (`api`, `browser`, `mixed`, `unknown`). `executed` refleja la evidencia de ejecución (`yes`, `no`, `already_done`, `unconfirmed`). `points` informa de la recompensa (`yes`, `no`, `pending`, `unverified`). La pantalla de logs y su exportación utilizan los mismos criterios.
+- El evento `creality_cloud_dev_daily_goal_confirmed` indica que la sincronización observó el objetivo de comentarios completado. `dailyGoal` contiene `kind` (`text` o `image`), `done`, `valid` y `checkedAt`. Por ejemplo, un comentario puede producir primero un `task_failed` con `executed: yes` y `points: unverified`, y después una confirmación del 1/1. `originalRunId` permite enlazarlos cuando se identifica la publicación. En otro caso vale `null`. Para contar comentarios, ten en cuenta que esta confirmación solo registra una lectura de CC.
+- En descargas, `related` identifica el diseño por nombre, enlace e ID cuando están disponibles. `downloadCheck.status` distingue una comprobación pendiente (`pending`), un intento sin confirmar (`unconfirmed`), una descarga realizada (`downloaded`), una confirmada en el historial (`confirmed`) y una excluida (`excluded`). `downloadCheck.reason` aporta el resultado técnico disponible. El cierre de una reserva sin repetir la descarga genera `creality_cloud_dev_download_reconciled`.
+
 ### Creality Cloud Models
 
 La integración crea un dispositivo independiente de las impresoras, vinculado al mismo hub de cuenta:

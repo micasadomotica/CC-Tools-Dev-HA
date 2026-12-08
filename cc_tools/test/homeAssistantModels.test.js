@@ -30,6 +30,13 @@ test('ledger summary survives cleanup, separates accounts, failures and rewards,
   assert.equal(result.models.lastUploadAt, '2026-10-24T23:30:00Z');
   assert.equal(result.models.availableCount, 1);
   assert.equal(result.models.nextUploadAt, '2026-10-25T09:00:00Z');
+  const missing = config();
+  missing.dailyProgress = { catalog: { userId: missing.crealityProfile.userId, checkedAt: '2026-10-25T08:00:00Z',
+    entries: { uploadDesigns: { limit: 0, missingDays: 1 } } } };
+  const unavailable = homeAssistantModels(missing, state).models;
+  assert.equal(unavailable.enabled, true);
+  assert.equal(unavailable.availableInCloud, false);
+  assert.equal(unavailable.nextUploadAt, '');
   assert.ok(!JSON.stringify(result).includes('ledger'));
   const paused = config(); paused.tasks.uploadDesigns.enabled = false;
   assert.equal(homeAssistantModels(paused, state).models.nextUploadAt, '');

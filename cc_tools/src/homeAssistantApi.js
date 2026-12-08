@@ -3,6 +3,8 @@ import { countCreditedFinishPrintRun, isFinishPrintStartRun } from './finishPrin
 import { createHash } from 'node:crypto';
 import { crealitySessionState } from './sessionHealth.js';
 import { localDateKey } from './pointsCounter.js';
+import { taskAvailability } from './dailyProgress.js';
+import { runOutcome } from '../public/assets/run-outcome.js';
 
 export const HOME_ASSISTANT_API_VERSION = 1;
 
@@ -50,17 +52,19 @@ export function buildHomeAssistantState({
   const session = crealitySessionState(config);
   const taskStates = Object.fromEntries(EXPOSED_TASKS.map(([publicId, internalId]) => {
     const task = config.tasks?.[internalId] || {};
+    const availability = taskAvailability(config, internalId);
     return [publicId, {
       id: publicId,
       name: TASK_LABELS[internalId],
       enabled: task.enabled === true,
+      ...availability,
       dailyCount: Math.max(0, Number(dailyCounters[internalId]) || 0),
       dailyLimit: dailyLimits[internalId] ?? taskDailyLimit(internalId, task),
       configuredDailyLimit: taskDailyLimit(internalId, task),
       lastRunAt: String(task.lastRunAt || ''),
       lastStatus: String(task.lastStatus || 'never'),
       lastMessage: String(task.lastMessage || ''),
-      nextRunAt: String(nextExecutions[internalId] || task.nextRunAt || '')
+      nextRunAt: availability.availableInCloud === false || !task.enabled ? '' : String(nextExecutions[internalId] ?? task.nextRunAt ?? '')
     }];
   }));
 
@@ -113,7 +117,7 @@ export function buildHomeAssistantState({
       updatedAt: String(config.shopOrders?.updatedAt || '')
     },
     tasks: taskStates,
-    printers: buildPrinterStates(config.tasks?.finishPrint || {}, runs, timezone)
+    printers: buildPrinterStates(config.tasks?.finishPrint || {}, runs, timezone, taskStates.print.availableInCloud)
   };
 }
 
@@ -183,7 +187,7 @@ export function internalTaskId(publicId) {
   return HOME_ASSISTANT_TASKS[String(publicId || '')] || '';
 }
 
-function buildPrinterStates(task, runs, timezone) {
+function buildPrinterStates(task, runs, timezone, printTaskAvailable) {
   return normalizeFinishPrintProfiles(task).map((profile, index) => {
     const profileRuns = runs.filter((run) => isFinishPrintStartRun(run)
       && (run.details?.printerProfileId === profile.id || (index === 0 && !run.details?.printerProfileId)));
@@ -199,16 +203,23 @@ function buildPrinterStates(task, runs, timezone) {
       lastRunAt: String(lastRun?.finishedAt || lastRun?.createdAt || ''),
       lastStatus: String(lastRun?.status || 'never'),
       lastGcode: String(lastRun?.details?.file?.name || ''),
-      nextRunAt: task.enabled === true ? String(profile.nextRunAt || '') : '',
+      nextRunAt: task.enabled === true && printTaskAvailable !== false ? String(profile.nextRunAt || '') : '',
       available: Boolean(profile.printerName && profile.cloudFileRecords?.length)
     };
   });
 }
 
 function homeAssistantEvent(run) {
-  if (!run?.id || run.status === 'skipped') return null;
+  if (!run?.id) return null;
+  const details = run.details || {};
+  const goal = run.taskId === 'rewardSync' && details.commentGoal;
+  const recovery = run.taskId === 'modelDownloads' && details.recovery;
+  const closedDownload = recovery && ['CONFIRMED', 'EXCLUDED_NOT_IN_HISTORY'].includes(recovery.reason);
   let type = '';
-  if (run.taskId === 'shopOrders' && run.status === 'success') type = 'order_shipped';
+  if (run.status === 'skipped' && !closedDownload) return null;
+  if (goal && run.status === 'success') type = 'daily_goal_confirmed';
+  else if (closedDownload && run.status === 'skipped') type = 'download_reconciled';
+  else if (run.taskId === 'shopOrders' && run.status === 'success') type = 'order_shipped';
   else if (run.taskId === 'shopRedemption' && run.status === 'success') type = 'shop_goal_redeemed';
   else if (Object.values(HOME_ASSISTANT_TASKS).includes(run.taskId)) {
     if (run.taskId === 'finishPrint' && run.status === 'success' && !run.details?.printRecord?.completed) return null;
@@ -216,7 +227,10 @@ function homeAssistantEvent(run) {
   }
   if (!type) return null;
 
-  const related = run.details?.order
+  const attempted = run.taskId === 'modelDownloads' && details.attemptedDownloads?.[0];
+  const failedDownload = run.taskId === 'modelDownloads' && run.status !== 'success' &&
+    details.failures?.find(item => item?.modelGroupId || item?.url || item?.title);
+  const related = recovery || attempted || failedDownload || run.details?.order
     || run.details?.product
     || run.details?.downloaded?.[0]
     || run.details?.acted?.[0]
@@ -224,19 +238,36 @@ function homeAssistantEvent(run) {
     || run.details?.boosted?.[0]
     || run.details?.file
     || {};
+  const taskId = goal ? 'comments' : run.taskId;
+  const outcome = runOutcome(run);
+  const recoveredModel = recovery && details.alreadyApplied?.[0];
+  const recoveryUrl = /^[a-f0-9]{24}$/i.test(recovery?.modelId || '') ? 'https://www.crealitycloud.com/es/model-detail/' + recovery.modelId : '';
+  let downloadCheck;
+  if (recovery) {
+    const status = { CONFIRMED: 'confirmed', EXCLUDED_NOT_IN_HISTORY: 'excluded' }[recovery.reason] || 'pending';
+    downloadCheck = { status, reason: recovery.reason };
+  } else if (run.taskId === 'modelDownloads' && (attempted || failedDownload || details.pendingAction === 'download')) {
+    const pending = details.pendingAction === 'download' || ['request-download', 'save-files', 'confirm-download', 'local-save'].includes(failedDownload?.phase);
+    const status = attempted?.downloadVerified ? 'downloaded' : pending ? 'pending' : 'unconfirmed';
+    const errorCode = /^[A-Z][A-Z_0-9]+$/.test(failedDownload?.error) ? failedDownload.error : '';
+    downloadCheck = { status, reason: String(attempted?.rewardVerification?.status || attempted?.rewardStatus || failedDownload?.code || errorCode || '') };
+  }
   return {
     id: String(run.id),
     type,
-    task: publicTaskId(run.taskId),
-    taskName: TASK_LABELS[run.taskId] || run.taskId,
+    task: publicTaskId(taskId),
+    taskName: TASK_LABELS[taskId] || taskId,
+    ...outcome,
+    ...(goal ? { originalRunId: goal.originalRunId || null, dailyGoal: { kind: goal.kind, done: goal.done, valid: goal.valid, checkedAt: goal.checkedAt } } : {}),
+    ...(downloadCheck ? { downloadCheck } : {}),
     status: String(run.status || ''),
     source: String(run.source || ''),
     message: String(run.message || ''),
     occurredAt: String(run.finishedAt || run.createdAt || ''),
     related: {
-      id: String(related.id || related.printId || ''),
-      title: String(related.title || related.name || ''),
-      url: String(related.url || ''),
+      id: String(related.id || related.modelId || related.modelGroupId || related.printId || ''),
+      title: String(related.title || related.name || recoveredModel?.title || related.modelId || ''),
+      url: String(related.url || recoveredModel?.url || recoveryUrl),
       status: String(related.status || '')
     }
   };

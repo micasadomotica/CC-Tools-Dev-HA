@@ -1,3 +1,4 @@
+import { runOutcome } from './run-outcome.js';
 import { commentImageType, pairCommentFiles } from './comment-import.js';
 import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
 let designCleanupSaving = false;
@@ -4238,47 +4239,14 @@ function renderRuns() {
 }
 
 function runIndicators(run) {
-  const details = run.details || {};
-  const channels = { api: 'API', browser: 'Chromium', mixed: 'API + Chromium' };
-  const channel = details.execution?.channel;
-  const channelLabel = details.execution?.label || channels[channel] || 'Desconocido';
-  const items = key => Array.isArray(details[key]) ? details[key] : [];
-  const downloaded = items('downloaded');
-  const acted = items('acted');
-  const actionField = { modelLikes: 'likeActionState', modelCollections: 'collectionActionState' }[run.taskId];
-  const applied = actionField && details.actionAttempt?.[actionField] === 'applied_uncredited';
-  const published = details.publicationConfirmed || (run.taskId === 'comments' && details.commentUsage?.increment > 0);
-  const confirmed = published || applied || items('commented').length || acted.length || downloaded.length ||
-    items('attemptedDownloads').some(item => item?.downloadVerified === true) ||
-    items('uploaded').length || details.boostConsumed === true || details.project?.status === 'created' || details.printId || details.printRecord?.completed ||
-    details.orderNumber || details.checkin?.status === 'completed_now';
-  let executed = 'No confirmado';
-  if (details.checkin?.status === 'already_done') executed = 'Ya realizada';
-  else if (confirmed) executed = 'Sí';
-  else if (run.status === 'skipped' || details.emptyLibrary) executed = 'No';
-
-  const statuses = [details.rewardVerification?.status];
-  if (run.taskId === 'modelDownloads') {
-    // A batch can include earlier credited downloads before the last attempt.
-    for (const item of [...downloaded, ...items('attemptedDownloads')]) {
-      statuses.push(item?.rewardVerification?.status || item?.rewardStatus);
-    }
-  } else if (!details.rewardVerification?.status) {
-    // A saved design's generic rewardStatus belongs to its download.
-    if (run.taskId === 'comments' && details.pointsAwarded > 0) statuses.push('credited');
-    const rewardField = { modelLikes: 'likeRewardStatus', modelCollections: 'collectionRewardStatus' }[run.taskId];
-    if (rewardField) for (const item of acted) statuses.push(item?.[rewardField]);
-  }
-  let points = 'No verificado';
-  if (statuses.includes('credited')) points = 'Sí';
-  else if (statuses.includes('pending') && details.rewardPending !== false) points = 'Pendiente';
-  else if (statuses.includes('not_credited') && !(run.taskId === 'comments' && confirmed)) points = 'No';
-
-  const tone = value => ({ 'Sí': 'is-positive', No: 'is-negative', Pendiente: 'is-pending' })[value] || '';
+  const { channel, executed, points } = runOutcome(run);
+  const channels = { api: 'API', browser: 'Chromium', mixed: 'API + Chromium', unknown: 'Desconocido' };
+  const labels = { yes: 'Sí', no: 'No', pending: 'Pendiente', unverified: 'No verificado', unconfirmed: 'No confirmado', already_done: 'Ya realizada' };
+  const tone = value => ({ yes: 'is-positive', no: 'is-negative', pending: 'is-pending' })[value] || '';
   return [
-    { label: 'Canal', value: channelLabel, tone: channel === 'api' ? 'is-positive' : ['browser','mixed'].includes(channel) ? 'is-pending' : '' },
-    { label: 'Ejecutada', value: executed, tone: tone(executed) },
-    { label: 'Puntos', value: points, tone: tone(points) }
+    { label: 'Canal', value: run.details?.execution?.label || channels[channel], tone: channel === 'api' ? 'is-positive' : ['browser','mixed'].includes(channel) ? 'is-pending' : '' },
+    { label: 'Ejecutada', value: labels[executed], tone: tone(executed) },
+    { label: 'Puntos', value: labels[points], tone: tone(points) }
   ];
 }
 
