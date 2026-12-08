@@ -4,8 +4,9 @@ import { withAutomationBrowser, browserManagerState } from './browserManager.js'
 import { observeCrealityPage, inspectCrealityPage } from './crealityDiagnostics.js';
 import { readIncentiveProgressBatch, readApiIncentiveProgress } from './incentiveTasks.js';
 import { readPointsSummary, readApiPointsSummary, mergePointsState } from './pointsCounter.js';
-import { REWARD_TITLES, dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
+import { REWARD_TITLES, catalogEntries, dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
 
+import { updateTaskCatalog } from './taskCatalog.js';
 import { apiReadPost } from './apiRead.js';
 
 const MAX_AGE_MS = 5 * 60 * 1000;
@@ -47,15 +48,18 @@ export async function synchronizeDailyProgress(options = {}) {
   options = { includePoints: true, ...options };
   if (taskReservations) return { ok: false, busy: true };
   if (pending) {
-    if ((!options.includePoints || pendingIncludesPoints) && (!options.fullHistory || pendingFullHistory)) return pending;
-    await pending;
+    const compatible = (!options.includePoints || pendingIncludesPoints) && (!options.fullHistory || pendingFullHistory);
+    if (compatible && !options.requireCatalog) return pending;
+    const finished = await pending;
+    if (compatible && finished.catalogChecked) return finished;
+    return synchronizeDailyProgress(options);
   }
   const config = await readConfig();
   if (taskReservations) return { ok: false, busy: true };
   if (!options.force && !progressSyncDue(config)) return { ok: config.dailyProgress?.status === 'current', cached: true, error: config.dailyProgress?.error || '' };
   if (browserManagerState().mode !== 'idle') return { ok: false, busy: true, error: 'BROWSER_BUSY' };
   // No await between publishing the shared job and starting browser work.
-  if (pending) return pending;
+  if (pending) return synchronizeDailyProgress(options);
   pendingIncludesPoints = Boolean(options.includePoints);
   pendingFullHistory = Boolean(options.fullHistory);
   pending = sync(config, options);
@@ -68,6 +72,7 @@ async function sync(config, options) {
   let points = null;
   let tasks = {};
   let progressError = null;
+  let visibleCatalog = null;
   try {
     const titles = Object.entries(REWARD_TITLES).filter(([key]) => key !== 'rateMake').map(([, title]) => title);
     const needsMakeNow = config.tasks?.makeNow?.enabled === true;
@@ -76,13 +81,25 @@ async function sync(config, options) {
     if (options.includePoints) points = await readApiPointsSummary({ timezone: config.timezone, fullHistory: options.fullHistory === true });
     const checkin = await readApiCheckinProgress();
     if (checkin) tasks.creality = checkin;
-    if (!apiRecords || (options.includePoints && !points) || !checkin || needsMakeNow) await withAutomationBrowser({ diagnosticSource: 'progress_sync' }, async context => {
+    // Reuse the web visit for MakeNow. Otherwise check the daily section when
+    // the API differs from the last web inventory and at least once per day.
+    const hasAccount = Boolean(config.crealityProfile?.userId && titles.length);
+    const cachedEntries = hasAccount ? catalogEntries(config) : {};
+    const auditDue = hasAccount && (options.force || !Object.keys(cachedEntries).length ||
+      Object.entries(REWARD_TITLES).some(([id,title]) => id !== 'rateMake' &&
+        (cachedEntries[id]?.day !== progressDay(config.timezone) ||
+         (id !== 'makeNow' && (apiRecords?.[title]?.valid || 0) !== cachedEntries[id]?.limit))) ||
+      Date.now() - Date.parse(config.dailyProgress?.catalog?.checkedAt || '') >= 3600000);
+    if (auditDue || !apiRecords || (options.includePoints && !points) || !checkin || needsMakeNow) await withAutomationBrowser({ diagnosticSource: 'progress_sync' }, async (context, session) => {
       const page = context.pages()[0] || await context.newPage();
       const observer = observeCrealityPage(page, 'rewardSync');
       try {
         try {
-          const records = !apiRecords || needsMakeNow
-            ? await readIncentiveProgressBatch(page, observer, apiRecords ? [REWARD_TITLES.makeNow] : titles) : {};
+          const inspectCatalog = hasAccount && session?.confirmAuthenticated &&
+            String(session.userId) === String(config.crealityProfile.userId) && (auditDue || needsMakeNow || !apiRecords);
+          const records = !apiRecords || needsMakeNow || inspectCatalog
+            ? await readIncentiveProgressBatch(page, observer, inspectCatalog || !apiRecords ? titles : [REWARD_TITLES.makeNow],
+              inspectCatalog ? { onCatalog: visible => { visibleCatalog = visible; } } : {}) : {};
           for (const [key, title] of Object.entries(REWARD_TITLES)) if (records[title]) tasks[key] = records[title];
         } catch (error) { progressError = error; }
         // Refreshing points remains useful even if one task is missing or the task list is temporarily unavailable.
@@ -108,6 +125,10 @@ async function sync(config, options) {
     status: progressError ? 'stale' : 'current', error: progressError?.message || '',
     tasks: mergeProgressObservations(previous.tasks, tasks, fresh.timezone)
   };
+  if (visibleCatalog) {
+    const records = Object.fromEntries(Object.entries(REWARD_TITLES).filter(([,title]) => visibleCatalog[title]).map(([id,title]) => [id,visibleCatalog[title]]));
+    updateTaskCatalog(fresh, records);
+  }
   if (options.includePoints && !points) fresh.points = mergePointsState(fresh.points, { status: 'unavailable', updatedAt: new Date().toISOString(), error: progressError?.message || 'No se pudieron consultar los puntos.' });
   if (points) fresh.points = mergePointsState(fresh.points, points, { replaceTransactions: options.fullHistory === true && points.historyComplete === true });
   reconcileMakeNowCorrection(fresh, before.counters.makeNow);
@@ -128,7 +149,7 @@ async function sync(config, options) {
       finishedAt: new Date().toISOString(), message: 'No se pudo sincronizar el progreso diario: ' + progressError.message,
       details: {}, screenshots: [] });
   }
-  return { ok: options.includePoints ? points?.status === 'current' : !progressError,
+  return { catalogChecked: Boolean(visibleCatalog), ok: options.includePoints ? points?.status === 'current' : !progressError,
     points: fresh.points, progressSynced: !progressError, error: progressError?.message || points?.error || '' };
 }
 

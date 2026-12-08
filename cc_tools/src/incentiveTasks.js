@@ -22,9 +22,9 @@ export async function readApiIncentiveProgress(titles, { post = apiReadPost, sig
   return Object.keys(result).length ? result : null;
 }
 
-export async function readIncentiveProgressBatch(page, observer, titles) {
+export async function readIncentiveProgressBatch(page, observer, titles, { onCatalog } = {}) {
   const api = await readApiIncentiveProgress(titles);
-  if (api && titles.every(title => api[title])) return api;
+  if (!onCatalog && api && titles.every(title => api[title])) return api;
   const checkedAt = new Date().toISOString();
   const context = captureTaskContext(page);
   try {
@@ -33,6 +33,14 @@ export async function readIncentiveProgressBatch(page, observer, titles) {
   } finally { await context.stop(); }
   const diagnostic = await inspectCrealityPage(page, observer, { requireBody: true });
   if (diagnostic) throw diagnosticError(diagnostic);
+  if (onCatalog) {
+    await page.locator('.task-item-title').first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
+    const visible = await readDailyTaskCards(page, titles, checkedAt);
+    if (visible) {
+      onCatalog(visible);
+      return visible;
+    }
+  }
   const payloads = [...context.payloads];
   if (titles.some(title => !payloads.some(payload => findIncentiveTaskRecord(payload, title)))) {
     const response = await postFromPage(page, TASK_RESPONSE_URL, { page: 1, pageSize: 100, rewardType: 1 }, context.headers).catch(() => null);
@@ -546,4 +554,35 @@ function diagnosticError(value) {
   error.userMessage = value.message;
   error.diagnostic = value;
   return error;
+}
+
+// Read one rendered daily section atomically. Ignore placeholders, loading states
+// and incomplete cards so that a broken page cannot disable the schedule.
+export async function readDailyTaskCards(page, titles, checkedAt = new Date().toISOString()) {
+  const cards = await page.evaluate(() => {
+    const heading = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,div,span,p')].find(el =>
+      el.childElementCount === 0 && el.getClientRects().length && /^(daily tasks|tareas diarias)( de creality cloud)?$/i.test(el.textContent.trim()));
+    const boundary = heading?.closest('section,article,main') || document.body;
+    let section = heading?.parentElement;
+    while (section && !section.querySelector('.task-item')) {
+      if (section === boundary) return [];
+      section = section.parentElement;
+    }
+    if (!section || section.querySelector('[aria-busy="true"],.skeleton,.el-skeleton')) return [];
+    const otherHeading = [...section.querySelectorAll('h1,h2,h3,h4')].some(el =>
+      !el.contains(heading) && !el.closest('.task-item') && el.getClientRects().length);
+    if (otherHeading) return [];
+    return [...section.querySelectorAll('.task-item')].filter(card => card.getClientRects().length).map(card => {
+      const text = selector => card.querySelector(selector)?.textContent.trim();
+      return { title: text('.task-item-title h5,h5.task-item-title') || text('.task-item-title'), done: text('.done-times'), valid: text('.vaild-times,.valid-times') };
+    });
+  });
+  const result = {};
+  for (const card of cards) {
+    if (!card.title || !/^\d+$/.test(card.done) || !/^\/?\s*[1-9]\d*$/.test(card.valid)) return null;
+    const valid = Number(card.valid.replace(/[^0-9]/g, ''));
+    const title = titles.find(title => sameTitle(card.title, title));
+    if (title) result[title] = { title, found: true, done: Number(card.done), valid, completed: Number(card.done) >= valid, checkedAt, taskResolution: 'daily-cards' };
+  }
+  return cards.length ? result : null;
 }

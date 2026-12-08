@@ -113,17 +113,24 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   // Old account snapshots can still advertise the former 30-download reward.
   limits.modelDownloads = Math.min(10, limits.modelDownloads);
   limits.modelBoosts = 1;
+  const catalog = catalogEntries(config);
+  for (const [key, entry] of Object.entries(catalog)) {
+    if (!(key in limits)) continue;
+    limits[key] = entry.limit;
+    const remote = observations[key]?.done || 0;
+    counters[key] = Math.min(entry.limit, Math.max(counters[key], remote));
+  }
   counters.comments = Math.min(limits.commentImage, counters.commentImage) + Math.min(limits.commentText, counters.commentText);
   limits.comments = limits.commentImage + limits.commentText;
   const targets = {};
   for (const [key, task] of Object.entries(config.tasks || {})) {
-    targets[key] = Math.min(limits[key] || 1, count(key === 'finishPrint' ? task.totalDailyLimit ?? task.dailyLimit : task.dailyLimit ?? 1));
+    targets[key] = Math.min(limits[key] ?? 1, count(key === 'finishPrint' ? task.totalDailyLimit ?? task.dailyLimit : task.dailyLimit ?? 1));
   }
   targets.commentImage = Math.min(limits.commentImage, count(config.tasks?.comments?.imageDailyLimit));
   targets.commentText = Math.min(limits.commentText, count(config.tasks?.comments?.textDailyLimit));
   const remaining = Object.fromEntries(Object.keys(targets).map(key => [key, Math.max(0, targets[key] - (counters[key] || 0))]));
   remaining.comments = remaining.commentImage + remaining.commentText;
-  return { date: today, counters, limits, remaining, observations };
+  return { date: today, counters, limits, remaining, observations, catalog };
 }
 
 export function reconcileMakeNowCorrection(config, previousCount, now = new Date()) {
@@ -163,13 +170,13 @@ export function reconcileDailyPlans(config, runs = [], now = new Date()) {
     else if (!task.nextRunAt || selected[0] !== pending[0]) task.nextRunAt = selected[0];
   };
   const downloads = config.tasks?.modelDownloads;
-  if (downloads?.downloadPlanDate === progress.date) trim(downloads, 'downloadPlan', 'downloadPlanCursor', progress.remaining.modelDownloads);
+  if (!progress.catalog.modelDownloads?.missingDays && downloads?.downloadPlanDate === progress.date) trim(downloads, 'downloadPlan', 'downloadPlanCursor', progress.remaining.modelDownloads);
   const comments = config.tasks?.comments;
-  if (comments?.commentPlanDate === progress.date) trim(comments, 'commentPlan', 'commentPlanCursor', progress.remaining.comments, {
+  if (!progress.catalog.comments?.missingDays && comments?.commentPlanDate === progress.date) trim(comments, 'commentPlan', 'commentPlanCursor', progress.remaining.comments, {
     image: progress.remaining.commentImage, text: progress.remaining.commentText
   });
   const print = config.tasks?.finishPrint;
-  if (print) {
+  if (print && !progress.catalog.finishPrint?.missingDays) {
     syncActiveFinishPrintProfile(print);
     const profiles = normalizeFinishPrintProfiles(print);
     // Remote completion belongs to the account. Allocate the remaining reward slots by time, not by inventing a printer attribution.
@@ -186,7 +193,7 @@ export function reconcileDailyPlans(config, runs = [], now = new Date()) {
   }
   for (const id of singles) {
     const task = config.tasks?.[id];
-    if (!task?.enabled || progress.remaining[id] > 0) continue;
+    if (progress.catalog[id]?.missingDays || !task?.enabled || progress.remaining[id] > 0) continue;
     if (!task.nextRunAt || progressDay(config.timezone, new Date(task.nextRunAt)) === progress.date) {
       task.nextRunAt = scheduleNextRun(task, now, { forceNextWindow: true });
     }
@@ -201,4 +208,9 @@ export function commentRuntimeConfig(task, progress) {
     textDailyLimit: Math.min(Number(task.textDailyLimit) || 0, progress.limits.commentText),
     synchronizedCounts: { image: progress.counters.commentImage, text: progress.counters.commentText }
   };
+}
+
+export function catalogEntries(config) {
+  const catalog = config.dailyProgress?.catalog;
+  return catalog?.userId && catalog.userId === String(config.crealityProfile?.userId || '') ? catalog.entries : {};
 }

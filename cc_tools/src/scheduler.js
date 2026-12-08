@@ -574,7 +574,7 @@ async function tick() {
   let config = await readConfig();
   if (config.migrationReview?.required) return;
   if (await holdForAutomationHealth(config)) return;
-  if (config.setup?.assistantCompleted && TASK_IDS.some(id => config.tasks[id]?.enabled)) {
+  if (config.setup?.assistantCompleted && (config.crealityProfile?.userId || TASK_IDS.some(id => config.tasks[id]?.enabled))) {
     const sync = await synchronizeDailyProgress();
     if (sync.busy) return;
     config = await readConfig();
@@ -583,11 +583,12 @@ async function tick() {
   if (await refreshScheduledShopOrders(config)) return;
   const runs = await readRuns();
   if (await redeemScheduledShopGoal(config)) return;
-  await refreshDailyBoostAvailability(config);
+  const catalog = dailyProgress(config, runs).catalog || {};
+  if (!catalog.modelBoosts?.missingDays) await refreshDailyBoostAvailability(config);
   if (await runScheduledUploadCleanup(config)) return;
   for (const taskId of TASK_IDS) {
     const task = config.tasks[taskId];
-    if (!task?.enabled) continue;
+    if (!task?.enabled || catalog[taskId]?.missingDays) continue;
 
     if (taskId === 'modelDownloads' && ensureDownloadPlan(task, runs, new Date())) {
       await writeConfig(config);
@@ -1382,7 +1383,14 @@ export function delayPendingTaskPlan(taskConfig, taskId, delayedRunAt) {
 async function executePendingTask(taskId, taskConfig, options, config) {
   const runs = await readRuns();
   const progress = dailyProgress(config, runs);
-  if (taskId === 'modelBoosts' && progress.counters.modelBoosts >= 1) {
+  if (options.source === 'schedule' && progress.catalog?.[taskId]?.missingDays && !options.cleanupOnly) {
+    return { success: true, skipped: true, message: 'Programación en pausa. La tarea no aparece en las tareas diarias de Creality Cloud.' };
+  }
+  if (taskId === 'uploadDesigns' && options.source === 'schedule' && progress.catalog?.uploadDesigns) {
+    taskConfig = { ...taskConfig, dailyLimit: Math.min(taskConfig.dailyLimit, progress.limits.uploadDesigns) };
+    options = { ...options, remainingReward: progress.remaining.uploadDesigns };
+  }
+  if (taskId === 'modelBoosts' && progress.counters.modelBoosts >= (progress.limits?.modelBoosts || 1)) {
     return { success: true, skipped: true,
       message: 'Ya se ha utilizado el boost de hoy. Solo se recompensa uno al día; la ejecución manual y la programada están bloqueadas hasta mañana.',
       details: { reason: 'BOOST_DAILY_LIMIT', synchronized: true, dailyCount: progress.counters.modelBoosts } };

@@ -5022,3 +5022,15 @@ textarea {
 
 /* Suspended controls remain mounted to preserve saved preferences. */
 [data-retired-feature] { display: none !important; }
+
+.tool-card[hidden] { display: none; }
+
+.cc-task-unavailable {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 7px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: .75rem;
+}

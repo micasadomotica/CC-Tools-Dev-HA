@@ -203,6 +203,20 @@ app.post('/api/progress/refresh', async (_req, res) => {
   catch (error) { res.status(409).json({ ok: false, error: error.message }); }
 });
 
+app.post('/api/progress/check-modules', async (_req, res) => {
+  if (schedulerState().running) return res.status(409).json({ ok: false, busy: true });
+  try {
+    const result = await synchronizeDailyProgress({ force: true, requireCatalog: true, includePoints: false });
+    res.status(result.catalogChecked ? 200 : 409).json({
+      ok: result.catalogChecked === true, busy: result.busy === true,
+      message: result.catalogChecked ? 'Comprobación completada. Módulos actualizados.'
+        : 'No se pudo verificar la lista diaria de la cuenta. Se conserva la última comprobación.'
+    });
+  } catch {
+    res.status(409).json({ ok: false, message: 'No se pudo comprobar la lista de tareas de Creality Cloud.' });
+  }
+});
+
 app.post('/api/points/refresh', async (req, res) => {
   if (schedulerState().running) return res.status(409).json({ ok: false, error: 'BROWSER_BUSY' });
   try {
@@ -879,6 +893,8 @@ app.patch('/api/config', async (req, res) => {
   const input = req.body || {};
   let timezoneChanged = false;
   let setupCompletedNow = false;
+
+  if (typeof input.hideUnavailableModules === 'boolean') config.hideUnavailableModules = input.hideUnavailableModules;
 
   if (input.session) {
     const timezone = String(input.session.timezone || '').trim();
@@ -1756,7 +1772,7 @@ function buildSchedulePreview(config, runs = []) {
       detail: 'Progreso de Creality Cloud: ' + done + '/' + progress.limits[taskId], runAt: observation.checkedAt, status: 'done' });
   }
   return applyPreviewAutomationGap(items
-    .filter((item) => item.runAt)
+    .filter((item) => item.runAt && !(item.status === 'pending' && progress.catalog?.[item.taskId]?.missingDays))
     .sort((left, right) => new Date(left.runAt).getTime() - new Date(right.runAt).getTime()));
 }
 
@@ -1815,6 +1831,10 @@ function buildNextExecutions(config, runs = []) {
   }
   for (const id of ['creality', 'makeNow', 'modelLikes', 'modelCollections', 'modelBoosts', 'uploadDesigns']) {
     if (!next[id] && config.tasks[id]?.enabled) next[id] = config.tasks[id].nextRunAt;
+  }
+  const catalog = config.dailyProgress?.catalog;
+  if (catalog && catalog.userId === String(config.crealityProfile?.userId || '')) {
+    for (const [id, entry] of Object.entries(catalog.entries)) if (entry.missingDays) next[id] = '';
   }
   return next;
 }

@@ -352,3 +352,50 @@ test('limpieza con confirmación recalcula estadísticas sin borrar el historial
   assert.equal((await(await fetch(baseUrl+'/api/runs')).json()).total,0);
  } finally {await page.close();}
 });
+
+test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al comprobar ahora', async()=>{
+  const configPath = path.join(dataDir,'config.json');
+  const original = await fs.readFile(configPath,'utf8');
+  const page = await browser.newPage();
+  try {
+    const config=JSON.parse(original);
+    config.setup.assistantCompleted=true;
+    config.crealityProfile.userId='catalog-test';
+    config.tasks.comments.enabled=false;
+    config.dailyProgress.catalog={userId:'catalog-test',entries:{comments:{limit:0,missingDays:2}}};
+    await fs.writeFile(configPath,JSON.stringify(config));
+    await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
+    await page.route('**/api/progress/refresh*',route=>route.fulfill({json:{ok:true}}));
+    await page.goto(baseUrl);
+    const card=page.locator('.tool-card').filter({has:page.locator('#comments-daily-badge')});
+    await page.waitForFunction(()=>document.querySelector('#comments-daily-badge').closest('article').hidden);
+    await page.locator('#creality-user-avatar').click();
+    await page.locator('#creality-menu-settings').click();
+    await page.locator('[data-tab="modules"]').click();
+    const checkbox=page.locator('#hide-unavailable-modules');
+    assert.equal(await checkbox.isChecked(),true);
+    await checkbox.uncheck();
+    await page.waitForFunction(()=>!document.querySelector('#comments-daily-badge').closest('article').hidden);
+    assert.match(await card.locator('.cc-task-unavailable').textContent(),/tarea no disponible/);
+    const persisted=await (await fetch(baseUrl+'/api/status')).json();
+    assert.equal(persisted.config.hideUnavailableModules,false);
+    assert.equal(persisted.config.tasks.comments.enabled,false);
+    let attempts=0;
+    await page.route('**/api/progress/check-modules',async route=>{
+      attempts++;
+      if(attempts===1)return route.fulfill({status:409,json:{ok:false,busy:true}});
+      const current=JSON.parse(await fs.readFile(configPath,'utf8'));
+      current.dailyProgress.catalog.entries.comments={limit:1,missingDays:0};
+      await fs.writeFile(configPath,JSON.stringify(current));
+      return route.fulfill({json:{ok:true,message:'Comprobación completada.'}});
+    });
+    const check=page.locator('#check-daily-modules');
+    await check.click();
+    await page.waitForFunction(()=>document.querySelector('#module-check-status').textContent.includes('en curso'));
+    await check.click();
+    await page.waitForFunction(()=>document.querySelector('#module-check-status').textContent.includes('completada'));
+    assert.equal(await card.locator('.cc-task-unavailable').count(),0);
+    assert.equal(await page.locator('#comments-daily-badge').textContent(),'0/1');
+    assert.equal(attempts,2);
+  } finally {await page.close();await fs.writeFile(configPath,original);}
+});

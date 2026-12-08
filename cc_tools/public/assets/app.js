@@ -142,6 +142,7 @@ const fields = {
   boostsLastRun: $('#boosts-last-run'),
   boostsNextRun: $('#boosts-next-run'),
   boostsEnabled: $('#boosts-enabled'),
+  uploadsDailyBadge: $('#uploads-daily-badge'),
   boostsDailyBadge: $('#boosts-daily-badge'),
   boostsConfigModal: $('#boosts-config-modal'),
   boostsWindowStart: $('#boosts-window-start'),
@@ -1526,8 +1527,36 @@ async function programTool(toggle, save) {
   }
 }
 
+$('#check-daily-modules').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const status = $('#module-check-status');
+  button.disabled = true;
+  status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
+  try {
+    const result = await api('/api/progress/check-modules', { method: 'POST' });
+    if (result.ok) await refresh();
+    status.textContent = result.busy ? 'Hay una operación en curso. Vuelve a comprobar cuando termine.'
+      : result.message || 'No se pudo completar la comprobación.';
+  } catch {
+    status.textContent = 'No se pudo actualizar la lista de módulos.';
+  } finally { button.disabled = false; }
+});
+
+$('#hide-unavailable-modules').addEventListener('change', async event => {
+  const checkbox = event.currentTarget;
+  checkbox.disabled = true;
+  try {
+    await saveConfig({ hideUnavailableModules: checkbox.checked });
+  } catch {
+    checkbox.checked = state.config?.hideUnavailableModules !== false;
+    toast('No se pudo guardar la preferencia de módulos.');
+  } finally { checkbox.disabled = false; }
+});
+
 async function saveConfig(options = {}) {
   const body = {};
+
+  if (typeof options.hideUnavailableModules === 'boolean') body.hideUnavailableModules = options.hideUnavailableModules;
 
   if (options.includeSession) {
     body.session = {
@@ -1771,6 +1800,7 @@ async function refreshLiveCounters() {
   if (result.appVersion) $('#app-version').textContent = result.appVersion;
   state.latestRuns = result.latestRuns || [];
   if (state.logs.page === 1) state.logs.items = state.latestRuns;
+  state.config.dailyProgress = result.config?.dailyProgress || state.config.dailyProgress;
   state.config.crealityFavorites = result.config?.crealityFavorites || state.config.crealityFavorites || [];
   state.config.crealitySession = result.config?.crealitySession || state.config.crealitySession || {};
   renderNextExecutions();
@@ -1779,7 +1809,7 @@ async function refreshLiveCounters() {
   renderCrealityProfile(state.config.crealityProfile || {});
   renderRuns();
   renderHealthSummary();
-  state.config.dailyProgress = result.config?.dailyProgress || state.config.dailyProgress;
+
   if (result.config?.points) {
     state.config.points = result.config.points;
     renderPointsCounter(state.config.points);
@@ -3293,6 +3323,7 @@ function render() {
   fields.windowStart.value = checkin.windowStart;
   fields.windowEnd.value = checkin.windowEnd;
   renderTimezoneOptions(state.config.timezone || checkin.timezone || 'Europe/Madrid');
+  $('#hide-unavailable-modules').checked = state.config.hideUnavailableModules !== false;
   fields.sessionAutoLogin.checked = state.config.crealitySession?.autoLoginEnabled === true;
   renderDailyCounters();
 
@@ -4213,6 +4244,8 @@ function downloadVisibleLogs() {
 function renderDailyCounters() {
   if (!state.config) return;
   const tasks = state.config.tasks;
+  const catalog = state.config.dailyProgress?.catalog;
+  const entries = catalog?.userId === String(state.config.crealityProfile?.userId || '') ? catalog?.entries || {} : {};
   renderDailyBadge(fields.crealityDailyBadge, state.dailyCounters.creality, 1);
   renderDailyBadge(fields.finishPrintDailyBadge, state.dailyCounters.finishPrint, tasks.finishPrint.totalDailyLimit ?? tasks.finishPrint.dailyLimit ?? 10);
   renderDailyBadge(fields.modelsDailyBadge, state.dailyCounters.modelDownloads, state.dailyLimits.modelDownloads || tasks.modelDownloads.dailyLimit);
@@ -4226,6 +4259,34 @@ function renderDailyCounters() {
   fields.modelsDailyBadge.title = `Descargas recompensadas hoy. Objetivo programado: ${tasks.modelDownloads.dailyLimit}.`;
   fields.commentsDailyBadge.title = `Comentarios recompensados hoy. Objetivo programado: ${tasks.comments.dailyLimit}.`;
   fields.finishPrintDailyBadge.title = `Impresiones recompensadas hoy / objetivo total diario. Cupo de Creality Cloud: ${state.dailyLimits.finishPrint || 10}.`;
+  const badges = { finishPrint: fields.finishPrintDailyBadge, modelDownloads: fields.modelsDailyBadge,
+    comments: fields.commentsDailyBadge, modelBoosts: fields.boostsDailyBadge, modelLikes: fields.likesDailyBadge,
+    modelCollections: fields.collectionsDailyBadge, makeNow: fields.makeNowDailyBadge,
+    uploadDesigns: fields.uploadsDailyBadge };
+  for (const [id, badge] of Object.entries(badges)) {
+    const card = badge?.closest?.('.tool-card');
+    if (!card) continue;
+    const entry = entries[id];
+    card.hidden = state.config.hideUnavailableModules !== false && entry?.missingDays >= 2;
+    let notice = card.querySelector('.cc-task-unavailable');
+    if (entry?.missingDays && !card.hidden) {
+      if (!notice) {
+        notice = document.createElement('span');
+        notice.className = 'cc-task-unavailable';
+        notice.textContent = 'Programación desactivada: tarea no disponible en CC';
+        card.querySelector('.tool-card-content').append(notice);
+      }
+    } else notice?.remove();
+    if (!entry) continue;
+    if (entry.missingDays) {
+      badge.textContent = 'En pausa';
+      badge.classList.remove('is-complete');
+      badge.title = 'La tarea no aparece hoy en Creality Cloud. Programación en pausa.';
+    } else {
+      renderDailyBadge(badge, state.dailyCounters[id], entry.limit);
+      badge.title = 'Progreso diario en Creality Cloud';
+    }
+  }
 }
 
 function renderDailyBadge(node, count, max) {
