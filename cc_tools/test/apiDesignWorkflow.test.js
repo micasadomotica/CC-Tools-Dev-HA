@@ -157,3 +157,36 @@ test('missing confirmation reconciles the saved download before any second send'
   assert.equal(result.details.confirmation.reason,'API_TIMEOUT');
   assert.deepEqual([sent,confirm,completed],[1,1,1]);
 });
+
+test('un diseño ausente queda excluido antes de liberar la reserva y el siguiente envío usa otro ID', async () => {
+  let intent = {userId:'1',modelId:other,title:'stratum • macetero',url:design(other).url};
+  const excluded = [];
+  const d = discovery({
+    pending: async () => intent,
+    reserve: async (userId, action, modelId) => (intent = {userId, action, modelId}),
+    excluded,
+    quarantine: async candidate => {
+      assert.equal(intent.modelId, other);
+      excluded.push(candidate);
+      return {record:candidate};
+    },
+    complete: async () => { assert.equal(excluded[0].modelGroupId, other); intent = null; }
+  });
+  const first = (await d.run()).result;
+  assert.equal(first.details.recovery.reason,'EXCLUDED_NOT_IN_HISTORY');
+  assert.equal(first.skipped,true);
+  assert.deepEqual(first.details.downloaded,[]);
+  assert.deepEqual(d.events,[]);
+  assert.equal(intent,null);
+  await d.run();
+  assert.ok(d.events.includes('send:'+id));
+  assert.ok(!d.events.includes('send:'+other));
+});
+
+test('la reserva permanece si no se puede persistir la exclusión',async()=>{
+  const d = discovery({pending:async()=>({userId:'1',modelId:id,url:design(id).url}),
+    quarantine:async()=>{throw Error('disk full');},complete:async()=>assert.fail('no debe liberar la reserva')});
+  const result = (await d.run()).result;
+  assert.equal(result.details.recovery.reason,'EXCLUSION_FAILED');
+  assert.equal(result.details.pendingAction,'download');
+});

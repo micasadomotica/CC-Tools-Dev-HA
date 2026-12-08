@@ -102,7 +102,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
       favorites: selectPriorityDownloadCandidates(previous, taskConfig.prioritizeFavorites, options.ownUserId),
       saveFiles: (urls, title) => persistSignedDownloads(urls, batchDir, title),
       recordDesign: async (design, recovery) => { const stored = await appendDesign(design); return stored.excluded ? (recovery?.recovery ? { modelGroupId: design.modelGroupId, excluded: true } : null) : stored.record; },
-      quarantine: design => excludeModelCandidate(design, 'api_download_requires_review'),
+      quarantine: (design, reason = 'api_download_requires_review') => excludeModelCandidate(design, reason),
       canUse: async design => !excludedApiDesign({ id: design.modelGroupId, urlAlias: modelSlugFromUrl(design.url) }, await readExcludedDesigns())
     });
     if (api.result) return api.result;
@@ -182,6 +182,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
 
           const candidate = candidates[candidateIndex];
           candidateIndex += 1;
+          if (excludedApiDesign({ id: candidate.modelGroupId, url: candidate.url }, excludedDesigns)) continue;
           if (downloaded.length >= dailyLimit) break;
 
           if (downloaded.length > 0) {

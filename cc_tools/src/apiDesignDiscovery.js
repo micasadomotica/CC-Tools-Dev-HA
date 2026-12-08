@@ -12,7 +12,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
   if (outstanding) {
     const prior = !outstanding.title && outstanding.modelId && await findPreviousDownload?.(outstanding.modelId);
     const namedIntent = prior?.title ? { ...outstanding, title: prior.title, url: prior.url } : outstanding;
-    const recover = () => recoverPendingDownload(namedIntent, { ownUserId, post, signal, recordDesign, complete });
+    const recover = () => recoverPendingDownload(namedIntent, { ownUserId, post, signal, recordDesign, complete, quarantine });
     let result = await recover();
     if (restoreSession && ['NO_SESSION', 'LOGIN_REQUIRED'].includes(result.details.recovery?.apiReason)) {
       signal?.throwIfAborted();
@@ -108,7 +108,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
       const confirmation = await request('/api/cxy/v3/model/downloadSuccess', { modelId: id, status: 2 });
       if (!confirmation.ok) {
         const recovered = await recoverPendingDownload(intent, {
-          ownUserId, post, signal, complete,
+          ownUserId, post, signal, complete, quarantine,
           recordDesign: (observed, options) => recordDesign({ ...candidate, ...observed, fileName: saved.name, fileSize: saved.size }, options)
         });
         recovered.details.confirmation = { reason: confirmation.reason, httpStatus: confirmation.httpStatus, code: confirmation.code };
@@ -153,7 +153,7 @@ export function orderApiDiscoveryModels(models, favorites) {
 }
 
 // Recovery only reads remote history. Absence is never permission to resend.
-export async function recoverPendingDownload(intent, { ownUserId, post = apiReadPost, signal, recordDesign, complete = completeDesignIntent }) {
+export async function recoverPendingDownload(intent, { ownUserId, post = apiReadPost, signal, recordDesign, quarantine, complete = completeDesignIntent }) {
   const diagnostic = { modelId: /^[a-f0-9]{24}$/i.test(intent.modelId || '') ? intent.modelId : '', createdAt: intent.createdAt || '', phase: 'reservation', pagesRead: 0, recordsRead: 0 };
   if (intent.title) Object.assign(diagnostic, { title: intent.title, url: intent.url });
   const label = intent.title ? '«' + intent.title + '»' : diagnostic.modelId;
@@ -168,6 +168,7 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
     NOT_IN_HISTORY: 'el diseño no aparece en el historial consultado',
     LOCAL_SAVE_FAILED: 'el diseño está confirmado, pero falló el registro local',
     RESERVATION_CLOSE_FAILED: 'el diseño está confirmado, pero no se pudo cerrar la reserva',
+    EXCLUSION_FAILED: 'no se pudo guardar la exclusión del diseño',
     RECOVERY_ERROR: 'falló la comprobación'
   };
   const blocked = (reason, apiReason) => ({ ...pendingDesignResult('download'),
@@ -185,6 +186,8 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
     if (String(profile.result?.profileUserInfo?.base?.userId || '') !== String(ownUserId)) return blocked('ACCOUNT_MISMATCH');
     diagnostic.phase = 'history';
     const pages = new Set();
+    const seenIds = new Set();
+    let expectedCount = null;
     for (let page = 1; page <= 50; page++) {
       signal?.throwIfAborted();
       const response = await request('/api/cxy/v3/model/listUsed', { page, pageSize: 100, keyword: '' });
@@ -208,15 +211,44 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
       if (pages.has(signature)) return blocked('REPEATED_PAGE');
       pages.add(signature);
       const total = response.result.count == null ? null : Number(response.result.count);
-      if (total != null && (!Number.isInteger(total) || total < 0)) return blocked('INVALID_HISTORY');
-      if (total != null && diagnostic.recordsRead >= total) return blocked('NOT_IN_HISTORY');
-      if (!list.length) return blocked(total != null && diagnostic.recordsRead < total ? 'HISTORY_TRUNCATED' : 'NOT_IN_HISTORY');
-      // Servers may cap pageSize below 100. Follow count instead of stopping early.
-      if (total == null && list.length < 100) return blocked('NOT_IN_HISTORY');
+      for (const item of list) {
+        const id = String(item?.id || '').toLowerCase();
+        if (!/^[a-f0-9]{24}$/.test(id)) return blocked('INVALID_HISTORY');
+        if (seenIds.has(id)) return blocked('HISTORY_TRUNCATED');
+        seenIds.add(id);
+      }
+      if (total != null) {
+        if (!Number.isSafeInteger(total) || total < seenIds.size) return blocked('INVALID_HISTORY');
+        if (expectedCount !== null && total !== expectedCount) return blocked('HISTORY_TRUNCATED');
+        expectedCount = total;
+      }
+      if (expectedCount !== null && seenIds.size < expectedCount && !list.length) return blocked('HISTORY_TRUNCATED');
+      if (list.length && seenIds.size !== expectedCount) continue;
+
+      // Persist both identities before releasing: the API selects by ID, Chromium by URL.
+      if (!quarantine) return blocked('NOT_IN_HISTORY');
+      diagnostic.phase = 'exclude-design';
+      let url = intent.url;
+      if (!url) {
+        const detail = await request('/api/cxy/v3/model/modelGroupDetail', { id: intent.modelId });
+        const model = detail.result?.groupItem;
+        if (!detail.ok || model?.id !== intent.modelId || !model.urlAlias) return blocked('EXCLUSION_FAILED', detail.reason);
+        url = 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(model.urlAlias);
+      }
+      signal?.throwIfAborted();
+      const saved = await quarantine({ modelGroupId: intent.modelId, title: intent.title || intent.modelId, url }, 'api_download_not_in_history');
+      if (saved?.record?.modelGroupId !== intent.modelId || !saved.record.url) return blocked('EXCLUSION_FAILED');
+      diagnostic.phase = 'close-reservation';
+      await complete(intent);
+      return { success: true, skipped: true, screenshots: [],
+        message: 'El diseño ' + label + ' no aparece en el historial. Se ha excluido y se ha cerrado su descarga pendiente.',
+        details: { execution: { channel: 'api', label: 'API', fallbackUsed: false }, downloaded: [],
+          recovery: { ...diagnostic, reason: 'EXCLUDED_NOT_IN_HISTORY' }, rewardVerification: { status: 'unverified' } } };
     }
     return blocked('HISTORY_TRUNCATED');
   } catch (error) {
     if (signal?.aborted || ['SECURITY_CHALLENGE','RATE_LIMITED','SESSION_CHANGED','REQUEST_ABORTED'].includes(error.code)) throw error;
+    if (diagnostic.phase === 'exclude-design') return blocked('EXCLUSION_FAILED', error.code);
     return blocked(diagnostic.phase === 'local-save' ? 'LOCAL_SAVE_FAILED' : diagnostic.phase === 'close-reservation' ? 'RESERVATION_CLOSE_FAILED' : 'RECOVERY_ERROR', error.code);
   }
 }
