@@ -58,6 +58,7 @@ import {
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
 import { rateProfilePrinter } from './rateProfilePrinter.js';
 import { stopRateProfileMonitor } from './rateProfileMonitor.js';
@@ -1250,7 +1251,7 @@ app.get('/api/designs', async (req, res) => {
     collection: String(req.query.collection || 'all'),
     comment: String(req.query.comment || 'all'),
     boost: String(req.query.boost || 'all'),
-    profile: String(req.query.profile || 'all'),
+    profile: RATE_PROFILE_ENABLED ? String(req.query.profile || 'all') : 'all',
     favoriteAuthor: String(req.query.favoriteAuthor || 'all'),
     timezone: config.timezone || 'Europe/Madrid'
   };
@@ -1273,8 +1274,14 @@ app.get('/api/designs', async (req, res) => {
     sort: sorting.key,
     direction: sorting.direction,
     designs: designs.slice(start, start + pageSize),
-    favoriteDesigns
+    favoriteDesigns,
+    printProfilesEnabled: RATE_PROFILE_ENABLED
   });
+});
+
+app.use('/api/designs/print-profiles', (_req, res, next) => {
+  if (RATE_PROFILE_ENABLED) return next();
+  res.status(409).json({ ok: false, error: 'RATE_PROFILE_DISABLED', message: 'La comprobación de perfiles de impresión está desactivada.' });
 });
 
 app.get('/api/designs/print-profiles/pending', async (_req, res) => {

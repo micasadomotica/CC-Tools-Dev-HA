@@ -1,3 +1,4 @@
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { discoverApiDesigns } from './apiDesignDiscovery.js';
 import { browserFallbackResult, excludedApiDesign } from './apiDesignCommon.js';
 import { catalogCategoryUrl, sameCatalogCategoryUrl } from './catalogCategories.js';
@@ -579,7 +580,7 @@ async function downloadModel(page, candidate, batchDir, observer, ownUserId = ''
   const author = await readModelOwnership(page);
   const category = await readModelCategory(page);
   // null when the page payload could not be read, so the design stays "unchecked".
-  const printProfiles = await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null);
+  const printProfiles = RATE_PROFILE_ENABLED ? await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null) : null;
   const printProfilesCheckedAt = Array.isArray(printProfiles) ? new Date().toISOString() : '';
   const metadata = { ...author, category, printProfiles, printProfilesCheckedAt };
   if (isOwnModel(author, ownUserId)) {

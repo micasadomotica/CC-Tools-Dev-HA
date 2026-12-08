@@ -1186,6 +1186,7 @@ fields.designsSearch.addEventListener('input', () => {
 });
 
 $('#check-design-profiles').addEventListener('click', () => {
+  if (!state.designs.printProfilesEnabled) return;
   $('#design-profile-check-modal').hidden = false;
   $('#design-profile-check-scope').focus();
 });
@@ -1202,6 +1203,7 @@ $('#design-profile-check-modal').addEventListener('keydown', event => {
 });
 $('#design-profile-check-form').addEventListener('submit', event => {
   event.preventDefault();
+  if (!state.designs.printProfilesEnabled) return;
   const scope = $('#design-profile-check-scope').value;
   const group = $('#design-profile-check-scope').selectedOptions[0].textContent;
   closeDesignProfileCheck();
@@ -2931,6 +2933,7 @@ async function loadDesigns(page = state.designs.page, { preserveSelection = fals
   const filters = state.designs.filters || emptyDesignFilters();
   const sort = state.designs.sort || { key: 'date', direction: 'desc' };
   const params = new URLSearchParams({ page: String(page), q: query, ...filters, sort: sort.key, direction: sort.direction });
+  if (!state.designs.printProfilesEnabled) params.delete('profile');
   const result = await api(`/api/designs?${params.toString()}`);
   if (sequence !== designsRequestSequence) return;
   if (!result.ok) {
@@ -2948,8 +2951,14 @@ async function loadDesigns(page = state.designs.page, { preserveSelection = fals
       key: result.sort || sort.key,
       direction: result.direction || sort.direction
     },
-    filters
+    filters: { ...filters, profile: result.printProfilesEnabled ? filters.profile : 'all' },
+    printProfilesEnabled: result.printProfilesEnabled === true
   };
+  if (!state.designs.printProfilesEnabled) {
+    fields.designsFilterProfile.value = 'all';
+    $('#design-profile-check-modal').hidden = true;
+  }
+  updateDesignFilterButton();
   renderDesigns();
   return true;
 }
@@ -2966,7 +2975,7 @@ function readDesignFilters() {
     collection: fields.designsFilterCollection.value,
     comment: fields.designsFilterComment.value,
     boost: fields.designsFilterBoost.value,
-    profile: fields.designsFilterProfile.value,
+    profile: state.designs.printProfilesEnabled ? fields.designsFilterProfile.value : 'all',
     favoriteAuthor: fields.designsFilterFavoriteAuthor.value
   };
 }
@@ -3503,7 +3512,7 @@ function notificationSuccessFields() {
     fields.notifyModelBoost,
     fields.notifyShopRedemption,
     fields.notifyShopOrderShipped
-  ];
+  ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
 function notificationErrorFields() {
@@ -3523,7 +3532,7 @@ function notificationErrorFields() {
     fields.notifyCommentLimit,
     fields.notifyCommentScheduleDisabled,
     fields.notifyMakeNowToolFull
-  ];
+  ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
 function setNotificationGroup(group, checked) {
@@ -4436,6 +4445,9 @@ function addMinutesToClock(value, minutesToAdd) {
 }
 
 function renderDesigns() {
+  const profilesEnabled = state.designs.printProfilesEnabled === true;
+  for (const element of $$('[data-design-profiles]')) element.hidden = !profilesEnabled;
+  const columns = profilesEnabled ? 10 : 9;
   fields.designsTableBody.innerHTML = '';
   for (const heading of $$('.designs-table th[data-design-sort-column]')) {
     const active = heading.dataset.designSortColumn === state.designs.sort.key;
@@ -4453,7 +4465,7 @@ function renderDesigns() {
   if (favoriteItems.length) {
     const heading = document.createElement('tr');
     heading.className = 'designs-group-heading';
-    heading.innerHTML = `<td colspan="10"><button id="toggle-design-favorites" class="designs-favorites-toggle" type="button" aria-expanded="${!designFavoritesCollapsed}" title="${designFavoritesCollapsed ? 'Expandir' : 'Contraer'} autores favoritos" ${designSelection.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>Autores favoritos (${favoriteItems.length})</span><span class="designs-favorites-toggle-action">${designFavoritesCollapsed ? 'Expandir' : 'Contraer'}</span></button></td>`;
+    heading.innerHTML = `<td colspan="${columns}"><button id="toggle-design-favorites" class="designs-favorites-toggle" type="button" aria-expanded="${!designFavoritesCollapsed}" title="${designFavoritesCollapsed ? 'Expandir' : 'Contraer'} autores favoritos" ${designSelection.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>Autores favoritos (${favoriteItems.length})</span><span class="designs-favorites-toggle-action">${designFavoritesCollapsed ? 'Expandir' : 'Contraer'}</span></button></td>`;
     fields.designsFavoriteBody.append(heading);
     if (!designFavoritesCollapsed) {
       for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
@@ -4461,7 +4473,7 @@ function renderDesigns() {
     if (state.designs.items.length) {
       const rest = document.createElement('tr');
       rest.className = 'designs-group-heading is-rest';
-      rest.innerHTML = `<td colspan="10">Resto de diseños (${state.designs.total})</td>`;
+      rest.innerHTML = `<td colspan="${columns}">Resto de diseños (${state.designs.total})</td>`;
       fields.designsTableBody.append(rest);
     }
   }
@@ -4472,7 +4484,7 @@ function renderDesigns() {
     const message = state.designs.query || designFiltersAreActive()
       ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
       : 'Todavía no hay diseños descargados.';
-    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
+    fields.designsTableBody.innerHTML = `<tr><td colspan="${columns}">${message}</td></tr>`;
   }
 
   fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
@@ -4501,7 +4513,7 @@ function designRow(design) {
       <td>${statusIcon('bookmark', design.collectionCompleted, design.collectionActionState, design.id, 'collection')}</td>
       <td>${commentStatusIcon(design.commentCompleted)}</td>
       <td>${boostStatusIcon(design.boostCount)}</td>
-      <td>${printProfileStatusIcon(design)}</td>
+      ${state.designs.printProfilesEnabled ? `<td class="design-profile-column">${printProfileStatusIcon(design)}</td>` : ''}
       <td class="design-delete-column"><button class="favorite-profile-remove design-delete-button" type="button" data-delete-design="${escapeHtml(design.id)}" title="Eliminar de la lista" aria-label="Eliminar ${escapeHtml(design.title || 'diseño')} de la lista"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button></td>
     `;
   return row;

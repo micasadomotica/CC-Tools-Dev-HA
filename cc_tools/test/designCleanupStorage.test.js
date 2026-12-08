@@ -17,7 +17,7 @@ test('la limpieza real respeta el ajuste persistido y el borrado manual sigue di
     config.crealityFavorites.push({ userId: '123', name: 'Favorito', profileUrl: 'https://www.crealitycloud.com/es/user/123' });
     config.designCleanup = { enabled: false, scope: 'all' };
     await storage.writeConfig(config);
-    const completed = { likeCompleted: true, collectionCompleted: true, commentCompleted: true, boostCount: 1, printProfiles: [] };
+    const completed = { likeCompleted: true, collectionCompleted: true, commentCompleted: true, boostCount: 1, printProfiles: [{ id: 'sin-valorar', myScore: 0 }] };
     await fs.writeFile(path.join(dir, 'designs.json'), JSON.stringify([
       { ...completed, id: 'favorite', title: 'Favorito', ownerUserId: '123', url: 'https://www.crealitycloud.com/es/model-detail/cleanup-favorite' },
       { ...completed, id: 'other', title: 'Otro', ownerUserId: '456', url: 'https://www.crealitycloud.com/es/model-detail/cleanup-other' },

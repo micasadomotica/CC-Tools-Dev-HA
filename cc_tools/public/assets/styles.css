@@ -3613,7 +3613,9 @@ textarea {
   font-weight: 600;
 }
 
-.notification-check-list .check-option:nth-child(even) input[type="checkbox"] {
+.notification-check-list .check-option { grid-column: 1; }
+.notification-check-list .notification-error { grid-column: 2; }
+.notification-check-list .notification-error input[type="checkbox"] {
   accent-color: var(--bad);
 }
 
@@ -3624,10 +3626,6 @@ textarea {
 
 .notification-check-list .notification-master-option span {
   font-weight: 800;
-}
-
-.notification-option-placeholder {
-  min-height: 24px;
 }
 
 .check-option {
@@ -4149,8 +4147,8 @@ textarea {
 .designs-table th:nth-child(6) { width: 86px; }
 .designs-table th:nth-child(7) { width: 100px; }
 .designs-table th:nth-child(8) { width: 64px; }
-.designs-table th:nth-child(9) { width: 54px; text-align: center; }
-.designs-table td:nth-child(9) { text-align: center; }
+.designs-table .design-profile-column { width: 54px; text-align: center; }
+[data-design-profiles][hidden] { display: none !important; }
 .designs-table .design-delete-column { width: 50px; text-align: center; }
 
 .designs-table th:nth-child(2),
@@ -4768,9 +4766,7 @@ textarea {
     grid-template-columns: 1fr;
   }
 
-  .notification-option-placeholder {
-    display: none;
-  }
+  .notification-check-list .check-option { grid-column: auto; }
 
   #tab-notifications .telegram-credentials-grid {
     grid-template-columns: 1fr;

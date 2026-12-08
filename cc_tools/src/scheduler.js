@@ -2062,7 +2062,7 @@ export function completedDesignsNotification(designs = []) {
   const titles = designs.slice(0, 15).map((design) => `• ${design.title || 'Diseño sin título'}`);
   if (designs.length > 15) titles.push(`… y ${designs.length - 15} más`);
   const heading = designs.length === 1 ? 'Diseño completado quitado' : `${designs.length} diseños completados quitados`;
-  return [`✅ CC Tools Dev: ${heading} de la lista (Me gusta, Colección, Comentario, Boost y Perfil en verde)`, ...titles].join('\n');
+  return [`✅ CC Tools Dev: ${heading} de la lista (${RATE_PROFILE_ENABLED ? 'Me gusta, Colección, Comentario, Boost y Perfil' : 'Me gusta, Colección, Comentario y Boost'})`, ...titles].join('\n');
 }
 
 function publicError(failure = {}) {

@@ -23,6 +23,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
   }));
   const calls = [], errors = [], listRequests = [], profileChecks = [];
   let failId = '2';
+  let printProfilesEnabled = true;
   const browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
   try {
     const page = await browser.newPage({ viewport: { width: 1135, height: 900 } });
@@ -59,7 +60,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
         const others = matching.filter(d => d.ownerUserId !== 'fav');
         const totalPages = Math.max(1, Math.ceil(others.length / 20));
         const current = Math.min(Number(url.searchParams.get('page') || 1), totalPages);
-        response = { ok: true, page: current, totalPages, total: others.length, designs: others.slice((current - 1) * 20, current * 20), favoriteDesigns: matching.filter(d => d.ownerUserId === 'fav') };
+        response = { ok: true, printProfilesEnabled, page: current, totalPages, total: others.length, designs: others.slice((current - 1) * 20, current * 20), favoriteDesigns: matching.filter(d => d.ownerUserId === 'fav') };
       }
       if (request.method() === 'DELETE') {
         const id = url.pathname.split('/').at(-1);
@@ -94,7 +95,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.waitForFunction(() => !document.querySelector('#designs-cleanup-scope').disabled);
     assert.deepEqual(config.designCleanup, { enabled: true, scope: 'all' });
     if (process.env.CCTOOLS_CLEANUP_SCREENSHOT) await page.screenshot({ path: process.env.CCTOOLS_CLEANUP_SCREENSHOT });
-    // Rating is suspended; its prompt must stay hidden, while design checks remain usable.
+    // Exercise both design layouts by changing the feature reported by the list endpoint.
     assert.equal(await page.locator('#ratemake-profile-check-dialog').isVisible(), false);
     await page.locator('#check-design-profiles').click();
     assert.equal(await page.locator('#design-profile-check-scope').inputValue(), 'all');
@@ -114,6 +115,18 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
       assert.ok(listRequests.length >= previous);
     }
     assert.deepEqual(profileChecks.map(request => request.scope), ['favorites', 'others', 'all']);
+    await page.locator('#toggle-design-filters').click();
+    await page.locator('#designs-filter-profile').selectOption('mine');
+    printProfilesEnabled = false;
+    await page.locator('#apply-design-filters').click();
+    await page.locator('#check-design-profiles').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#designs-filter-profile').inputValue(), 'all');
+    assert.equal(await page.locator('#designs-filter-profile').isVisible(), false);
+    assert.equal(await page.locator('.designs-table thead th:visible').count(), 9);
+    assert.equal(await page.locator('#designs-favorite-body tr:has([data-delete-design])').first().locator('td').count(), 9);
+    assert.equal(await page.locator('.designs-group-heading td').first().getAttribute('colspan'), '9');
+    assert.doesNotMatch(await page.locator('.designs-cleanup-settings').innerText(), /perfil/i);
+    await page.locator('#toggle-design-filters').click();
     const favoritesToggle = page.locator('#toggle-design-favorites');
     assert.equal(await favoritesToggle.getAttribute('aria-expanded'), 'true');
     await favoritesToggle.click();
@@ -238,6 +251,25 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await page.locator('#designs-search').fill('Sin coincidencias');
     await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 0);
     assert.equal(await page.locator('#start-design-selection').isDisabled(), true);
+    await page.locator('#creality-user-avatar').click();
+    await page.locator('#creality-menu-settings').click();
+    await page.locator('[data-tab="notifications"]').click();
+    const success = page.locator('#notify-design-completed');
+    const download = page.locator('#notify-design-download');
+    const like = page.locator('#notify-model-like');
+    const cssColor = field => field.evaluate(el => getComputedStyle(el).accentColor);
+    assert.equal(await cssColor(success), await cssColor(download));
+    assert.notEqual(await cssColor(success), await cssColor(page.locator('#notify-design-error')));
+    const box = await success.boundingBox(), above = await download.boundingBox(), below = await like.boundingBox();
+    assert.equal(box.x, above.x);
+    assert.ok(above.y < box.y && box.y < below.y);
+    await page.locator('#notify-all-success').uncheck();
+    assert.equal(await success.isChecked(), false);
+    await page.locator('#notify-all-success').check();
+    await page.locator('#notify-all-error').uncheck();
+    assert.equal(await success.isChecked(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal((await success.boundingBox()).x, (await page.locator('#notify-design-error').boundingBox()).x);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

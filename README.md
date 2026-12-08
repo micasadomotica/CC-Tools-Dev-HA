@@ -162,11 +162,11 @@ La recompensa se verifica en la tarjeta de tareas de Creality Cloud. Crear un pr
 
 ## Diseños descargados
 
-Desde 1.0.74, la columna **Perfil** muestra una estrella vacía, media o llena según cuántos perfiles del diseño tienen valoraciones. Se vuelve verde si has valorado alguno y aparece atenuada si no hay perfiles o todavía no se han comprobado. Al pasar el ratón puedes ver los perfiles, su compatibilidad con la impresora elegida y cuáles has valorado.
+Los diseños de autores favoritos aparecen juntos encima del resto. La búsqueda y los filtros se aplican a ambos grupos.
 
-Los perfiles se consultan al descargar cada diseño. Para los diseños anteriores, pulsa **Comprobar perfiles**: revisa 20 por vez. Los diseños de autores favoritos aparecen arriba, en un recuadro sin paginación; la búsqueda y los filtros se aplican también a ellos.
+Mientras **Valorar perfil impresión** esté deshabilitado, la página oculta la columna y el filtro **Perfil**, además del botón **Comprobar perfiles**. Descubrir diseños omite la consulta de valoraciones y conserva los datos de perfil que ya tenga el diseño.
 
-La app retira de la lista los diseños con Me gusta, Colección, Comentario y Boost completados cuando también se ha completado la parte de Perfil, y los excluye de futuras descargas. Conserva los diseños sin comprobar, los que aún tienen un perfil compatible sin valorar y los que tienen perfiles mientras no hayas elegido una impresora de nueva generación. Un diseño comprobado sin perfiles puede retirarse cuando complete las demás acciones.
+Para el borrado automático, un diseño descargado está completo cuando tiene Me gusta, Colección, Comentario y al menos un Boost. La siguiente limpieza puede retirar diseños anteriores que ya cumplan estas condiciones, aunque tengan perfiles pendientes. Al retirar un diseño, la app lo excluye de futuras descargas.
 
 Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
 
