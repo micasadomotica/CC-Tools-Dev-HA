@@ -176,7 +176,7 @@ Mientras **Valorar perfil impresión** esté deshabilitado, la página oculta la
 
 Para el borrado automático, un diseño descargado está completo cuando tiene Me gusta, Colección, Comentario y al menos un Boost. La siguiente limpieza puede retirar diseños anteriores que ya cumplan estas condiciones, aunque tengan perfiles pendientes. Al retirar un diseño, la app lo excluye de futuras descargas.
 
-Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
+Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Con el borrado activado, pulsa **Aplicar ahora** para revisar los candidatos y confirmar la limpieza en ese momento. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
 
 ## Realizar una impresión
 

@@ -1,6 +1,7 @@
 import { commentImageType, pairCommentFiles } from './comment-import.js';
 import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
 let designCleanupSaving = false;
+const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
 
 const state = {
   config: null,
@@ -1176,7 +1177,6 @@ fields.commentsList.addEventListener('click', (event) => {
 
 let designsSearchTimer = null;
 let designsRequestSequence = 0;
-const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
 let designFavoritesCollapsed = false;
 fields.designsSearch.addEventListener('input', () => {
   clearTimeout(designsSearchTimer);
@@ -1306,39 +1306,52 @@ $('.designs-table').addEventListener('change', (event) => {
 });
 $('#delete-selected-designs').addEventListener('click', deleteSelectedDesigns);
 
-$('#designs-cleanup-enabled').addEventListener('change', saveDesignCleanup);
-$('#designs-cleanup-scope').addEventListener('change', saveDesignCleanup);
+$('#designs-cleanup-enabled').addEventListener('change', () => submitDesignCleanup(false));
+$('#designs-cleanup-scope').addEventListener('change', () => submitDesignCleanup(false));
+$('#designs-cleanup-apply').addEventListener('click', () => submitDesignCleanup(true));
 
 function renderDesignCleanup() {
-  if (designCleanupSaving) return;
+  if (designCleanupSaving || designSelection.busy) return;
   const settings = state.config?.designCleanup || { enabled: true, scope: 'all' };
   $('#designs-cleanup-enabled').checked = settings.enabled !== false;
   $('#designs-cleanup-enabled').disabled = false;
   $('#designs-cleanup-scope').value = settings.scope === 'others' ? 'others' : 'all';
   $('#designs-cleanup-scope').disabled = settings.enabled === false;
+  $('#designs-cleanup-apply').disabled = settings.enabled === false;
 }
 
-async function saveDesignCleanup() {
+async function submitDesignCleanup(applyNow) {
   if (designCleanupSaving || designSelection.busy) return;
-  const body = { enabled: $('#designs-cleanup-enabled').checked, scope: $('#designs-cleanup-scope').value };
+  const body = applyNow ? {} : { enabled: $('#designs-cleanup-enabled').checked, scope: $('#designs-cleanup-scope').value };
+  const submit = payload => api(applyNow ? '/api/designs/cleanup/apply' : '/api/designs/cleanup',
+    { method: applyNow ? 'POST' : 'PUT', body: payload });
   designCleanupSaving = true;
   $('#designs-cleanup-enabled').disabled = true;
   $('#designs-cleanup-scope').disabled = true;
+  $('#designs-cleanup-apply').disabled = true;
   const status = $('#designs-cleanup-status');
-  status.textContent = 'Guardando…';
+  status.textContent = applyNow ? 'Buscando diseños completados…' : 'Guardando…';
   try {
-    let result = await api('/api/designs/cleanup', { method: 'PUT', body });
+    let result = await submit(body);
     while (result.confirmationRequired) {
-      if (!confirm(`Hay ${result.count} diseños completados que se eliminarán al guardar este ajuste. Quedarán excluidos de futuras descargas. ¿Continuar?`)) {
-        status.textContent = 'Cambio cancelado.';
+      const scope = (applyNow ? result.settings.scope : body.scope) === 'others' ? 'Solo el resto de diseños' : 'Todos los diseños';
+      const candidates = result.count === 1 ? '1 diseño completado' : `${result.count} diseños completados`;
+      if (!confirm(`¿Retirar ${candidates} de la lista y excluir de futuras descargas? Alcance: ${scope}.`)) {
+        status.textContent = applyNow ? 'Limpieza cancelada.' : 'Cambio cancelado.';
         return;
       }
-      result = await api('/api/designs/cleanup', { method: 'PUT', body: { ...body, confirmedIds: result.ids } });
+      status.textContent = 'Aplicando la limpieza…';
+      result = await submit({ ...body, confirmedIds: result.ids });
     }
     if (!result.ok) throw new Error(errorMessage(result.error, result));
-    state.config.designCleanup = result.settings;
-    status.textContent = `Configuración guardada.${result.removed ? ` ${result.removed} diseños eliminados.` : ''}`;
-    if (result.removed) await loadDesigns(1);
+    if (!applyNow) state.config.designCleanup = result.settings;
+    const count = result.removed === 1 ? '1 diseño eliminado.' : `${result.removed} diseños eliminados.`;
+    status.textContent = applyNow ? (result.removed ? count : 'Ningún diseño que retirar.')
+      : `Configuración guardada.${result.removed ? ' ' + count : ''}`;
+    if (applyNow || result.removed) {
+      const refreshed = await loadDesigns(applyNow ? state.designs.page : 1).catch(() => false);
+      if (refreshed === false) status.textContent += ' No se pudo actualizar la lista.';
+    }
   } catch (error) {
     status.textContent = error.message || 'No se pudo guardar. Vuelve a intentarlo.';
   } finally {
@@ -1399,7 +1412,7 @@ function renderDesignSelection() {
 }
 
 async function deleteSelectedDesigns() {
-  if (designSelection.busy) return;
+  if (designSelection.busy || designCleanupSaving) return;
   const targets = shownDesigns().filter(design => designSelection.selected.has(design.id));
   if (!targets.length || !confirm(`¿Eliminar estos ${targets.length} diseños de la lista? Quedarán excluidos de futuras descargas. No se puede deshacer desde la interfaz.`)) return;
   clearTimeout(designsSearchTimer);

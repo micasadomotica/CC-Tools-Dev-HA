@@ -39,6 +39,15 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
         } catch { return route.fulfill({ status: 404 }); }
       }
       let response = { ok: true };
+      if (url.pathname === '/api/designs/cleanup/apply') {
+        const { confirmedIds } = request.postDataJSON();
+        const ids = records.filter(record => record.id === '3').map(record => record.id);
+        if (!confirmedIds && ids.length) {
+          return route.fulfill({ status: 409, json: { ok: false, confirmationRequired: true, count: ids.length, ids, settings: config.designCleanup } });
+        }
+        records = records.filter(record => !ids.includes(record.id));
+        response = { ok: true, removed: ids.length };
+      }
       if (url.pathname === '/api/status') response = { ok: true, config, browser: { mode: 'idle' }, scheduler: { running: false } };
       if (url.pathname === '/api/designs/cleanup') {
         const body = request.postDataJSON();
@@ -83,6 +92,7 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     await cleanupEnabled.uncheck();
     await page.waitForFunction(() => !document.querySelector('#designs-cleanup-enabled').disabled);
     assert.equal(await cleanupScope.isDisabled(), true);
+    assert.equal(await page.locator('#designs-cleanup-apply').isDisabled(), true);
     page.once('dialog', dialog => dialog.dismiss());
     await cleanupEnabled.check();
     await page.waitForFunction(() => document.querySelector('#designs-cleanup-status').textContent === 'Cambio cancelado.');
@@ -248,6 +258,18 @@ test('selección visible, cancelación, navegación y borrado parcial con reinte
     assert.equal(await pageNumber.getAttribute('max'), '1');
     assert.equal(await pageNumber.isDisabled(), true);
     assert.equal(await page.locator('#designs-page-go').isDisabled(), true);
+    const applyNow = page.locator('#designs-cleanup-apply');
+    page.once('dialog', dialog => dialog.dismiss());
+    await applyNow.click();
+    await page.waitForFunction(() => document.querySelector('#designs-cleanup-status').textContent === 'Limpieza cancelada.');
+    assert.equal(records.length, 20);
+    page.once('dialog', async dialog => { assert.match(dialog.message(), /Todos los diseños/); await dialog.accept(); });
+    await applyNow.click();
+    await page.waitForFunction(() => !document.querySelector('[data-delete-design="3"]'));
+    assert.equal(await page.locator('#designs-cleanup-status').innerText(), '1 diseño eliminado.');
+    assert.equal(records.length, 19);
+    await applyNow.click();
+    await page.waitForFunction(() => document.querySelector('#designs-cleanup-status').textContent === 'Ningún diseño que retirar.');
     await page.locator('#designs-search').fill('Sin coincidencias');
     await page.waitForFunction(() => document.querySelectorAll('[data-delete-design]').length === 0);
     assert.equal(await page.locator('#start-design-selection').isDisabled(), true);
