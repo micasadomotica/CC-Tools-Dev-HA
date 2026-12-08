@@ -16,10 +16,14 @@ export async function pendingDesignIntent(userId, action, dir = directory()) {
     return { userId, action, unreadable: true };
   }
 }
-export async function reserveDesignIntent(userId, action, modelId = '', dir = directory()) {
+export async function reserveDesignIntent(userId, action, modelId = '', dir = directory(), design = {}) {
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const file = filename(userId, action, dir);
   const intent = { userId: String(userId), action, modelId: String(modelId), nonce: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  if (action === 'download' && design.title) {
+    intent.title = String(design.title);
+    intent.url = String(design.url || '');
+  }
   let handle;
   try {
     handle = await fs.open(file, 'wx', 0o600);

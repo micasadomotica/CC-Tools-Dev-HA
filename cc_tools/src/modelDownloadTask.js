@@ -16,6 +16,7 @@ import {
   scheduleTemporaryCleanup,
   tempDownloadsDir
 } from './storage.js';
+import { readRuns } from './storage.js';
 import { canonicalModelUrl, modelKeyFromUrl, modelSlugFromUrl } from './modelIdentity.js';
 import { verifyPersistedSession, restartAutomationBrowser, withAutomationBrowser } from './browserManager.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
@@ -83,6 +84,13 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
   try {
     const previous = await readDesigns();
     const api = await discoverApiDesigns({ limit: dailyLimit, ownUserId: options.ownUserId, categories: catalogCategories,
+      findPreviousDownload: async id => {
+        for (const run of await readRuns()) {
+          if (run.taskId !== 'modelDownloads') continue;
+          const design = run.details?.failures?.find(item => item?.modelGroupId === id && item.title);
+          if (design) return design;
+        }
+      },
       restoreSession: async () => (await verifyPersistedSession()).authenticated === true,
       previous, excluded: await readExcludedDesigns(), signal: options.signal, minIntervalMs: minIntervalMinutes * 60000,
       sleep: async ms => { await new Promise((resolve, reject) => {

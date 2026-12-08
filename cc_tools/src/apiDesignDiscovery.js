@@ -7,10 +7,12 @@ import { hasApiCategoryMetadata, matchesApiFavorite as matchesFavorite, resolveA
 
 export async function discoverApiDesigns({ limit, ownUserId, categories, previous, excluded, favorites = [], saveFiles, recordDesign, quarantine, signal,
   post = apiReadPost, pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent,
-  restoreSession, progress = apiProgress, reward = apiRewardAfter, canUse = async () => true, minIntervalMs = 0, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  findPreviousDownload, restoreSession, progress = apiProgress, reward = apiRewardAfter, canUse = async () => true, minIntervalMs = 0, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const outstanding = await pending(ownUserId, 'download');
   if (outstanding) {
-    const recover = () => recoverPendingDownload(outstanding, { ownUserId, post, signal, recordDesign, complete });
+    const prior = !outstanding.title && outstanding.modelId && await findPreviousDownload?.(outstanding.modelId);
+    const namedIntent = prior?.title ? { ...outstanding, title: prior.title, url: prior.url } : outstanding;
+    const recover = () => recoverPendingDownload(namedIntent, { ownUserId, post, signal, recordDesign, complete });
     let result = await recover();
     if (restoreSession && ['NO_SESSION', 'LOGIN_REQUIRED'].includes(result.details.recovery?.apiReason)) {
       signal?.throwIfAborted();
@@ -92,7 +94,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
     const currentProgress = downloaded.length ? await progress('Download Models', request) : before;
     if (!currentProgress || currentProgress.completed) break;
     if (!(await canUse(candidate))) continue;
-    const intent = await reserve(ownUserId, 'download', id);
+    const intent = await reserve(ownUserId, 'download', id, undefined, { title: candidate.title, url: candidate.url });
     if (!intent) return { result: pendingDesignResult('download') };
     let phase = 'request-download';
     try {
@@ -127,7 +129,7 @@ export async function discoverApiDesigns({ limit, ownUserId, categories, previou
       waitBeforeNext = true;
     } catch (error) {
       await quarantine(candidate);
-      return { result: { success: false, message: 'Descarga API sin confirmar; no se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED', phase, technical: String(error.message || 'Error desconocido').slice(0, 500) }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
+      return { result: { success: false, message: 'Descarga de «' + candidate.title + '» sin confirmar. No se repetirá automáticamente.', screenshots: [], details: { execution, downloaded, ...(error.diagnostic ? { incident: error.diagnostic } : {}), failures: [{ ...candidate, error: error.code || 'API_DOWNLOAD_UNCONFIRMED', phase, technical: String(error.message || 'Error desconocido').slice(0, 500) }], rewardVerification: { status: 'unverified', before: currentProgress } } } };
     }
   }
   if (!downloaded.length && alreadyApplied.length) return { result: { success: true, skipped: true, message: 'Los diseños verificables ya estaban descargados. Se registraron y se omitieron sin repetir la descarga.', screenshots: [], details: { execution, downloaded: [], alreadyApplied, failures: [] } } };
@@ -153,6 +155,8 @@ export function orderApiDiscoveryModels(models, favorites) {
 // Recovery only reads remote history. Absence is never permission to resend.
 export async function recoverPendingDownload(intent, { ownUserId, post = apiReadPost, signal, recordDesign, complete = completeDesignIntent }) {
   const diagnostic = { modelId: /^[a-f0-9]{24}$/i.test(intent.modelId || '') ? intent.modelId : '', createdAt: intent.createdAt || '', phase: 'reservation', pagesRead: 0, recordsRead: 0 };
+  if (intent.title) Object.assign(diagnostic, { title: intent.title, url: intent.url });
+  const label = intent.title ? '«' + intent.title + '»' : diagnostic.modelId;
   const labels = {
     INVALID_INTENT: 'la reserva está dañada o no identifica el diseño',
     ACCOUNT_MISMATCH: 'la cuenta no coincide con la reserva',
@@ -167,7 +171,7 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
     RECOVERY_ERROR: 'falló la comprobación'
   };
   const blocked = (reason, apiReason) => ({ ...pendingDesignResult('download'),
-    message: 'Descarga pendiente: ' + labels[reason] + '. No se repite el envío.',
+    message: 'Descarga pendiente' + (label ? ' de ' + label : '') + ': ' + labels[reason] + '. No se repite el envío.',
     details: { ...pendingDesignResult('download').details, recovery: { ...diagnostic, reason,
       ...(typeof apiReason === 'string' && /^[A-Z0-9_]{1,80}$/.test(apiReason) ? { apiReason } : {}) } }
   });
@@ -198,7 +202,7 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
         if (!record?.id && record?.excluded !== true) return blocked('LOCAL_SAVE_FAILED');
         diagnostic.phase = 'close-reservation';
         await complete(intent);
-        return { success: true, skipped: true, message: 'Descarga previa confirmada en el historial remoto. Recuperada sin repetir el envío ni sumar recompensas.', screenshots: [], details: { execution: {channel:'api',label:'API',fallbackUsed:false}, downloaded: [], alreadyApplied: [record], recovered: true, recovery: { ...diagnostic, reason: 'CONFIRMED', exclusionPreserved: record.excluded === true }, rewardVerification: {status:'unverified'} } };
+        return { success: true, skipped: true, message: 'Descarga previa de «' + (intent.title || found.groupName || found.name || intent.modelId) + '» confirmada en el historial remoto. Recuperada sin repetir el envío ni sumar recompensas.', screenshots: [], details: { execution: {channel:'api',label:'API',fallbackUsed:false}, downloaded: [], alreadyApplied: [record], recovered: true, recovery: { ...diagnostic, reason: 'CONFIRMED', exclusionPreserved: record.excluded === true }, rewardVerification: {status:'unverified'} } };
       }
       const signature = JSON.stringify(list.map(item => item?.id));
       if (pages.has(signature)) return blocked('REPEATED_PAGE');
