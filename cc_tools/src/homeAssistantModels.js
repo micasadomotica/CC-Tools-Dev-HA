@@ -24,6 +24,7 @@ export function homeAssistantModels(config, state, now = new Date()) {
         && !['submitting', 'submitted', 'uncertain'].includes(ledger[item.modelHash]?.status)).length,
       lastModel: last ? { name: last.name, id: last.id || '', url: last.url || '' } : null,
       lastUploadAt: last?.submittedAt || '',
+      lastRunAt: task.lastRunAt || '',
       ...availability,
       nextUploadAt: task.enabled && availability.availableInCloud !== false ? task.nextRunAt || '' : '',
       uploadsToday: delivered.filter(item => progressDay(timezone, new Date(item.submittedAt)) === today).length,

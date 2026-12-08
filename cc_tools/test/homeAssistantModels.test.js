@@ -28,6 +28,8 @@ test('ledger summary survives cleanup, separates accounts, failures and rewards,
   assert.equal(result.models.uploadsToday, 1);
   assert.equal(result.models.lastModel.name, 'Modelo limpiado');
   assert.equal(result.models.lastUploadAt, '2026-10-24T23:30:00Z');
+  assert.equal(result.models.lastRunAt, '2026-10-25T07:30:00Z');
+  assert.equal(result.models.lastStatus, 'failed');
   assert.equal(result.models.availableCount, 1);
   assert.equal(result.models.nextUploadAt, '2026-10-25T09:00:00Z');
   const missing = config();
