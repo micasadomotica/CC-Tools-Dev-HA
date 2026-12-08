@@ -2,7 +2,15 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.80**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+**Versión 1.0.81**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+
+### Novedades de 1.0.81
+
+- **Tareas diarias.** Los objetivos se ajustan a los cupos de la cuenta en Creality Cloud. Cuando una tarea desaparece, su programación se pausa. Tras dos días consecutivos de ausencia, el módulo se oculta por defecto. En **Ajustes → Módulos** puedes mostrarlo o pulsar **Comprobar tareas ahora** para recuperar una tarea que haya vuelto.
+- **Descubrir diseños.** El aviso identifica el diseño pendiente. Si el historial completo de la cuenta confirma que está ausente, se guarda la exclusión y se cierra el pendiente. La siguiente ejecución puede buscar otro diseño. Si el historial está incompleto, la reserva se conserva.
+- **Enviar una impresión.** Tras dos comprobaciones sin confirmación se libera la reserva local de esa impresora. El siguiente envío de G-code queda disponible. Liberar la reserva no cancela un trabajo en la impresora.
+- **Modelos descargados.** Mientras la valoración de perfiles esté suspendida, se ocultan el botón, el filtro y la columna Perfil, y se omite la consulta de valoraciones. Con el borrado automático activado, la próxima limpieza puede retirar diseños antiguos con Me gusta, Colección, Comentario y al menos un Boost. Se respeta el alcance «Solo el resto de diseños» para proteger a los autores favoritos.
+- **Logs y Telegram.** Cada ejecución muestra el canal, si se ejecutó y si se acreditaron puntos. Las tres etiquetas se incluyen en el TXT. El aviso por retirar un diseño completado aparece en verde debajo del aviso de descarga.
 
 ### Novedades de 1.0.80
 
