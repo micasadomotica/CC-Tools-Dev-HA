@@ -199,7 +199,11 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
       const found = list.find(item => String(item?.id || '').toLowerCase() === intent.modelId.toLowerCase());
       if (found) {
         diagnostic.phase = 'local-save';
-        const record = await recordDesign({ modelGroupId: intent.modelId, title: String(found.groupName || found.name || intent.modelId), url: 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(found.urlAlias || intent.modelId), downloadVerified: true, downloadMethod: 'cloud-history', rewardStatus: 'unverified', previouslyDownloaded: true, indexedOnly: false }, { recovery: true });
+        const title = String(found.groupName || found.name || intent.modelId);
+        const url = 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(found.urlAlias || intent.modelId);
+        diagnostic.title ||= title;
+        diagnostic.url ||= url;
+        const record = await recordDesign({ modelGroupId: intent.modelId, title, url, downloadVerified: true, downloadMethod: 'cloud-history', rewardStatus: 'unverified', previouslyDownloaded: true, indexedOnly: false }, { recovery: true });
         // An intentional exclusion must remain excluded. Remote confirmation is
         // sufficient to close the reservation without adding it back to the library.
         if (!record?.id && record?.excluded !== true) return blocked('LOCAL_SAVE_FAILED');
@@ -234,9 +238,11 @@ export async function recoverPendingDownload(intent, { ownUserId, post = apiRead
         const model = detail.result?.groupItem;
         if (!detail.ok || model?.id !== intent.modelId || !model.urlAlias) return blocked('EXCLUSION_FAILED', detail.reason);
         url = 'https://www.crealitycloud.com/es/model-detail/' + encodeURIComponent(model.urlAlias);
+        diagnostic.title ||= model.groupName || model.name;
       }
       signal?.throwIfAborted();
-      const saved = await quarantine({ modelGroupId: intent.modelId, title: intent.title || intent.modelId, url }, 'api_download_not_in_history');
+      diagnostic.url = url;
+      const saved = await quarantine({ modelGroupId: intent.modelId, title: diagnostic.title || intent.modelId, url }, 'api_download_not_in_history');
       if (saved?.record?.modelGroupId !== intent.modelId || !saved.record.url) return blocked('EXCLUSION_FAILED');
       diagnostic.phase = 'close-reservation';
       await complete(intent);

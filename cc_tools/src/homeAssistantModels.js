@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { progressDay } from './dailyProgress.js';
+import { progressDay, taskAvailability } from './dailyProgress.js';
 import { uploadLibrary } from './uploadDesignLibrary.js';
 import { readConfig, writeConfig } from './storage.js';
 import { scheduleNextRun } from './timeWindow.js';
@@ -15,6 +15,7 @@ export function homeAssistantModels(config, state, now = new Date()) {
     && Number.isFinite(Date.parse(item.submittedAt || '')));
   delivered.sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
   const last = delivered[0];
+  const availability = taskAvailability(config, 'uploadDesigns');
   return {
     ok: true, apiVersion: 1, accountId,
     models: {
@@ -23,7 +24,9 @@ export function homeAssistantModels(config, state, now = new Date()) {
         && !['submitting', 'submitted', 'uncertain'].includes(ledger[item.modelHash]?.status)).length,
       lastModel: last ? { name: last.name, id: last.id || '', url: last.url || '' } : null,
       lastUploadAt: last?.submittedAt || '',
-      nextUploadAt: task.enabled ? task.nextRunAt || '' : '',
+      lastRunAt: task.lastRunAt || '',
+      ...availability,
+      nextUploadAt: task.enabled && availability.availableInCloud !== false ? task.nextRunAt || '' : '',
       uploadsToday: delivered.filter(item => progressDay(timezone, new Date(item.submittedAt)) === today).length,
       enabled: task.enabled === true,
       dailyLimit: task.dailyLimit ?? state.schedule.dailyLimit,

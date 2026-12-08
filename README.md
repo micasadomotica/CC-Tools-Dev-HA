@@ -2,7 +2,14 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.82**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+**Versión 1.0.83**. Actualiza el seguimiento de comentarios y descargas y amplía la API local para Home Assistant. Compatible con Creality Cloud Dev HA 1.0.8.
+
+### Novedades de 1.0.83
+
+- **Comentarios y logs.** Un comentario publicado con recompensa sin confirmar muestra «Ejecutada: Sí» y «Puntos: No verificado». Cuando Creality Cloud confirma el objetivo diario más tarde, la tarjeta actualiza el resultado y conserva la hora de la publicación.
+- **API de Home Assistant.** Los eventos incluyen canal, ejecución y puntos. La confirmación posterior del objetivo y el cierre de una descarga pendiente generan eventos propios. Las descargas identifican el diseño y el resultado de la comprobación.
+- **Disponibilidad y programación.** La API comunica cuándo se comprobó cada tarea y si sigue disponible en Creality Cloud. Si la programación queda en pausa por ausencia de la tarea, la próxima ejecución aparece vacía.
+- **Subir diseños y Ajustes.** La API distingue la última ejecución de la última subida correcta. El menú Módulos de Ajustes incorpora su icono.
 
 ### Novedades de 1.0.82
 
@@ -128,6 +135,15 @@ Comprobado por el mantenedor el **10 de noviembre de 2026**: añadir Creality Cl
 Para **HA 2026.8–2026.10**, instala la integración desde **HACS**, añadiendo el mismo repositorio como tipo **Integración**, y reinicia Home Assistant. Si ya la instalaste con HACS, Marketplace la migra al actualizar HA a 2026.11 o posterior; conserva el hub existente. Consulta la [guía oficial de Marketplace](https://www.home-assistant.io/integrations/marketplace).
 
 La integración resuelve el destino por dirección y puerto. Si conectas mediante la IP o el nombre de Home Assistant y otra app conserva también el puerto 8088, la coincidencia es ambigua aunque esté detenida: cámbiale el puerto a uno libre, por ejemplo 8089, y deja 8088 únicamente en la nueva. Durante el cambio de instalación mantén desactivado **Reinicio automático**, tanto si empiezas de cero como si migras.
+
+### Datos para automatizaciones de Home Assistant
+
+La API local conserva `apiVersion: 1`. Creality Cloud Dev HA 1.0.8 reenvía los eventos nuevos al bus de Home Assistant con el prefijo `creality_cloud_dev_`.
+
+- En `GET /api/integration/status`, cada tarea indica la preferencia del usuario en `enabled`. `availableInCloud` vale `true` si la tarea figura en el catálogo de la cuenta, `false` si se comprobó su ausencia y `null` si se desconoce. `availabilityCheckedAt` y `missingDays` indican cuándo se comprobó y cuántos días de ausencia ha registrado CC Tools (hasta dos). Una tarea ausente tiene `nextRunAt` vacío. Las subidas exponen los mismos campos en `GET /api/integration/models`, con `nextUploadAt` para su próxima ejecución.
+- En `GET /api/integration/events`, `channel` identifica el canal (`api`, `browser`, `mixed`, `unknown`). `executed` refleja la evidencia de ejecución (`yes`, `no`, `already_done`, `unconfirmed`). `points` informa de la recompensa (`yes`, `no`, `pending`, `unverified`). La pantalla de logs y su exportación utilizan los mismos criterios.
+- El evento `creality_cloud_dev_daily_goal_confirmed` indica que la sincronización observó el objetivo de comentarios completado. `dailyGoal` contiene `kind` (`text` o `image`), `done`, `valid` y `checkedAt`. Por ejemplo, un comentario puede producir primero un `task_failed` con `executed: yes` y `points: unverified`, y después una confirmación del 1/1. `originalRunId` permite enlazarlos cuando se identifica la publicación. En otro caso vale `null`. Para contar comentarios, ten en cuenta que esta confirmación solo registra una lectura de CC.
+- En descargas, `related` identifica el diseño por nombre, enlace e ID cuando están disponibles. `downloadCheck.status` distingue una comprobación pendiente (`pending`), un intento sin confirmar (`unconfirmed`), una descarga realizada (`downloaded`), una confirmada en el historial (`confirmed`) y una excluida (`excluded`). `downloadCheck.reason` aporta el resultado técnico disponible. El cierre de una reserva sin repetir la descarga genera `creality_cloud_dev_download_reconciled`.
 
 ### Creality Cloud Models
 

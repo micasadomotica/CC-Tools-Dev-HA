@@ -193,6 +193,10 @@ async function runTracedTask(taskId, source, options) {
     }
     if (result.skipped && source === 'schedule' && taskId !== 'makeNow' && !result.details?.releasedUnconfirmedPrint
       && result.details?.recovery?.reason !== 'EXCLUDED_NOT_IN_HISTORY') {
+      if (taskId === 'modelDownloads' && result.details?.recovery?.reason === 'CONFIRMED') {
+        await appendRun({ taskId, source, status, message, startedAt, scheduledFor, finishedAt: new Date().toISOString(),
+          details: result.details, screenshots: result.screenshots || [] });
+      }
       const freshConfig = await readConfig();
       updateModelBoostState(freshConfig, taskId, result);
       updateNextRunAfterExecution(freshConfig.tasks[taskId], taskId, source, result);

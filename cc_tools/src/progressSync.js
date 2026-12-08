@@ -4,7 +4,7 @@ import { withAutomationBrowser, browserManagerState } from './browserManager.js'
 import { observeCrealityPage, inspectCrealityPage } from './crealityDiagnostics.js';
 import { readIncentiveProgressBatch, readApiIncentiveProgress } from './incentiveTasks.js';
 import { readPointsSummary, readApiPointsSummary, mergePointsState } from './pointsCounter.js';
-import { REWARD_TITLES, catalogEntries, dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
+import { REWARD_TITLES, catalogEntries, dailyProgress, reconcileDailyPlans, reconcileLastComment, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
 
 import { updateTaskCatalog } from './taskCatalog.js';
 import { apiReadPost } from './apiRead.js';
@@ -131,20 +131,39 @@ async function sync(config, options) {
   }
   if (options.includePoints && !points) fresh.points = mergePointsState(fresh.points, { status: 'unavailable', updatedAt: new Date().toISOString(), error: progressError?.message || 'No se pudieron consultar los puntos.' });
   if (points) fresh.points = mergePointsState(fresh.points, points, { replaceTransactions: options.fullHistory === true && points.historyComplete === true });
+  const linkedComment = reconcileLastComment(fresh, runs, tasks);
   reconcileMakeNowCorrection(fresh, before.counters.makeNow);
   reconcileDailyPlans(fresh, runs);
-  await writeConfig(fresh);
   const after = dailyProgress(fresh, runs);
   const changes = Object.keys(after.counters).filter(key => !key.startsWith('comment') && after.counters[key] !== before.counters[key]);
   if (after.counters.comments !== before.counters.comments) changes.push('comments');
+  const commentGoals = [];
+  for (const [key, kind] of [['commentText', 'text'], ['commentImage', 'image']]) {
+    const observed = tasks[key];
+    if (!observed?.found || !Number.isInteger(observed.done) || !(observed.valid > 0) || observed.done < observed.valid ||
+        !Number.isFinite(Date.parse(observed.checkedAt)) || progressDay(fresh.timezone, new Date(observed.checkedAt)) !== after.date) continue;
+    const previousReading = previous.tasks?.[key];
+    const alreadyObserved = previousReading?.done >= observed.valid && Number.isFinite(Date.parse(previousReading.checkedAt)) &&
+      progressDay(fresh.timezone, new Date(previousReading.checkedAt)) === after.date;
+    if (linkedComment?.key !== key && (alreadyObserved || !(before.counters[key] < observed.valid))) continue;
+    commentGoals.push({ kind, done: observed.done, valid: observed.valid, checkedAt: observed.checkedAt,
+      originalRunId: linkedComment?.key === key ? linkedComment.originalRunId : null });
+  }
+  const progressDetails = { dailyProgress: Object.fromEntries(changes.map(key => [key, { done: after.counters[key], valid: after.limits[key] }])) };
+  const progressRun = { taskId: 'rewardSync', source: 'sync', status: 'success', startedAt,
+    finishedAt: new Date().toISOString(), message: 'Progreso diario sincronizado con Creality Cloud.', details: progressDetails, screenshots: [] };
+  for (const goal of commentGoals) {
+    // Persist each goal before acknowledging it, with the same ID on retry.
+    const id = ['comment-goal', fresh.crealityProfile?.userId || '', after.date, goal.kind, goal.valid].join(':');
+    await appendRun({ ...progressRun, id, details: { ...progressDetails, commentGoal: goal } });
+  }
+  await writeConfig(fresh);
   if (tasks.uploadDesigns?.found && after.counters.uploadDesigns > before.counters.uploadDesigns) {
     await sendTelegram(fresh, 'CC Tools Dev · Upload Models: ' + after.counters.uploadDesigns + '/' + after.limits.uploadDesigns + ' confirmados en el contador de Creality Cloud.').catch(error => console.error('[telegram]', error.message));
   }
-  if (changes.length) {
-    await appendRun({ taskId: 'rewardSync', source: 'sync', status: 'success', startedAt,
-      finishedAt: new Date().toISOString(), message: 'Progreso diario sincronizado con Creality Cloud.',
-      details: { dailyProgress: Object.fromEntries(changes.map(key => [key, { done: after.counters[key], valid: after.limits[key] }])) }, screenshots: [] });
-  } else if (progressError && previous.error !== progressError.message) {
+  if (!commentGoals.length && changes.length) {
+    await appendRun(progressRun);
+  } else if (!commentGoals.length && progressError && previous.error !== progressError.message) {
     await appendRun({ taskId: 'rewardSync', source: 'sync', status: 'failed', startedAt,
       finishedAt: new Date().toISOString(), message: 'No se pudo sincronizar el progreso diario: ' + progressError.message,
       details: {}, screenshots: [] });

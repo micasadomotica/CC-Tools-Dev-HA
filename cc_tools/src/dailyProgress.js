@@ -133,6 +133,41 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   return { date: today, counters, limits, remaining, observations, catalog };
 }
 
+export function reconcileLastComment(config, runs, observations) {
+  const task = config.tasks?.comments;
+  if (task?.lastStatus !== 'failed') return;
+  const run = runs.find(entry => entry.taskId === 'comments');
+  if (run?.status !== 'failed' || task.lastMessage !== run.message) return;
+  const details = run.details || {};
+  const verification = details.rewardVerification;
+  if (!['not_credited', 'unverified', 'pending'].includes(verification?.status) ||
+      !details.commented?.some(design => design.commentPublicationId) ||
+      details.failures?.some(failure => failure.category !== 'reward')) return;
+
+  const key = details.commentKind === 'image' ? 'commentImage' : 'commentText';
+  const before = verification.before;
+  const current = observations[key];
+  if (!before?.found || !current?.found || !(current.valid > 0) || current.done < current.valid ||
+      !(current.done > before.done) || before.title !== current.title ||
+      (before.taskId && current.taskId && before.taskId !== current.taskId)) return;
+  const times = [before.checkedAt, run.finishedAt, task.lastRunAt, current.checkedAt].map(Date.parse);
+  if (!times.every(Number.isFinite) || times.some((time, index) => index > 0 && time < times[index - 1]) ||
+      progressDay(config.timezone, new Date(times[0])) !== progressDay(config.timezone, new Date(times[3]))) return;
+
+  task.lastStatus = 'success';
+  task.lastMessage = `Comentario publicado. Creality Cloud confirmó después el objetivo diario (${current.done}/${current.valid}).`;
+  const ambiguous = runs.some(other => {
+    if (other === run || other.taskId !== 'comments' || other.details?.commentKind !== details.commentKind ||
+        !other.details?.commented?.some(design => design.commentPublicationId)) return false;
+    const reward = other.details.rewardVerification;
+    const finished = Date.parse(other.finishedAt);
+    return ['pending', 'not_credited', 'unverified'].includes(reward?.status) &&
+      reward.before?.done === before.done && Number.isFinite(finished) &&
+      progressDay(config.timezone, new Date(finished)) === progressDay(config.timezone, new Date(times[0]));
+  });
+  return { key, originalRunId: ambiguous ? null : run.id || null };
+}
+
 export function reconcileMakeNowCorrection(config, previousCount, now = new Date()) {
   const task = config.tasks?.makeNow;
   const observation = config.dailyProgress?.tasks?.makeNow;
@@ -213,4 +248,13 @@ export function commentRuntimeConfig(task, progress) {
 export function catalogEntries(config) {
   const catalog = config.dailyProgress?.catalog;
   return catalog?.userId && catalog.userId === String(config.crealityProfile?.userId || '') ? catalog.entries : {};
+}
+
+export function taskAvailability(config, id) {
+  const entry = catalogEntries(config)?.[id];
+  return {
+    availableInCloud: entry ? entry.limit > 0 : null,
+    availabilityCheckedAt: entry ? config.dailyProgress.catalog.checkedAt || '' : '',
+    missingDays: entry?.missingDays ?? null
+  };
 }

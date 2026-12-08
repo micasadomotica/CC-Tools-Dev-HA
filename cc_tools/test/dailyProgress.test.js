@@ -1,10 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, applyRewardResult } from '../src/dailyProgress.js';
+import { dailyProgress, reconcileDailyPlans, reconcileLastComment, reconcileMakeNowCorrection, applyRewardResult } from '../src/dailyProgress.js';
 import { mergeProgressObservations, progressSyncDue, readCheckinProgress } from '../src/progressSync.js';
 
 const now = new Date('2026-10-04T10:00:00Z');
 const date = '2026-10-04';
+
+test('el objetivo confirmado después actualiza la última publicación y conserva su hora y el historial', () => {
+  const before = { found: true, title: 'Comment on models', taskId: 'text', checkedAt: '2026-12-08T10:56:27Z', done: 0, valid: 1 };
+  const run = { taskId: 'comments', status: 'failed', message: 'Comentario publicado por API; recompensa sin confirmar.',
+    finishedAt: '2026-12-08T10:56:38.100Z', details: { commentKind: 'text', failures: [], commented: [{ commentPublicationId: 'abc' }],
+      rewardVerification: { before, status: 'not_credited' } } };
+  const task = { lastStatus: 'failed', lastMessage: run.message, lastRunAt: '2026-12-08T10:56:38.110Z' };
+  const cfg = { timezone: 'Europe/Madrid', tasks: { comments: task } };
+  const confirmed = { ...before, done: 1, checkedAt: '2026-12-08T11:02:00Z' };
+  for (const observations of [{ commentImage: confirmed }, { commentText: before }, { commentText: { ...confirmed, taskId: 'other' } },
+    { commentText: { ...confirmed, checkedAt: '2026-12-09T11:02:00Z' } }, { commentText: { ...confirmed, done: 0 } }]) {
+    reconcileLastComment(cfg, [run], observations);
+    assert.equal(task.lastStatus, 'failed');
+  }
+  for (const latest of [{ ...run, details: { ...run.details, commented: [] } }, { ...run, message: 'Error de sesión' },
+    { ...run, details: { ...run.details, failures: [{ category: 'technical' }] } }]) {
+    reconcileLastComment(cfg, [latest, run], { commentText: confirmed });
+    assert.equal(task.lastStatus, 'failed');
+  }
+  reconcileLastComment(cfg, [run], { commentText: confirmed });
+  assert.equal(task.lastStatus, 'success');
+  assert.match(task.lastMessage, /1\/1/);
+  assert.equal(task.lastRunAt, '2026-12-08T10:56:38.110Z');
+  assert.equal(run.status, 'failed');
+  assert.equal(run.details.rewardVerification.status, 'not_credited');
+});
 
 test('Add Make corrige 2/2 a 1/2 con la última lectura, aunque haya registros y puntos anteriores', () => {
   const old = { found: true, title: 'Add Make', done: 2, valid: 2, checkedAt: '2026-10-04T08:00:00Z' };

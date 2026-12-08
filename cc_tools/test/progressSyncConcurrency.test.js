@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { assertMigrationReviewed } from '../src/migrationReview.js';
 import { normalizeCaughtError } from '../src/crealityDiagnostics.js';
-import { reconcileMakeNowCorrection } from '../src/dailyProgress.js';
+import { reconcileLastComment, reconcileMakeNowCorrection } from '../src/dailyProgress.js';
 import { withBrowserTrace } from '../src/browserTrace.js';
 
 const source = name => fs.readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')
@@ -38,7 +38,7 @@ function harness() {
     observeCrealityPage:()=>({stop(){}}), readIncentiveProgressBatch:async()=>({}),
     REWARD_TITLES:{}, readPointsSummary:async()=>({status:'current'}),
     mergePointsState:(_previous,incoming)=>incoming,
-    dailyProgress:()=>({counters:{},limits:{}}), reconcileDailyPlans:()=>false, reconcileMakeNowCorrection,
+    dailyProgress:()=>({counters:{},limits:{}}), reconcileDailyPlans:()=>false, reconcileLastComment, reconcileMakeNowCorrection,
     cleanupOldScreenshots:async()=>{}, abortAutomationBrowser:async()=>{},
     executeFixture:async()=> {
       assert.equal(state.browserActive,false,'task must wait until the sync releases its browser');
@@ -157,6 +157,38 @@ test('la sincronización usa API sin Chromium y conserva las observaciones anter
   assert.equal(result.ok,true);assert.equal(h.state.launches,0);
   assert.equal(h.config.dailyProgress.tasks.creality.done,1);
   assert.equal(h.config.dailyProgress.tasks.makeNow.done,1);
+});
+
+test('dos sincronizaciones de un comentario confirmado tarde solo generan un aviso enlazado', async () => {
+  const { dailyProgress, catalogEntries, progressDay } = await import('../src/dailyProgress.js');
+  const { buildHomeAssistantEvents } = await import('../src/homeAssistantApi.js');
+  const h = harness();
+  const before = { title: 'Comment on models', found: true, done: 0, valid: 1, checkedAt: '2026-12-08T10:56:27Z' };
+  const observed = { ...before, done: 1, checkedAt: '2026-12-08T11:02:00Z' };
+  const run = { id: 'publicado', taskId: 'comments', status: 'failed', message: 'Publicado', finishedAt: '2026-12-08T10:56:38Z',
+    details: { commentKind: 'text', commented: [{ commentPublicationId: 'abc' }], rewardVerification: { before, status: 'not_credited' } } };
+  h.config.crealityProfile = { userId: 'cuenta' };
+  h.config.tasks.comments = { lastStatus: 'failed', lastMessage: run.message, lastRunAt: run.finishedAt };
+  h.config.dailyProgress.tasks = { commentText: before };
+  h.state.runs.push(run);
+  Object.assign(h.context, { REWARD_TITLES: { commentText: before.title }, catalogEntries, progressDay,
+    dailyProgress: (cfg, runs) => dailyProgress(cfg, runs, new Date(observed.checkedAt)),
+    readRuns: async () => h.state.runs,
+    readApiIncentiveProgress: async () => ({ [before.title]: observed }),
+    apiReadPost: async () => ({ ok: true, result: { hasDid: true } }),
+    withAutomationBrowser: async () => {} });
+  for (let i = 0; i < 2; i++) await h.context.synchronizeDailyProgress({ force: true, includePoints: false });
+  const events = buildHomeAssistantEvents(h.state.runs);
+  assert.deepEqual(events.map(event => event.type), ['task_failed', 'daily_goal_confirmed']);
+  assert.equal(events[1].originalRunId, run.id);
+  assert.equal(h.config.tasks.comments.lastRunAt, run.finishedAt);
+  h.state.runs.length = 0;
+  h.config.dailyProgress.tasks.commentText = before;
+  for (let i = 0; i < 2; i++) await h.context.synchronizeDailyProgress({ force: true, includePoints: false });
+  const [unlinked] = buildHomeAssistantEvents(h.state.runs);
+  assert.equal(h.state.runs.length, 1);
+  assert.equal(unlinked.originalRunId, null);
+  assert.equal(unlinked.points, 'unverified');
 });
 test('el programador actualiza puntos antes y después sin cambiar el resultado de la tarea',async()=>{
   const h=harness();const calls=[];

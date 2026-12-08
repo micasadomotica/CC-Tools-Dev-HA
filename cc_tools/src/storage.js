@@ -338,6 +338,7 @@ export async function appendRun(run) {
   const loggedRun = withoutCookieDiagnostics(run);
   return enqueue('runs', async () => {
     const runs = await readJsonArray(LOGS_PATH);
+    if (loggedRun.id && runs.some(existing => existing.id === loggedRun.id)) return;
     runs.unshift({
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
