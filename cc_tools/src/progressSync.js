@@ -98,7 +98,7 @@ async function sync(config, options) {
           const inspectCatalog = hasAccount && session?.confirmAuthenticated &&
             String(session.userId) === String(config.crealityProfile.userId) && (auditDue || needsMakeNow || !apiRecords);
           const records = !apiRecords || needsMakeNow || inspectCatalog
-            ? await readIncentiveProgressBatch(page, observer, inspectCatalog || !apiRecords ? titles : [REWARD_TITLES.makeNow],
+            ? await readIncentiveProgressBatch(page, observer, inspectCatalog ? Object.values(REWARD_TITLES) : !apiRecords ? titles : [REWARD_TITLES.makeNow],
               inspectCatalog ? { onCatalog: visible => { visibleCatalog = visible; } } : {}) : {};
           for (const [key, title] of Object.entries(REWARD_TITLES)) if (records[title]) tasks[key] = records[title];
         } catch (error) { progressError = error; }

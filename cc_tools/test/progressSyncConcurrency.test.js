@@ -177,8 +177,10 @@ test('la comprobación forzada actualiza el catálogo aunque la sincronización 
     readCheckinProgress:async()=>null});
   let available=false;
   h.context.readIncentiveProgressBatch=async(page,observer,titles,{onCatalog})=>{
+    assert.ok(titles.includes('Add Make'));
     const visible={'Download Models':{title:'Download Models',found:true,done:0,valid:3,checkedAt:new Date().toISOString()}};
     if(available)visible['Comment on models']={...visible['Download Models'],title:'Comment on models',valid:1};
+    if(available)visible['Add Make']={...visible['Download Models'],title:'Add Make',valid:2};
     onCatalog(visible);return visible;
   };
   const check=()=>h.context.synchronizeDailyProgress({force:true,requireCatalog:true,includePoints:false});
@@ -190,4 +192,5 @@ test('la comprobación forzada actualiza el catálogo aunque la sincronización 
   assert.equal((await check()).catalogChecked,true);
   assert.equal(catalogEntries(h.config).comments.missingDays,0);
   assert.equal(catalogEntries(h.config).comments.limit,1);
+  assert.equal(catalogEntries(h.config).rateMake.limit,2);
 });

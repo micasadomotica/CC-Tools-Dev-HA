@@ -1597,6 +1597,7 @@ if (!shutdown.isStopping()) {
 function sanitizeConfig(config) {
   return {
     ...config,
+    rateProfileAvailable: RATE_PROFILE_ENABLED,
     telegram: {
       ...config.telegram,
       botToken: mask(config.telegram.botToken)

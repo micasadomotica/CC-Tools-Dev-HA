@@ -1533,6 +1533,7 @@ $('#check-daily-modules').addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = $('#module-check-status');
   button.disabled = true;
+  $('#hide-unavailable-modules').disabled = true;
   status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
   try {
     const result = await api('/api/progress/check-modules', { method: 'POST' });
@@ -1541,18 +1542,19 @@ $('#check-daily-modules').addEventListener('click', async event => {
       : result.message || 'No se pudo completar la comprobación.';
   } catch {
     status.textContent = 'No se pudo actualizar la lista de módulos.';
-  } finally { button.disabled = false; }
+  } finally { button.disabled = false; $('#hide-unavailable-modules').disabled = false; }
 });
 
 $('#hide-unavailable-modules').addEventListener('change', async event => {
   const checkbox = event.currentTarget;
   checkbox.disabled = true;
+  $('#check-daily-modules').disabled = true;
   try {
     await saveConfig({ hideUnavailableModules: checkbox.checked });
   } catch {
     checkbox.checked = state.config?.hideUnavailableModules !== false;
     toast('No se pudo guardar la preferencia de módulos.');
-  } finally { checkbox.disabled = false; }
+  } finally { checkbox.disabled = false; $('#check-daily-modules').disabled = false; }
 });
 
 async function saveConfig(options = {}) {
@@ -3388,7 +3390,8 @@ function render() {
     renderRateMakeComments();
   }
   fields.rateMakeEnabled.checked = rateMake.enabled === true;
-  fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
+  fields.rateMakeEnabled.disabled = !state.config.rateProfileAvailable || (!rateMakeSelectedPrinter() && !rateMake.enabled);
+  $('#open-ratemake-config').disabled = !state.config.rateProfileAvailable;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId && !['-1', '0', 'null', 'undefined'].includes(String(item.projectId)));
@@ -4311,27 +4314,30 @@ function renderDailyCounters() {
   const badges = { finishPrint: fields.finishPrintDailyBadge, modelDownloads: fields.modelsDailyBadge,
     comments: fields.commentsDailyBadge, modelBoosts: fields.boostsDailyBadge, modelLikes: fields.likesDailyBadge,
     modelCollections: fields.collectionsDailyBadge, makeNow: fields.makeNowDailyBadge,
-    uploadDesigns: fields.uploadsDailyBadge };
+    uploadDesigns: fields.uploadsDailyBadge, rateMake: fields.rateMakeDailyBadge };
   for (const [id, badge] of Object.entries(badges)) {
     const card = badge?.closest?.('.tool-card');
     if (!card) continue;
     const entry = entries[id];
-    card.hidden = state.config.hideUnavailableModules !== false && entry?.missingDays >= 2;
+    const suspended = id === 'rateMake' && state.config.rateProfileAvailable !== true;
+    const paused = suspended || entry?.missingDays > 0;
+    card.hidden = state.config.hideUnavailableModules !== false && (entry?.missingDays >= 2 || (suspended && !entry));
     let notice = card.querySelector('.cc-task-unavailable');
-    if (entry?.missingDays && !card.hidden) {
+    if (paused && !card.hidden) {
       if (!notice) {
         notice = document.createElement('span');
         notice.className = 'cc-task-unavailable';
-        notice.textContent = 'Programación desactivada: tarea no disponible en CC';
         card.querySelector('.tool-card-content').append(notice);
       }
+      notice.textContent = entry?.missingDays ? 'Programación desactivada: tarea no disponible en CC'
+        : entry ? 'Tarea disponible en CC. Valoración de perfiles deshabilitada en CC Tools Dev.'
+        : 'Valoración de perfiles deshabilitada en CC Tools Dev. Disponibilidad en CC sin comprobar.';
     } else notice?.remove();
-    if (!entry) continue;
-    if (entry.missingDays) {
+    if (paused) {
       badge.textContent = 'En pausa';
       badge.classList.remove('is-complete');
-      badge.title = 'La tarea no aparece hoy en Creality Cloud. Programación en pausa.';
-    } else {
+      badge.title = notice?.textContent || 'Programación en pausa.';
+    } else if (entry) {
       renderDailyBadge(badge, state.dailyCounters[id], entry.limit);
       badge.title = 'Progreso diario en Creality Cloud';
     }
@@ -5011,7 +5017,7 @@ function renderRateMakePrinter(rateMake = {}) {
   fields.rateMakePrinter.value = selected?.id || '';
   fields.rateMakePrinter.disabled = printers.length === 0;
   fields.rateMakePrinterWarning.hidden = printers.length > 0;
-  fields.rateMakeCardWarning.hidden = printers.length > 0;
+  fields.rateMakeCardWarning.hidden = !state.config.rateProfileAvailable || printers.length > 0;
 }
 
 // Print profile («Configuración de impresión») of the design. Mirrors
