@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.82 — Módulos deshabilitados y limpieza manual de diseños
+
+- **Ajustes → Módulos.** Al desmarcar «Ocultar módulos tras dos días sin tarea en CC», el menú muestra de inmediato los módulos deshabilitados, incluido «Valorar perfil impresión». «Comprobar tareas ahora» actualiza el aviso según las tareas de la cuenta. La valoración sigue en pausa.
+- **Diseños → Aplicar ahora.** Con el borrado automático activado, el botón revisa toda la lista usando el alcance guardado. Muestra cuántos diseños completados se retirarán y pide confirmación. «Solo el resto de diseños» protege a los autores favoritos. Al terminar, la lista se actualiza y muestra el número de diseños retirados.
+
 ## 1.0.81 — Tareas diarias, recuperación y diseños descargados
 
 - **Tareas diarias.** Los objetivos se ajustan a los cupos de la cuenta en Creality Cloud. Cuando una tarea desaparece, su programación se pausa. Tras dos días consecutivos de ausencia, el módulo se oculta por defecto. En **Ajustes → Módulos** puedes mostrarlo o pulsar **Comprobar tareas ahora** para recuperar una tarea que haya vuelto.
