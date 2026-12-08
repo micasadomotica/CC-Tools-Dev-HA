@@ -1820,6 +1820,12 @@ async function refreshLiveCounters() {
   state.config.dailyProgress = result.config?.dailyProgress || state.config.dailyProgress;
   state.config.crealityFavorites = result.config?.crealityFavorites || state.config.crealityFavorites || [];
   state.config.crealitySession = result.config?.crealitySession || state.config.crealitySession || {};
+  const comments = result.config?.tasks?.comments;
+  if (comments) {
+    const { lastStatus, lastRunAt, lastMessage } = comments;
+    Object.assign(state.config.tasks.comments, { lastStatus, lastRunAt, lastMessage });
+    renderLastExecution(fields.commentsLastRun, comments);
+  }
   renderNextExecutions();
   renderDailyCounters();
   renderFavoriteProfiles(state.config.crealityFavorites);
@@ -4251,12 +4257,22 @@ function runIndicators(run) {
   else if (confirmed) executed = 'Sí';
   else if (run.status === 'skipped' || details.emptyLibrary) executed = 'No';
 
-  const statuses = [details.rewardVerification?.status, ...[...downloaded, ...acted, ...items('commented'), ...items('attemptedDownloads')]
-    .map(item => item?.rewardStatus || item?.rewardVerification?.status)];
+  const statuses = [details.rewardVerification?.status];
+  if (run.taskId === 'modelDownloads') {
+    // A batch can include earlier credited downloads before the last attempt.
+    for (const item of [...downloaded, ...items('attemptedDownloads')]) {
+      statuses.push(item?.rewardVerification?.status || item?.rewardStatus);
+    }
+  } else if (!details.rewardVerification?.status) {
+    // A saved design's generic rewardStatus belongs to its download.
+    if (run.taskId === 'comments' && details.pointsAwarded > 0) statuses.push('credited');
+    const rewardField = { modelLikes: 'likeRewardStatus', modelCollections: 'collectionRewardStatus' }[run.taskId];
+    if (rewardField) for (const item of acted) statuses.push(item?.[rewardField]);
+  }
   let points = 'No verificado';
   if (statuses.includes('credited')) points = 'Sí';
   else if (statuses.includes('pending') && details.rewardPending !== false) points = 'Pendiente';
-  else if (statuses.includes('not_credited')) points = 'No';
+  else if (statuses.includes('not_credited') && !(run.taskId === 'comments' && confirmed)) points = 'No';
 
   const tone = value => ({ 'Sí': 'is-positive', No: 'is-negative', Pendiente: 'is-pending' })[value] || '';
   return [

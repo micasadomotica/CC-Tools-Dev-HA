@@ -4,7 +4,7 @@ import { withAutomationBrowser, browserManagerState } from './browserManager.js'
 import { observeCrealityPage, inspectCrealityPage } from './crealityDiagnostics.js';
 import { readIncentiveProgressBatch, readApiIncentiveProgress } from './incentiveTasks.js';
 import { readPointsSummary, readApiPointsSummary, mergePointsState } from './pointsCounter.js';
-import { REWARD_TITLES, catalogEntries, dailyProgress, reconcileDailyPlans, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
+import { REWARD_TITLES, catalogEntries, dailyProgress, reconcileDailyPlans, reconcileLastComment, reconcileMakeNowCorrection, progressDay } from './dailyProgress.js';
 
 import { updateTaskCatalog } from './taskCatalog.js';
 import { apiReadPost } from './apiRead.js';
@@ -131,6 +131,7 @@ async function sync(config, options) {
   }
   if (options.includePoints && !points) fresh.points = mergePointsState(fresh.points, { status: 'unavailable', updatedAt: new Date().toISOString(), error: progressError?.message || 'No se pudieron consultar los puntos.' });
   if (points) fresh.points = mergePointsState(fresh.points, points, { replaceTransactions: options.fullHistory === true && points.historyComplete === true });
+  reconcileLastComment(fresh, runs, tasks);
   reconcileMakeNowCorrection(fresh, before.counters.makeNow);
   reconcileDailyPlans(fresh, runs);
   await writeConfig(fresh);

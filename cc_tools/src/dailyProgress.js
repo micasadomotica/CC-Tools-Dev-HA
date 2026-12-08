@@ -133,6 +133,31 @@ export function dailyProgress(config, runs = [], now = new Date()) {
   return { date: today, counters, limits, remaining, observations, catalog };
 }
 
+export function reconcileLastComment(config, runs, observations) {
+  const task = config.tasks?.comments;
+  if (task?.lastStatus !== 'failed') return;
+  const run = runs.find(entry => entry.taskId === 'comments');
+  if (run?.status !== 'failed' || task.lastMessage !== run.message) return;
+  const details = run.details || {};
+  const verification = details.rewardVerification;
+  if (!['not_credited', 'unverified', 'pending'].includes(verification?.status) ||
+      !details.commented?.some(design => design.commentPublicationId) ||
+      details.failures?.some(failure => failure.category !== 'reward')) return;
+
+  const key = details.commentKind === 'image' ? 'commentImage' : 'commentText';
+  const before = verification.before;
+  const current = observations[key];
+  if (!before?.found || !current?.found || !(current.valid > 0) || current.done < current.valid ||
+      !(current.done > before.done) || before.title !== current.title ||
+      (before.taskId && current.taskId && before.taskId !== current.taskId)) return;
+  const times = [before.checkedAt, run.finishedAt, task.lastRunAt, current.checkedAt].map(Date.parse);
+  if (!times.every(Number.isFinite) || times.some((time, index) => index > 0 && time < times[index - 1]) ||
+      progressDay(config.timezone, new Date(times[0])) !== progressDay(config.timezone, new Date(times[3]))) return;
+
+  task.lastStatus = 'success';
+  task.lastMessage = `Comentario publicado. Creality Cloud confirmó después el objetivo diario (${current.done}/${current.valid}).`;
+}
+
 export function reconcileMakeNowCorrection(config, previousCount, now = new Date()) {
   const task = config.tasks?.makeNow;
   const observation = config.dailyProgress?.tasks?.makeNow;

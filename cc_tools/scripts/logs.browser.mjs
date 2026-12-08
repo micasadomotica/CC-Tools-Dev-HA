@@ -26,10 +26,14 @@ before(async () => {
   }], discardedEvents: 0 }));
   const examples = {
     21: { status: 'skipped' },
-    22: { status: 'failed', details: { execution: { channel: 'api' }, commented: [{}], rewardVerification: { status: 'not_credited' } } },
+    22: { taskId: 'comments', status: 'failed', details: { execution: { channel: 'api' },
+      commented: [{ rewardStatus: 'credited', rewardVerification: { status: 'not_credited' } }],
+      rewardVerification: { status: 'not_credited', before: { done: 0, valid: 1 }, after: { done: 0, valid: 1 } } } },
     23: { details: { execution: { channel: 'browser', label: 'Chromium (respaldo)' }, project: { status: 'created' }, rewardVerification: { status: 'pending' } } },
-    24: { details: { execution: { channel: 'mixed' }, downloaded: [{ rewardStatus: 'credited' }] } },
-    25: { details: { checkin: { status: 'already_done' } } }
+    24: { taskId: 'modelDownloads', details: { execution: { channel: 'mixed' }, downloaded: [{ rewardStatus: 'credited' }] } },
+    25: { details: { checkin: { status: 'already_done' } } },
+    26: { taskId: 'modelBoosts', details: { execution: { channel: 'api' }, acted: [{ rewardStatus: 'credited' }], rewardVerification: { status: 'lottery_completed' } } },
+    27: { taskId: 'modelLikes', details: { execution: { channel: 'api' }, acted: [{}], rewardVerification: { status: 'credited' } } }
   };
   await fs.writeFile(path.join(dataDir, 'runs.json'), JSON.stringify(Array.from({ length: 45 }, (_, index) => ({
     id: 'log-' + index, taskId: 'makeNow', status: 'success', source: 'manual',
@@ -150,10 +154,12 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     const indicators = id => page.locator(`[data-run-id="log-${id}"] .run-indicators span`).allTextContents();
     assert.deepEqual(await indicators(20), ['Canal: Desconocido', 'Ejecutada: No confirmado', 'Puntos: No verificado']);
     assert.deepEqual(await indicators(21), ['Canal: Desconocido', 'Ejecutada: No', 'Puntos: No verificado']);
-    assert.deepEqual(await indicators(22), ['Canal: API', 'Ejecutada: Sí', 'Puntos: No']);
+    assert.deepEqual(await indicators(22), ['Canal: API', 'Ejecutada: Sí', 'Puntos: No verificado']);
     assert.deepEqual(await indicators(23), ['Canal: Chromium (respaldo)', 'Ejecutada: Sí', 'Puntos: Pendiente']);
     assert.deepEqual(await indicators(24), ['Canal: API + Chromium', 'Ejecutada: Sí', 'Puntos: Sí']);
     assert.deepEqual(await indicators(25), ['Canal: Desconocido', 'Ejecutada: Ya realizada', 'Puntos: No verificado']);
+    assert.deepEqual(await indicators(26), ['Canal: API', 'Ejecutada: Sí', 'Puntos: No verificado']);
+    assert.deepEqual(await indicators(27), ['Canal: API', 'Ejecutada: Sí', 'Puntos: Sí']);
     assert.equal(await page.locator('#runs .cookie-diagnostics').count(), 0);
     const chromiumActivity = page.locator('.browser-lifecycle-diagnostics');
     await chromiumActivity.locator('summary').click();
@@ -167,7 +173,7 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     const download = await downloaded;
     const content = await fs.readFile(await download.path(), 'utf8');
     assert.match(content, /Página: 2 de 3/); assert.match(content, /Registro 20/);
-    assert.match(content, /Canal: API · Ejecutada: Sí · Puntos: No/);
+    assert.match(content, /Canal: API · Ejecutada: Sí · Puntos: No verificado\s+Registro 22/);
     assert.doesNotMatch(content, /Registro 0\n/);
     assert.doesNotMatch(content, /cookieDiagnostics/);
     assert.doesNotMatch(content, /cf_clearance/);
@@ -366,6 +372,37 @@ test('limpieza con confirmación recalcula estadísticas sin borrar el historial
   await page.waitForFunction(()=>!document.querySelector('#clear-logs-all').disabled);
   assert.equal((await(await fetch(baseUrl+'/api/runs')).json()).total,0);
  } finally {await page.close();}
+});
+
+test('la tarjeta de comentarios refresca la última ejecución al llegar el 1/1 sin recargar', async () => {
+  const page = await browser.newPage();
+  const status = await (await fetch(baseUrl + '/api/status')).json();
+  status.config.setup.assistantCompleted = true;
+  const comments = status.config.tasks.comments;
+  comments.lastRunAt = '2026-12-08T10:56:38Z';
+  comments.lastStatus = 'failed';
+  status.dailyLimits.comments = 1;
+  status.dailyCounters.comments = 0;
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  try {
+    await page.route('**/*', route => route.request().url().startsWith(baseUrl) ? route.continue() : route.abort());
+    await page.route('**/api/status*', route => route.fulfill({ json: status }));
+    await page.route('**/api/progress/refresh*', async route => {
+      await waiting;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.goto(baseUrl);
+    const last = page.locator('#comments-last-run');
+    await page.waitForSelector('#comments-last-run.is-error', { state: 'attached' });
+    const originalTime = await last.textContent();
+    comments.lastStatus = 'success';
+    status.dailyCounters.comments = 1;
+    release();
+    await page.waitForSelector('#comments-last-run.is-success', { state: 'attached' });
+    assert.equal(await last.textContent(), originalTime);
+    assert.equal(await page.locator('#comments-daily-badge').textContent(), '1/1');
+  } finally { release(); await page.close(); }
 });
 
 test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al comprobar ahora', async()=>{
