@@ -3613,7 +3613,9 @@ textarea {
   font-weight: 600;
 }
 
-.notification-check-list .check-option:nth-child(even) input[type="checkbox"] {
+.notification-check-list .check-option { grid-column: 1; }
+.notification-check-list .notification-error { grid-column: 2; }
+.notification-check-list .notification-error input[type="checkbox"] {
   accent-color: var(--bad);
 }
 
@@ -3624,10 +3626,6 @@ textarea {
 
 .notification-check-list .notification-master-option span {
   font-weight: 800;
-}
-
-.notification-option-placeholder {
-  min-height: 24px;
 }
 
 .check-option {
@@ -3752,7 +3750,15 @@ textarea {
   display: block;
 }
 
-.run > div > strong {
+.run-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.run-header strong {
   font-size: 0.88rem;
 }
 
@@ -3766,6 +3772,23 @@ textarea {
   white-space: pre-wrap;
   margin: 7px 0 0;
 }
+
+.run-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.run-indicators span {
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+}
+
+.run-indicators .is-positive { border-color: var(--ok); }
+.run-indicators .is-pending { border-color: var(--warn); }
+.run-indicators .is-negative { border-color: var(--bad); }
 
 .run-details {
   display: grid;
@@ -4124,8 +4147,8 @@ textarea {
 .designs-table th:nth-child(6) { width: 86px; }
 .designs-table th:nth-child(7) { width: 100px; }
 .designs-table th:nth-child(8) { width: 64px; }
-.designs-table th:nth-child(9) { width: 54px; text-align: center; }
-.designs-table td:nth-child(9) { text-align: center; }
+.designs-table .design-profile-column { width: 54px; text-align: center; }
+[data-design-profiles][hidden] { display: none !important; }
 .designs-table .design-delete-column { width: 50px; text-align: center; }
 
 .designs-table th:nth-child(2),
@@ -4743,9 +4766,7 @@ textarea {
     grid-template-columns: 1fr;
   }
 
-  .notification-option-placeholder {
-    display: none;
-  }
+  .notification-check-list .check-option { grid-column: auto; }
 
   #tab-notifications .telegram-credentials-grid {
     grid-template-columns: 1fr;
@@ -5022,3 +5043,15 @@ textarea {
 
 /* Suspended controls remain mounted to preserve saved preferences. */
 [data-retired-feature] { display: none !important; }
+
+.tool-card[hidden] { display: none; }
+
+.cc-task-unavailable {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 7px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: .75rem;
+}

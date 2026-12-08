@@ -54,3 +54,20 @@ test('issue 37: lee las tareas después de una redirección de idioma de /es/ a 
   assert.equal(result.done,0);
   assert.equal(result.completed,false);
 },true,true));
+
+test('el catálogo diario usa los objetivos visibles y rechaza tarjetas incompletas',async()=>withPage(async page=>{
+  const { readDailyTaskCards } = await import('../src/incentiveTasks.js');
+  const titles=['Comment on models','Image comments','Use MakeNow'];
+  await page.goto(INCENTIVE_POINTS_URL);
+  const imageCard=page.locator('.task-item').filter({hasText:'Image comments'});
+  await imageCard.evaluate(el=>el.remove());
+  const catalog=await readDailyTaskCards(page,titles);
+  assert.equal(catalog['Image comments'],undefined);
+  assert.equal(catalog['Comment on models'].valid,1);
+  assert.equal(catalog['Use MakeNow'].done,0);
+  await page.locator('.vaild-times').first().evaluate(el=>el.textContent='');
+  assert.equal(await readDailyTaskCards(page,titles),null);
+  await page.setContent('<section><h2>Tareas diarias</h2></section><section><h2>Otras tareas</h2>' +
+    '<div class="task-item"><h5 class="task-item-title">Use MakeNow</h5><span class="done-times">0</span><span class="valid-times">1</span></div></section>');
+  assert.equal(await readDailyTaskCards(page,titles),null);
+}));

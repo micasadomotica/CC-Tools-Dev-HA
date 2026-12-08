@@ -29,6 +29,7 @@ export async function runUploadDesigns(task = {}, options = {}, deps = {}) {
   const day = progressDay(task.timezone);
   const source = options.source || 'manual';
   const selection = await library.candidates({ account, source, day, limit: source === 'manual' ? 5 : task.dailyLimit, selected: options.selected });
+  if (source === 'schedule' && Number.isInteger(options.remainingReward)) selection.items = selection.items.slice(0, options.remainingReward);
   if (!selection.items.length) return { success: true, message: selection.used >= Math.min(5, source === 'manual' ? 5 : task.dailyLimit) ? 'Ya se han enviado los diseños previstos para hoy.' : 'No hay nuevos diseños para subir.', details: { uploaded: [], emptyLibrary: true } };
   const uploaded = [], failures = [], screenshots = [], projectUploads = [];
   let before;
@@ -88,5 +89,6 @@ export async function runUploadDesigns(task = {}, options = {}, deps = {}) {
   const projectNote = (sentProjects ? ` Proyectos: ${sentProjects} en la Galería.` : '') +
     (failedProjects.length ? ` No se pudo subir a Proyectos ${failedProjects[0].name}: ${failedProjects[0].message}` : '');
   return { success: failures.length === 0, message: message + projectNote, screenshots, details: { uploaded, failures, missing, projectUploads,
+    execution: { channel: 'browser', label: 'Chromium' },
     rewardVerification: { status: 'pending', before }, rewardPending: uploaded.length > 0 } };
 }

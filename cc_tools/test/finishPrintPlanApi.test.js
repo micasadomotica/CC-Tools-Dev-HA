@@ -63,6 +63,15 @@ test('the real server reprograms from account rewards, preserving G-code despite
     const retiredRating = await fetch(baseUrl + '/api/tasks/ratemake/run', { method: 'POST' });
     assert.equal(retiredRating.status, 409);
     assert.equal((await retiredRating.json()).error, 'RATE_PROFILE_DISABLED');
+    for (const [endpoint, method] of [['pending', 'GET'], ['check', 'POST']]) {
+      const result = await fetch(baseUrl + '/api/designs/print-profiles/' + endpoint, { method });
+      assert.equal(result.status, 409);
+      assert.equal((await result.json()).error, 'RATE_PROFILE_DISABLED');
+    }
+    const list = await fetch(baseUrl + '/api/designs?profile=mine&boost=yes').then(r => r.json());
+    assert.equal(list.printProfilesEnabled, false);
+    assert.equal(list.filters.profile, 'all');
+    assert.equal(list.filters.boost, 'yes');
     const beforeRating = await fetch(baseUrl + '/api/status').then(r => r.json());
     const ratingChange = await fetch(baseUrl + '/api/config', { method: 'PATCH',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({

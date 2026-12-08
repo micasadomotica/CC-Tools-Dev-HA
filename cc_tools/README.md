@@ -2,7 +2,15 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.80**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+**Versión 1.0.81**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+
+### Novedades de 1.0.81
+
+- **Tareas diarias.** Los objetivos se ajustan a los cupos de la cuenta en Creality Cloud. Cuando una tarea desaparece, su programación se pausa. Tras dos días consecutivos de ausencia, el módulo se oculta por defecto. En **Ajustes → Módulos** puedes mostrarlo o pulsar **Comprobar tareas ahora** para recuperar una tarea que haya vuelto.
+- **Descubrir diseños.** El aviso identifica el diseño pendiente. Si el historial completo de la cuenta confirma que está ausente, se guarda la exclusión y se cierra el pendiente. La siguiente ejecución puede buscar otro diseño. Si el historial está incompleto, la reserva se conserva.
+- **Enviar una impresión.** Tras dos comprobaciones sin confirmación se libera la reserva local de esa impresora. El siguiente envío de G-code queda disponible. Liberar la reserva no cancela un trabajo en la impresora.
+- **Modelos descargados.** Mientras la valoración de perfiles esté suspendida, se ocultan el botón, el filtro y la columna Perfil, y se omite la consulta de valoraciones. Con el borrado automático activado, la próxima limpieza puede retirar diseños antiguos con Me gusta, Colección, Comentario y al menos un Boost. Se respeta el alcance «Solo el resto de diseños» para proteger a los autores favoritos.
+- **Logs y Telegram.** Cada ejecución muestra el canal, si se ejecutó y si se acreditaron puntos. Las tres etiquetas se incluyen en el TXT. El aviso por retirar un diseño completado aparece en verde debajo del aviso de descarga.
 
 ### Novedades de 1.0.80
 
@@ -162,11 +170,11 @@ La recompensa se verifica en la tarjeta de tareas de Creality Cloud. Crear un pr
 
 ## Diseños descargados
 
-Desde 1.0.74, la columna **Perfil** muestra una estrella vacía, media o llena según cuántos perfiles del diseño tienen valoraciones. Se vuelve verde si has valorado alguno y aparece atenuada si no hay perfiles o todavía no se han comprobado. Al pasar el ratón puedes ver los perfiles, su compatibilidad con la impresora elegida y cuáles has valorado.
+Los diseños de autores favoritos aparecen juntos encima del resto. La búsqueda y los filtros se aplican a ambos grupos.
 
-Los perfiles se consultan al descargar cada diseño. Para los diseños anteriores, pulsa **Comprobar perfiles**: revisa 20 por vez. Los diseños de autores favoritos aparecen arriba, en un recuadro sin paginación; la búsqueda y los filtros se aplican también a ellos.
+Mientras **Valorar perfil impresión** esté deshabilitado, la página oculta la columna y el filtro **Perfil**, además del botón **Comprobar perfiles**. Descubrir diseños omite la consulta de valoraciones y conserva los datos de perfil que ya tenga el diseño.
 
-La app retira de la lista los diseños con Me gusta, Colección, Comentario y Boost completados cuando también se ha completado la parte de Perfil, y los excluye de futuras descargas. Conserva los diseños sin comprobar, los que aún tienen un perfil compatible sin valorar y los que tienen perfiles mientras no hayas elegido una impresora de nueva generación. Un diseño comprobado sin perfiles puede retirarse cuando complete las demás acciones.
+Para el borrado automático, un diseño descargado está completo cuando tiene Me gusta, Colección, Comentario y al menos un Boost. La siguiente limpieza puede retirar diseños anteriores que ya cumplan estas condiciones, aunque tengan perfiles pendientes. Al retirar un diseño, la app lo excluye de futuras descargas.
 
 Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
 

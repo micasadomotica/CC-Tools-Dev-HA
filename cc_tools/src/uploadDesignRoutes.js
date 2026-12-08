@@ -16,11 +16,13 @@ export function uploadDesignRoutes(library = uploadLibrary, services = {}) {
   async function view(state) {
     const config = await read(), task = config.tasks.uploadDesigns;
     const ledger = state.ledger?.[config.crealityProfile?.userId] || {};
+    const progress = dailyProgress(config);
     return { ...state, ledger: undefined, schedule: { ...state.schedule, enabled: task?.enabled === true, cleanupEnabled: task?.cleanupEnabled === true,
       projectUploadCancelled: task?.projectUploadCancelled === true },
       nextRunAt: task?.nextRunAt || '', lastRunAt: task?.lastRunAt || '',
       lastStatus: task?.lastStatus || '', timezone: config.timezone,
-      rewardCount: dailyProgress(config).counters.uploadDesigns || 0,
+      rewardCount: progress.counters.uploadDesigns || 0,
+      rewardAvailability: progress.catalog.uploadDesigns,
       inventory: state.inventory.map(item => ({ ...item, delivery: ledger[item.modelHash],
         available: item.valid && !['submitting', 'submitted', 'uncertain'].includes(ledger[item.modelHash]?.status) })) };
   }

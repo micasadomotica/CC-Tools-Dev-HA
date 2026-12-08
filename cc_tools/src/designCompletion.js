@@ -1,5 +1,5 @@
 // A downloaded design is "completed" when every column of the designs table is green:
-// like, collection, comment, at least one boost and its print profile. For the profile:
+// like, collection, comment and at least one boost. While rating is available:
 // - a design without print profiles counts as completed (nothing to rate);
 // - a design never checked does not (it may have a profile to rate);
 // - with no gen2 printer configured for «Valorar perfil impresión» (empty
@@ -10,6 +10,7 @@
 //   «Valorar perfil impresión» are never thrown away.
 // Completed designs are removed from the list and excluded, so discovery does not
 // download them again.
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { profileRatedByMe, profileSupportsAnyPrinter } from './modelPrintProfiles.js';
 import { rateProfileInternalNames } from './rateProfilePrinter.js';
 
@@ -19,7 +20,7 @@ export function designCleanupSettings(config = {}) {
 
 export function designCleanupPredicate(config = {}) {
   const settings = designCleanupSettings(config);
-  const internalNames = rateProfileInternalNames(config);
+  const internalNames = RATE_PROFILE_ENABLED ? rateProfileInternalNames(config) : [];
   const favorites = new Set((config.crealityFavorites || []).map(profile => String(profile.userId || '').trim()).filter(Boolean));
   return design => settings.enabled
     && (settings.scope === 'all' || !favorites.has(String(design.ownerUserId || design.favoriteProfileId || '').trim()))
@@ -52,5 +53,5 @@ export function designIsCompleted(design = {}, internalNames = []) {
     && design.collectionCompleted === true
     && design.commentCompleted === true
     && Number(design.boostCount) > 0
-    && designProfileCompleted(design, internalNames);
+    && (!RATE_PROFILE_ENABLED || designProfileCompleted(design, internalNames));
 }

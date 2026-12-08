@@ -417,7 +417,8 @@ function manualCheckinMessage(checkin) {
 }
 
 function checkinDetails(checkin, raffle, pointsSummary) {
-  const details = { checkin };
+  const mixed = raffle?.channel === 'api';
+  const details = { checkin, execution: { channel: mixed ? 'mixed' : 'browser', label: mixed ? 'API + Chromium' : 'Chromium' } };
   if (raffle) details.raffle = raffle;
   if (pointsSummary) details.pointsSummary = pointsSummary;
   if (raffle?.diagnostic) {

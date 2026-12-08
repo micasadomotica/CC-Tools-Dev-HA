@@ -1,5 +1,6 @@
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { discoverApiDesigns } from './apiDesignDiscovery.js';
-import { excludedApiDesign } from './apiDesignCommon.js';
+import { browserFallbackResult, excludedApiDesign } from './apiDesignCommon.js';
 import { catalogCategoryUrl, sameCatalogCategoryUrl } from './catalogCategories.js';
 import fs from 'fs/promises';
 import { createWriteStream } from 'fs';
@@ -16,6 +17,7 @@ import {
   scheduleTemporaryCleanup,
   tempDownloadsDir
 } from './storage.js';
+import { readRuns } from './storage.js';
 import { canonicalModelUrl, modelKeyFromUrl, modelSlugFromUrl } from './modelIdentity.js';
 import { verifyPersistedSession, restartAutomationBrowser, withAutomationBrowser } from './browserManager.js';
 import { navigateToCrealityPage } from './crealityNavigation.js';
@@ -83,6 +85,13 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
   try {
     const previous = await readDesigns();
     const api = await discoverApiDesigns({ limit: dailyLimit, ownUserId: options.ownUserId, categories: catalogCategories,
+      findPreviousDownload: async id => {
+        for (const run of await readRuns()) {
+          if (run.taskId !== 'modelDownloads') continue;
+          const design = run.details?.failures?.find(item => item?.modelGroupId === id && item.title);
+          if (design) return design;
+        }
+      },
       restoreSession: async () => (await verifyPersistedSession()).authenticated === true,
       previous, excluded: await readExcludedDesigns(), signal: options.signal, minIntervalMs: minIntervalMinutes * 60000,
       sleep: async ms => { await new Promise((resolve, reject) => {
@@ -94,7 +103,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
       favorites: selectPriorityDownloadCandidates(previous, taskConfig.prioritizeFavorites, options.ownUserId),
       saveFiles: (urls, title) => persistSignedDownloads(urls, batchDir, title),
       recordDesign: async (design, recovery) => { const stored = await appendDesign(design); return stored.excluded ? (recovery?.recovery ? { modelGroupId: design.modelGroupId, excluded: true } : null) : stored.record; },
-      quarantine: design => excludeModelCandidate(design, 'api_download_requires_review'),
+      quarantine: (design, reason = 'api_download_requires_review') => excludeModelCandidate(design, reason),
       canUse: async design => !excludedApiDesign({ id: design.modelGroupId, urlAlias: modelSlugFromUrl(design.url) }, await readExcludedDesigns())
     });
     if (api.result) return api.result;
@@ -174,6 +183,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
 
           const candidate = candidates[candidateIndex];
           candidateIndex += 1;
+          if (excludedApiDesign({ id: candidate.modelGroupId, url: candidate.url }, excludedDesigns)) continue;
           if (downloaded.length >= dailyLimit) break;
 
           if (downloaded.length > 0) {
@@ -407,7 +417,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
       } finally {
         observer.stop();
       }
-    });
+    }).then(browserFallbackResult);
   } finally {
     scheduleTemporaryCleanup(batchDir, cleanupAfterHours * 60 * 60 * 1000);
   }
@@ -570,7 +580,7 @@ async function downloadModel(page, candidate, batchDir, observer, ownUserId = ''
   const author = await readModelOwnership(page);
   const category = await readModelCategory(page);
   // null when the page payload could not be read, so the design stays "unchecked".
-  const printProfiles = await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null);
+  const printProfiles = RATE_PROFILE_ENABLED ? await readModelPrintProfiles(page, { userId: ownUserId }).catch(() => null) : null;
   const printProfilesCheckedAt = Array.isArray(printProfiles) ? new Date().toISOString() : '';
   const metadata = { ...author, category, printProfiles, printProfilesCheckedAt };
   if (isOwnModel(author, ownUserId)) {

@@ -58,6 +58,7 @@ import {
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
+import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
 import { rateProfilePrinter } from './rateProfilePrinter.js';
 import { stopRateProfileMonitor } from './rateProfileMonitor.js';
@@ -201,6 +202,20 @@ app.post('/api/progress/refresh', async (_req, res) => {
   if (schedulerState().running) return res.json({ ok: false, busy: true });
   try { res.json(await synchronizeDailyProgress()); }
   catch (error) { res.status(409).json({ ok: false, error: error.message }); }
+});
+
+app.post('/api/progress/check-modules', async (_req, res) => {
+  if (schedulerState().running) return res.status(409).json({ ok: false, busy: true });
+  try {
+    const result = await synchronizeDailyProgress({ force: true, requireCatalog: true, includePoints: false });
+    res.status(result.catalogChecked ? 200 : 409).json({
+      ok: result.catalogChecked === true, busy: result.busy === true,
+      message: result.catalogChecked ? 'Comprobación completada. Módulos actualizados.'
+        : 'No se pudo verificar la lista diaria de la cuenta. Se conserva la última comprobación.'
+    });
+  } catch {
+    res.status(409).json({ ok: false, message: 'No se pudo comprobar la lista de tareas de Creality Cloud.' });
+  }
 });
 
 app.post('/api/points/refresh', async (req, res) => {
@@ -880,6 +895,8 @@ app.patch('/api/config', async (req, res) => {
   let timezoneChanged = false;
   let setupCompletedNow = false;
 
+  if (typeof input.hideUnavailableModules === 'boolean') config.hideUnavailableModules = input.hideUnavailableModules;
+
   if (input.session) {
     const timezone = String(input.session.timezone || '').trim();
     if (!isValidTimezone(timezone)) {
@@ -1234,7 +1251,7 @@ app.get('/api/designs', async (req, res) => {
     collection: String(req.query.collection || 'all'),
     comment: String(req.query.comment || 'all'),
     boost: String(req.query.boost || 'all'),
-    profile: String(req.query.profile || 'all'),
+    profile: RATE_PROFILE_ENABLED ? String(req.query.profile || 'all') : 'all',
     favoriteAuthor: String(req.query.favoriteAuthor || 'all'),
     timezone: config.timezone || 'Europe/Madrid'
   };
@@ -1257,8 +1274,14 @@ app.get('/api/designs', async (req, res) => {
     sort: sorting.key,
     direction: sorting.direction,
     designs: designs.slice(start, start + pageSize),
-    favoriteDesigns
+    favoriteDesigns,
+    printProfilesEnabled: RATE_PROFILE_ENABLED
   });
+});
+
+app.use('/api/designs/print-profiles', (_req, res, next) => {
+  if (RATE_PROFILE_ENABLED) return next();
+  res.status(409).json({ ok: false, error: 'RATE_PROFILE_DISABLED', message: 'La comprobación de perfiles de impresión está desactivada.' });
 });
 
 app.get('/api/designs/print-profiles/pending', async (_req, res) => {
@@ -1756,7 +1779,7 @@ function buildSchedulePreview(config, runs = []) {
       detail: 'Progreso de Creality Cloud: ' + done + '/' + progress.limits[taskId], runAt: observation.checkedAt, status: 'done' });
   }
   return applyPreviewAutomationGap(items
-    .filter((item) => item.runAt)
+    .filter((item) => item.runAt && !(item.status === 'pending' && progress.catalog?.[item.taskId]?.missingDays))
     .sort((left, right) => new Date(left.runAt).getTime() - new Date(right.runAt).getTime()));
 }
 
@@ -1815,6 +1838,10 @@ function buildNextExecutions(config, runs = []) {
   }
   for (const id of ['creality', 'makeNow', 'modelLikes', 'modelCollections', 'modelBoosts', 'uploadDesigns']) {
     if (!next[id] && config.tasks[id]?.enabled) next[id] = config.tasks[id].nextRunAt;
+  }
+  const catalog = config.dailyProgress?.catalog;
+  if (catalog && catalog.userId === String(config.crealityProfile?.userId || '')) {
+    for (const [id, entry] of Object.entries(catalog.entries)) if (entry.missingDays) next[id] = '';
   }
   return next;
 }

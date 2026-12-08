@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CC Tools Dev</title>
     <link rel="icon" type="image/png" href="/assets/app-icon.png">
-    <link rel="stylesheet" href="/assets/styles.css?v=1.0.80">
-    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.80">
+    <link rel="stylesheet" href="/assets/styles.css?v=1.0.81">
+    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.81">
   </head>
   <body>
     <aside id="security-challenge-banner" class="security-challenge-banner" role="status" hidden>
@@ -145,7 +145,7 @@
             <input id="comments-enabled" type="checkbox">
             <span></span>
           </label>
-          <span id="comments-daily-badge" class="daily-badge">0/6</span>
+          <span id="comments-daily-badge" class="daily-badge">0/1</span>
           <button id="open-comments-config" class="corner-config" type="button" title="Configuración de comentarios" aria-label="Configuración de comentarios">
             <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6 .3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z"/></svg>
           </button>
@@ -276,7 +276,7 @@
               <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M0 64C0 46.3 14.3 32 32 32H480c17.7 0 32 14.3 32 32c0 7.1-2.4 14-6.7 19.6L320 322.7V448c0 9.7-4.4 18.8-12 24.9l-64 48c-9.7 7.3-22.7 8.4-33.5 3S192 507.4 192 495.3V322.7L6.7 83.6C2.4 78 0 71.1 0 64z"/></svg>
               <span>Filtros</span>
             </button>
-            <button id="check-design-profiles" class="secondary designs-filter-button" type="button" title="Elige Autores favoritos, Resto de diseños o Todos para comprobar sus perfiles (20 por vez)">
+            <button id="check-design-profiles" data-design-profiles hidden class="secondary designs-filter-button" type="button" title="Elige Autores favoritos, Resto de diseños o Todos para comprobar sus perfiles (20 por vez)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
               <span>Comprobar perfiles</span>
             </button>
@@ -288,7 +288,7 @@
             <label><span>Colección</span><select id="designs-filter-collection"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
             <label><span>Comentario</span><select id="designs-filter-comment"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
             <label><span>Boost</span><select id="designs-filter-boost"><option value="all">Todos</option><option value="yes">Sí</option><option value="no">No</option></select></label>
-            <label><span>Perfil</span><select id="designs-filter-profile" title="Comprobado incluye diseños sin perfiles. Sin valoraciones incluye perfiles comprobados que aún no tienen valoraciones."><option value="all">Todos</option><option value="unchecked">Sin comprobar</option><option value="checked">Comprobado</option><option value="rated">Con valoraciones</option><option value="unrated">Sin valoraciones</option><option value="mine">Valorado por ti</option></select></label>
+            <label data-design-profiles hidden><span>Perfil</span><select id="designs-filter-profile" title="Comprobado incluye diseños sin perfiles. Sin valoraciones incluye perfiles comprobados que aún no tienen valoraciones."><option value="all">Todos</option><option value="unchecked">Sin comprobar</option><option value="checked">Comprobado</option><option value="rated">Con valoraciones</option><option value="unrated">Sin valoraciones</option><option value="mine">Valorado por ti</option></select></label>
             <label><span>Autor favorito</span><select id="designs-filter-favorite-author"><option value="all">Todos</option></select></label>
             <div class="designs-filter-actions">
               <button id="clear-design-filters" class="secondary" type="button">Limpiar</button>
@@ -298,7 +298,7 @@
           <div class="designs-cleanup-settings">
             <label class="designs-cleanup-enabled"><input id="designs-cleanup-enabled" type="checkbox" checked><span>Eliminar automáticamente los diseños completados</span></label>
             <label class="designs-cleanup-scope"><span>Aplicar a</span><select id="designs-cleanup-scope"><option value="all">Todos los diseños</option><option value="others">Solo el resto de diseños</option></select></label>
-            <p class="muted">Se eliminan de la lista cuando todas las acciones están completadas y no quedan perfiles compatibles pendientes de valorar. Los diseños eliminados no vuelven a descargarse.</p>
+            <p class="muted">Se eliminan de la lista al completar Me gusta, Colección, Comentario y al menos un Boost<span data-design-profiles hidden>, siempre que esté completada también la columna Perfil</span>. Los diseños eliminados no vuelven a descargarse.</p>
             <span id="designs-cleanup-status" class="muted" role="status" aria-live="polite"></span>
           </div>
           <div id="designs-bulk-toolbar" class="designs-bulk-toolbar" hidden>
@@ -319,7 +319,7 @@
                   <th data-design-sort-column="collection"><button class="design-sort-button" type="button" data-design-sort="collection"><span>Colección</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th data-design-sort-column="comment"><button class="design-sort-button" type="button" data-design-sort="comment"><span>Comentario</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
                   <th data-design-sort-column="boost"><button class="design-sort-button" type="button" data-design-sort="boost"><span>Boost</span><span class="design-sort-indicator" aria-hidden="true">↕</span></button></th>
-                  <th title="Perfiles de impresión del diseño. Estrella vacía: ningún perfil tiene valoraciones; media: algunos; llena: todos. En verde si has valorado alguno."><span>Perfil</span></th>
+                  <th class="design-profile-column" data-design-profiles hidden title="Perfiles de impresión del diseño. Estrella vacía: ningún perfil tiene valoraciones; media: algunos; llena: todos. En verde si has valorado alguno."><span>Perfil</span></th>
                   <th class="design-delete-column">
                     <button id="start-design-selection" class="favorite-profile-remove design-delete-button" type="button" title="Seleccionar varios diseños para eliminar" aria-label="Seleccionar varios diseños para eliminar"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button>
                     <input id="select-all-designs" class="design-selection-checkbox" type="checkbox" title="Seleccionar todos los diseños mostrados, incluidos los favoritos" aria-label="Seleccionar todos los diseños mostrados, incluidos los favoritos" hidden>
@@ -350,6 +350,7 @@
               <svg viewBox="0 0 448 512" aria-hidden="true"><path d="M224 248a120 120 0 1 0 0-240 120 120 0 1 0 0 240zm-29.7 56C95.8 304 16 383.8 16 482.3 16 498.7 29.3 512 45.7 512l356.6 0c16.4 0 29.7-13.3 29.7-29.7 0-98.5-79.8-178.3-178.3-178.3l-59.4 0z"/></svg>
               <span>Sesión</span>
             </button>
+            <button class="tab-button" type="button" data-tab="modules">Módulos</button>
             <button class="tab-button" type="button" data-tab="notifications">
               <svg viewBox="0 0 448 512" aria-hidden="true"><path d="M224 0c-17.7 0-32 14.3-32 32l0 3.2C119 50 64 114.6 64 192l0 21.7c0 48.1-16.4 94.8-46.4 132.4L7.8 358.3C2.7 364.6 0 372.4 0 380.5 0 400.1 15.9 416 35.5 416l376.9 0c19.6 0 35.5-15.9 35.5-35.5 0-8.1-2.7-15.9-7.8-22.2l-9.8-12.2C400.4 308.5 384 261.8 384 213.7l0-21.7c0-77.4-55-142-128-156.8l0-3.2c0-17.7-14.3-32-32-32zM162 464c7.1 27.6 32.2 48 62 48s54.9-20.4 62-48l-124 0z"/></svg>
               <span>Notificaciones</span>
@@ -404,6 +405,21 @@
               </div>
             </section>
 
+            <section id="tab-modules" class="panel tab-panel">
+              <h2>Módulos</h2>
+              <label class="check-option session-auto-login-option">
+                <input id="hide-unavailable-modules" type="checkbox" checked>
+                <span>
+                  <strong>Ocultar módulos tras dos días sin tarea en CC</strong>
+                  <small>La programación se pausa desde el primer día. Desmarca esta opción para mantener los módulos visibles con un aviso.</small>
+                </span>
+              </label>
+              <div class="button-row">
+                <button id="check-daily-modules" type="button">Comprobar tareas ahora</button>
+                <span id="module-check-status" class="muted" role="status" aria-live="polite"></span>
+              </div>
+            </section>
+
             <section id="tab-notifications" class="panel tab-panel">
               <div class="panel-heading">
                 <div>
@@ -444,7 +460,7 @@
                   <input id="notify-all-success" type="checkbox">
                   <span>Cuando se complete una acción</span>
                 </label>
-                <label class="check-option notification-master-option">
+                <label class="check-option notification-error notification-master-option">
                   <input id="notify-all-error" type="checkbox">
                   <span>Cuando falle una acción</span>
                 </label>
@@ -452,7 +468,7 @@
                   <input id="notify-success" type="checkbox">
                   <span>Cuando se complete el check-in</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-error" type="checkbox">
                   <span>Cuando se produzca un error en el check-in</span>
                 </label>
@@ -460,15 +476,19 @@
                   <input id="notify-design-download" type="checkbox">
                   <span>Cuando se descargue un diseño</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-design-error" type="checkbox">
                   <span>Cuando falle una descarga de diseño</span>
+                </label>
+                <label class="check-option">
+                  <input id="notify-design-completed" type="checkbox">
+                  <span>Cuando se quite un diseño descargado al completar sus acciones</span>
                 </label>
                 <label class="check-option">
                   <input id="notify-model-like" type="checkbox">
                   <span>Cuando se complete "Dar me gusta"</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-model-like-error" type="checkbox">
                   <span>Cuando falle "Dar me gusta"</span>
                 </label>
@@ -476,7 +496,7 @@
                   <input id="notify-model-collection" type="checkbox">
                   <span>Cuando se añada a la colección</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-model-collection-error" type="checkbox">
                   <span>Cuando falle "Añadir a la colección"</span>
                 </label>
@@ -484,7 +504,7 @@
                   <input id="notify-finish-print" type="checkbox">
                   <span>Cuando se completa una impresión</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-finish-print-error" type="checkbox">
                   <span>Cuando falle una impresión</span>
                 </label>
@@ -492,7 +512,7 @@
                   <input id="notify-comment" type="checkbox">
                   <span>Cuando se publique un comentario</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-comment-error" type="checkbox">
                   <span>Cuando falle un comentario</span>
                 </label>
@@ -500,7 +520,7 @@
                   <input id="notify-model-boost" type="checkbox">
                   <span>Cuando se impulse un diseño</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-model-boost-error" type="checkbox">
                   <span>Cuando falle "Impulsar diseños"</span>
                 </label>
@@ -508,7 +528,7 @@
                   <input id="notify-makenow" type="checkbox">
                   <span>Cuando se cree un proyecto</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-makenow-error" type="checkbox">
                   <span>Cuando falle "Crear un proyecto"</span>
                 </label>
@@ -516,7 +536,7 @@
                   <input id="notify-upload-design" type="checkbox">
                   <span>Cuando se suba un diseño</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-upload-design-error" type="checkbox">
                   <span>Cuando falle "Subir un diseño"</span>
                 </label>
@@ -524,7 +544,7 @@
                   <input id="notify-ratemake" type="checkbox">
                   <span>Cuando se lance o valore un perfil de impresión</span>
                 </label>
-                <label class="check-option" data-retired-feature hidden>
+                <label class="check-option notification-error" data-retired-feature hidden>
                   <input id="notify-ratemake-error" type="checkbox">
                   <span>Cuando falle "Valorar perfil impresión"</span>
                 </label>
@@ -532,7 +552,7 @@
                   <input id="notify-shop-redemption" type="checkbox">
                   <span>Cuando se canjee el objetivo de puntos</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-shop-redemption-error" type="checkbox">
                   <span>Cuando falle el canje del objetivo</span>
                 </label>
@@ -540,29 +560,21 @@
                   <input id="notify-shop-order-shipped" type="checkbox">
                   <span>Cuando un cupón pase a "Disponible"</span>
                 </label>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-comment-limit" type="checkbox">
                   <span>Cuando un comentario llegue al límite de usos</span>
                 </label>
-                <span class="notification-option-placeholder" aria-hidden="true"></span>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-comment-schedule-disabled" type="checkbox">
                   <span>Cuando se desactive o pause la programación de comentarios</span>
                 </label>
-                <span class="notification-option-placeholder" aria-hidden="true"></span>
-                <label class="check-option">
+                <label class="check-option notification-error">
                   <input id="notify-makenow-tool-full" type="checkbox">
                   <span>Cuando una herramienta de MakeNow se llene</span>
                 </label>
-                <span class="notification-option-placeholder" aria-hidden="true"></span>
-                <label class="check-option" data-retired-feature hidden>
+                <label class="check-option notification-error" data-retired-feature hidden>
                   <input id="notify-ratemake-warning" type="checkbox">
                   <span>Cuando no queden perfiles por valorar o se agoten los laminados acelerados</span>
-                </label>
-                <span class="notification-option-placeholder" aria-hidden="true"></span>
-                <label class="check-option">
-                  <input id="notify-design-completed" type="checkbox">
-                  <span>Cuando se quite un diseño descargado por tener todas las columnas en verde</span>
                 </label>
               </div>
             </section>
@@ -1416,7 +1428,7 @@ SUBIR: Si</pre>
       </div>
     </div>
 
-    <script src="/assets/upload-designs.js?v=1.0.80" type="module"></script>
-    <script src="/assets/app.js?v=1.0.80" type="module"></script>
+    <script src="/assets/upload-designs.js?v=1.0.81" type="module"></script>
+    <script src="/assets/app.js?v=1.0.81" type="module"></script>
   </body>
 </html>

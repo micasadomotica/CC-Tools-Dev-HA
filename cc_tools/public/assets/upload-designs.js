@@ -23,7 +23,13 @@ function updateCard() {
   $('uploads-next-run').textContent = library?.schedule.enabled ? date(library.nextRunAt) : '-';
   $('uploads-daily-badge').textContent = `${library?.rewardCount || 0}/5`;
   $('uploads-daily-badge').title = `Recompensas de Upload Models: máximo 5 al día. Objetivo de subida programado: ${library?.schedule.dailyLimit || 0}.`;
-  $('uploads-next').textContent = library?.schedule.enabled ? 'Próxima ejecución: ' + date(library.nextRunAt) : 'Programación desactivada.';
+  const availability = library?.rewardAvailability;
+  if (availability) {
+    $('uploads-daily-badge').textContent = availability.missingDays ? 'En pausa' : `${library.rewardCount}/${availability.limit}`;
+    $('uploads-daily-badge').title = availability.missingDays ? 'La tarea no aparece hoy en Creality Cloud.' : 'Progreso diario en Creality Cloud';
+  }
+  if (availability?.missingDays) $('uploads-next-run').textContent = '-';
+  $('uploads-next').textContent = availability?.missingDays ? 'Programación en pausa.' : library?.schedule.enabled ? 'Próxima ejecución: ' + date(library.nextRunAt) : 'Programación desactivada.';
 }
 function accept(result, reset = false) {
   library = result;

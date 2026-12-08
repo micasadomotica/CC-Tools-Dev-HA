@@ -77,3 +77,14 @@ test('scheduler regenerates only the remote remaining allowance and blocks manua
  if(!done)assert.equal(task.commentKindPlan[0],'text');else assert.equal(task.nextRunAt,'');
  }
 });
+import { discoverApiDesigns } from '../src/apiDesignDiscovery.js';
+test('la recuperación muestra el nombre guardado también para una reserva antigua',async()=>{
+  for (const saved of [true,false]) {
+    const design={title:'stratum • macetero',url:'https://www.crealitycloud.com/es/model-detail/stratum-planter'};
+    const {result}=await discoverApiDesigns({ownUserId:'1',pending:async()=>({...intent,...(saved?design:{})}),
+      findPreviousDownload:async modelId=>{assert.equal(saved,false);assert.equal(modelId,id);return design;},
+      post:async path=>path.endsWith('getInfo')?{ok:true,result:{profileUserInfo:{base:{userId:'1'}}}}:{ok:true,result:{list:[]}}});
+    assert.ok(result.message.includes(design.title));assert.equal(result.details.recovery.url,design.url);
+    assert.equal(result.details.recovery.reason,'NOT_IN_HISTORY');
+  }
+});

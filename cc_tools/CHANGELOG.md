@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.81 — Tareas diarias, recuperación y diseños descargados
+
+- **Tareas diarias.** Los objetivos se ajustan a los cupos de la cuenta en Creality Cloud. Cuando una tarea desaparece, su programación se pausa. Tras dos días consecutivos de ausencia, el módulo se oculta por defecto. En **Ajustes → Módulos** puedes mostrarlo o pulsar **Comprobar tareas ahora** para recuperar una tarea que haya vuelto.
+- **Descubrir diseños.** El aviso identifica el diseño pendiente. Si el historial completo de la cuenta confirma que está ausente, se guarda la exclusión y se cierra el pendiente. La siguiente ejecución puede buscar otro diseño. Si el historial está incompleto, la reserva se conserva.
+- **Enviar una impresión.** Tras dos comprobaciones sin confirmación se libera la reserva local de esa impresora. El siguiente envío de G-code queda disponible. Liberar la reserva no cancela un trabajo en la impresora.
+- **Modelos descargados.** Mientras la valoración de perfiles esté suspendida, se ocultan el botón, el filtro y la columna Perfil, y se omite la consulta de valoraciones. Con el borrado automático activado, la próxima limpieza puede retirar diseños antiguos con Me gusta, Colección, Comentario y al menos un Boost. Se respeta el alcance «Solo el resto de diseños» para proteger a los autores favoritos.
+- **Logs y Telegram.** Cada ejecución muestra el canal, si se ejecutó y si se acreditaron puntos. Las tres etiquetas se incluyen en el TXT. El aviso por retirar un diseño completado aparece en verde debajo del aviso de descarga.
+
 ## 1.0.80 — Recuperación de descargas e impresión
 
 Cuando una descarga queda pendiente y falta la sesión API, CC Tools intenta recuperar la sesión y consulta el historial de la misma cuenta. Si ya guardó el fichero y falla la confirmación, comprueba el historial antes de dar la descarga por resuelta. Esta comprobación no solicita otra descarga.

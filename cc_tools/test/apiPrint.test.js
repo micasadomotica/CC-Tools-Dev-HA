@@ -51,7 +51,15 @@ test('datos incompletos conservan respaldo antes de enviar',()=>fixture(async di
  assert.equal(await setup(dir,{state:{deviceName:'dn'}}).run(),null);assert.equal(await readPrintIntent('1','dn',dir),null);
 }));
 for(const submission of [{ok:false,reason:'NETWORK_ERROR'},ok({printInfo:{id:'print'}}),()=>{throw Error('lost');}])test('respuesta incierta bloquea API y navegador tras reinicio',()=>fixture(async dir=>{
- const h=setup(dir,{submission});await assert.rejects(h.run());let called=false;await assert.rejects(withPrintSubmission('1','dn',async()=>{called=true;},dir),{code:'FINISH_PRINT_SUBMISSION_UNCERTAIN'});assert.equal(called,false);
+ const h = setup(dir, { submission });
+ await assert.rejects(h.run());
+ assert.equal((await readPrintIntent('1','dn',dir)).unconfirmedChecks, 1);
+ const released = await withPrintSubmission('1','dn', () => assert.fail('second run must not send'), dir);
+ assert.equal(released.skipped, true);
+ assert.equal(released.releasedUnconfirmedPrint, true);
+ assert.equal(await readPrintIntent('1','dn',dir), null);
+ const next = setup(dir);
+ assert.equal((await next.run()).printId, 'print');
 }));
 test('rechazo explícito libera el intento y recompensa completada no envía',()=>fixture(async dir=>{
  await assert.rejects(setup(dir,{submission:{ok:false,reason:'API_ERROR'}}).run(),{code:'FINISH_PRINT_TASK_REJECTED'});assert.equal(await readPrintIntent('1','dn',dir),null);
@@ -136,3 +144,16 @@ test('operator can dismiss only the matching unresolved print after the sender h
     assert.equal(await dismissUnconfirmedPrint('1','printer',accepted.nonce,dir),false);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
 });
+
+test('una reserva antigua sin contador se cierra al segundo aviso de la misma cuenta e impresora', () => fixture(async dir => {
+  const neverSend = () => assert.fail('la comprobación no debe enviar una impresión');
+  for (const [user, device] of [['1','dn'], ['2','dn'], ['1','otra']]) {
+    await withPrintSubmission(user, device, ({ reserve }) => reserve(), dir);
+  }
+  await assert.rejects(withPrintSubmission('1','dn',neverSend,dir), { code:'FINISH_PRINT_SUBMISSION_UNCERTAIN' });
+  assert.equal((await readPrintIntent('1','dn',dir)).unconfirmedChecks, 1);
+  assert.equal((await withPrintSubmission('1','dn',neverSend,dir)).releasedUnconfirmedPrint, true);
+  assert.equal(await readPrintIntent('1','dn',dir), null);
+  assert.equal((await readPrintIntent('2','dn',dir)).unconfirmedChecks, undefined);
+  assert.equal((await readPrintIntent('1','otra',dir)).unconfirmedChecks, undefined);
+}));

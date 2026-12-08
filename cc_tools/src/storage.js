@@ -25,6 +25,7 @@ let designsQueue = Promise.resolve();
 let configBackupReady = false;
 
 const DEFAULT_CONFIG = {
+  hideUnavailableModules: true,
   dailyProgress: { tasks: {}, status: 'unavailable', checkedAt: '', lastAttemptAt: '', error: '' },
   timezone: 'Europe/Madrid',
   setup: {
@@ -836,6 +837,7 @@ export async function excludeModelCandidate(design, reason = 'not_downloadable')
   return enqueue('designs', async () => {
     const incoming = {
       id: crypto.randomUUID(),
+      ...(design?.modelGroupId ? { modelGroupId: design.modelGroupId } : {}),
       title: String(design?.title || 'Diseño no descargable'),
       url: canonicalModelUrl(design?.url) || String(design?.url || ''),
       modelKey: design?.modelKey || modelKeyFromUrl(design?.url),
@@ -850,8 +852,15 @@ export async function excludeModelCandidate(design, reason = 'not_downloadable')
     if (!incoming.url) return { record: incoming, created: false };
 
     const excluded = await readJsonArray(EXCLUDED_DESIGNS_PATH);
-    const existing = excluded.find((item) => sameModelIdentity(item, incoming));
-    if (existing) return { record: existing, created: false };
+    const existing = excluded.find(item => sameModelIdentity(item, incoming)
+      || (incoming.modelGroupId && item.modelGroupId === incoming.modelGroupId));
+    if (existing) {
+      if (incoming.modelGroupId && !existing.modelGroupId) {
+        existing.modelGroupId = incoming.modelGroupId;
+        await writeJsonAtomic(EXCLUDED_DESIGNS_PATH, excluded);
+      }
+      return { record: existing, created: false };
+    }
 
     excluded.unshift(incoming);
     await writeJsonAtomic(EXCLUDED_DESIGNS_PATH, excluded);

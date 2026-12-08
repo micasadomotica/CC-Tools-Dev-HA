@@ -165,3 +165,29 @@ test('el programador actualiza puntos antes y después sin cambiar el resultado 
   assert.equal((await h.context.runTaskNow('creality')).status,'success');
   assert.deepEqual(calls,['creality:start','action','creality:finish']);
 });
+
+test('la comprobación forzada actualiza el catálogo aunque la sincronización normal esté en caché',async()=>{
+  const { REWARD_TITLES, catalogEntries, progressDay } = await import('../src/dailyProgress.js');
+  const { updateTaskCatalog } = await import('../src/taskCatalog.js');
+  const h=harness();
+  h.config.crealityProfile={userId:'A'};
+  h.config.dailyProgress.lastAttemptAt=new Date().toISOString();
+  Object.assign(h.context,{REWARD_TITLES,catalogEntries,progressDay,updateTaskCatalog,
+    withAutomationBrowser:async(_,callback)=>callback({pages:()=>[{}]},{confirmAuthenticated:true,userId:'A'}),
+    readCheckinProgress:async()=>null});
+  let available=false;
+  h.context.readIncentiveProgressBatch=async(page,observer,titles,{onCatalog})=>{
+    const visible={'Download Models':{title:'Download Models',found:true,done:0,valid:3,checkedAt:new Date().toISOString()}};
+    if(available)visible['Comment on models']={...visible['Download Models'],title:'Comment on models',valid:1};
+    onCatalog(visible);return visible;
+  };
+  const check=()=>h.context.synchronizeDailyProgress({force:true,requireCatalog:true,includePoints:false});
+  assert.equal((await check()).catalogChecked,true);
+  assert.equal(catalogEntries(h.config).comments.missingDays,1);
+  assert.equal((await check()).catalogChecked,true);
+  assert.equal(catalogEntries(h.config).comments.missingDays,1);
+  available=true;
+  assert.equal((await check()).catalogChecked,true);
+  assert.equal(catalogEntries(h.config).comments.missingDays,0);
+  assert.equal(catalogEntries(h.config).comments.limit,1);
+});

@@ -142,6 +142,7 @@ const fields = {
   boostsLastRun: $('#boosts-last-run'),
   boostsNextRun: $('#boosts-next-run'),
   boostsEnabled: $('#boosts-enabled'),
+  uploadsDailyBadge: $('#uploads-daily-badge'),
   boostsDailyBadge: $('#boosts-daily-badge'),
   boostsConfigModal: $('#boosts-config-modal'),
   boostsWindowStart: $('#boosts-window-start'),
@@ -1185,6 +1186,7 @@ fields.designsSearch.addEventListener('input', () => {
 });
 
 $('#check-design-profiles').addEventListener('click', () => {
+  if (!state.designs.printProfilesEnabled) return;
   $('#design-profile-check-modal').hidden = false;
   $('#design-profile-check-scope').focus();
 });
@@ -1201,6 +1203,7 @@ $('#design-profile-check-modal').addEventListener('keydown', event => {
 });
 $('#design-profile-check-form').addEventListener('submit', event => {
   event.preventDefault();
+  if (!state.designs.printProfilesEnabled) return;
   const scope = $('#design-profile-check-scope').value;
   const group = $('#design-profile-check-scope').selectedOptions[0].textContent;
   closeDesignProfileCheck();
@@ -1526,8 +1529,36 @@ async function programTool(toggle, save) {
   }
 }
 
+$('#check-daily-modules').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const status = $('#module-check-status');
+  button.disabled = true;
+  status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
+  try {
+    const result = await api('/api/progress/check-modules', { method: 'POST' });
+    if (result.ok) await refresh();
+    status.textContent = result.busy ? 'Hay una operación en curso. Vuelve a comprobar cuando termine.'
+      : result.message || 'No se pudo completar la comprobación.';
+  } catch {
+    status.textContent = 'No se pudo actualizar la lista de módulos.';
+  } finally { button.disabled = false; }
+});
+
+$('#hide-unavailable-modules').addEventListener('change', async event => {
+  const checkbox = event.currentTarget;
+  checkbox.disabled = true;
+  try {
+    await saveConfig({ hideUnavailableModules: checkbox.checked });
+  } catch {
+    checkbox.checked = state.config?.hideUnavailableModules !== false;
+    toast('No se pudo guardar la preferencia de módulos.');
+  } finally { checkbox.disabled = false; }
+});
+
 async function saveConfig(options = {}) {
   const body = {};
+
+  if (typeof options.hideUnavailableModules === 'boolean') body.hideUnavailableModules = options.hideUnavailableModules;
 
   if (options.includeSession) {
     body.session = {
@@ -1771,6 +1802,7 @@ async function refreshLiveCounters() {
   if (result.appVersion) $('#app-version').textContent = result.appVersion;
   state.latestRuns = result.latestRuns || [];
   if (state.logs.page === 1) state.logs.items = state.latestRuns;
+  state.config.dailyProgress = result.config?.dailyProgress || state.config.dailyProgress;
   state.config.crealityFavorites = result.config?.crealityFavorites || state.config.crealityFavorites || [];
   state.config.crealitySession = result.config?.crealitySession || state.config.crealitySession || {};
   renderNextExecutions();
@@ -1779,7 +1811,7 @@ async function refreshLiveCounters() {
   renderCrealityProfile(state.config.crealityProfile || {});
   renderRuns();
   renderHealthSummary();
-  state.config.dailyProgress = result.config?.dailyProgress || state.config.dailyProgress;
+
   if (result.config?.points) {
     state.config.points = result.config.points;
     renderPointsCounter(state.config.points);
@@ -2901,6 +2933,7 @@ async function loadDesigns(page = state.designs.page, { preserveSelection = fals
   const filters = state.designs.filters || emptyDesignFilters();
   const sort = state.designs.sort || { key: 'date', direction: 'desc' };
   const params = new URLSearchParams({ page: String(page), q: query, ...filters, sort: sort.key, direction: sort.direction });
+  if (!state.designs.printProfilesEnabled) params.delete('profile');
   const result = await api(`/api/designs?${params.toString()}`);
   if (sequence !== designsRequestSequence) return;
   if (!result.ok) {
@@ -2918,8 +2951,14 @@ async function loadDesigns(page = state.designs.page, { preserveSelection = fals
       key: result.sort || sort.key,
       direction: result.direction || sort.direction
     },
-    filters
+    filters: { ...filters, profile: result.printProfilesEnabled ? filters.profile : 'all' },
+    printProfilesEnabled: result.printProfilesEnabled === true
   };
+  if (!state.designs.printProfilesEnabled) {
+    fields.designsFilterProfile.value = 'all';
+    $('#design-profile-check-modal').hidden = true;
+  }
+  updateDesignFilterButton();
   renderDesigns();
   return true;
 }
@@ -2936,7 +2975,7 @@ function readDesignFilters() {
     collection: fields.designsFilterCollection.value,
     comment: fields.designsFilterComment.value,
     boost: fields.designsFilterBoost.value,
-    profile: fields.designsFilterProfile.value,
+    profile: state.designs.printProfilesEnabled ? fields.designsFilterProfile.value : 'all',
     favoriteAuthor: fields.designsFilterFavoriteAuthor.value
   };
 }
@@ -3293,6 +3332,7 @@ function render() {
   fields.windowStart.value = checkin.windowStart;
   fields.windowEnd.value = checkin.windowEnd;
   renderTimezoneOptions(state.config.timezone || checkin.timezone || 'Europe/Madrid');
+  $('#hide-unavailable-modules').checked = state.config.hideUnavailableModules !== false;
   fields.sessionAutoLogin.checked = state.config.crealitySession?.autoLoginEnabled === true;
   renderDailyCounters();
 
@@ -3472,7 +3512,7 @@ function notificationSuccessFields() {
     fields.notifyModelBoost,
     fields.notifyShopRedemption,
     fields.notifyShopOrderShipped
-  ];
+  ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
 function notificationErrorFields() {
@@ -3492,7 +3532,7 @@ function notificationErrorFields() {
     fields.notifyCommentLimit,
     fields.notifyCommentScheduleDisabled,
     fields.notifyMakeNowToolFull
-  ];
+  ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
 function setNotificationGroup(group, checked) {
@@ -4140,9 +4180,13 @@ function renderRuns() {
     item.className = `run run-${run.status}`;
     if (run.id) item.dataset.runId = run.id;
     item.innerHTML = `
-      <div>
+      <div class="run-header"><div>
         <strong>${taskLabel(run.taskId)} · ${labelStatus(run.status)}</strong>
         <span>${formatDate(run.finishedAt || run.createdAt)} · ${escapeHtml(run.source || '')}</span>
+      </div>
+        <div class="run-indicators" role="group" aria-label="Indicadores de ejecución">
+          ${runIndicators(run).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
+        </div>
       </div>
       <p>${escapeHtml(run.message || '')}</p>
       ${renderRunDetails(run)}
@@ -4171,6 +4215,41 @@ function renderRuns() {
   fields.downloadVisibleLogs.disabled = !state.logs.items.length && !browserDiagnostics?.events?.length;
 }
 
+function runIndicators(run) {
+  const details = run.details || {};
+  const channels = { api: 'API', browser: 'Chromium', mixed: 'API + Chromium' };
+  const channel = details.execution?.channel;
+  const channelLabel = details.execution?.label || channels[channel] || 'Desconocido';
+  const items = key => Array.isArray(details[key]) ? details[key] : [];
+  const downloaded = items('downloaded');
+  const acted = items('acted');
+  const actionField = { modelLikes: 'likeActionState', modelCollections: 'collectionActionState' }[run.taskId];
+  const applied = actionField && details.actionAttempt?.[actionField] === 'applied_uncredited';
+  const published = details.publicationConfirmed || (run.taskId === 'comments' && details.commentUsage?.increment > 0);
+  const confirmed = published || applied || items('commented').length || acted.length || downloaded.length ||
+    items('attemptedDownloads').some(item => item?.downloadVerified === true) ||
+    items('uploaded').length || details.boostConsumed === true || details.project?.status === 'created' || details.printId || details.printRecord?.completed ||
+    details.orderNumber || details.checkin?.status === 'completed_now';
+  let executed = 'No confirmado';
+  if (details.checkin?.status === 'already_done') executed = 'Ya realizada';
+  else if (confirmed) executed = 'Sí';
+  else if (run.status === 'skipped' || details.emptyLibrary) executed = 'No';
+
+  const statuses = [details.rewardVerification?.status, ...[...downloaded, ...acted, ...items('commented'), ...items('attemptedDownloads')]
+    .map(item => item?.rewardStatus || item?.rewardVerification?.status)];
+  let points = 'No verificado';
+  if (statuses.includes('credited')) points = 'Sí';
+  else if (statuses.includes('pending') && details.rewardPending !== false) points = 'Pendiente';
+  else if (statuses.includes('not_credited')) points = 'No';
+
+  const tone = value => ({ 'Sí': 'is-positive', No: 'is-negative', Pendiente: 'is-pending' })[value] || '';
+  return [
+    { label: 'Canal', value: channelLabel, tone: channel === 'api' ? 'is-positive' : ['browser','mixed'].includes(channel) ? 'is-pending' : '' },
+    { label: 'Ejecutada', value: executed, tone: tone(executed) },
+    { label: 'Puntos', value: points, tone: tone(points) }
+  ];
+}
+
 function downloadVisibleLogs() {
   if (!state.logs.items.length && !state.logs.browserDiagnostics?.events?.length) return;
   const exportedAt = new Date();
@@ -4185,6 +4264,7 @@ function downloadVisibleLogs() {
     lines.push('='.repeat(72));
     lines.push(`${taskLabel(run.taskId)} · ${labelStatus(run.status)}`);
     lines.push(`Fecha: ${formatDate(run.finishedAt || run.createdAt)} · Origen: ${run.source || '-'}`);
+    lines.push(runIndicators(run).map(({ label, value }) => `${label}: ${value}`).join(' · '));
     if (run.scheduledFor) lines.push(`Programada para: ${formatDate(run.scheduledFor)}`);
     if (run.message) lines.push('', run.message);
     if (run.details && Object.keys(run.details).length) {
@@ -4213,6 +4293,8 @@ function downloadVisibleLogs() {
 function renderDailyCounters() {
   if (!state.config) return;
   const tasks = state.config.tasks;
+  const catalog = state.config.dailyProgress?.catalog;
+  const entries = catalog?.userId === String(state.config.crealityProfile?.userId || '') ? catalog?.entries || {} : {};
   renderDailyBadge(fields.crealityDailyBadge, state.dailyCounters.creality, 1);
   renderDailyBadge(fields.finishPrintDailyBadge, state.dailyCounters.finishPrint, tasks.finishPrint.totalDailyLimit ?? tasks.finishPrint.dailyLimit ?? 10);
   renderDailyBadge(fields.modelsDailyBadge, state.dailyCounters.modelDownloads, state.dailyLimits.modelDownloads || tasks.modelDownloads.dailyLimit);
@@ -4226,6 +4308,34 @@ function renderDailyCounters() {
   fields.modelsDailyBadge.title = `Descargas recompensadas hoy. Objetivo programado: ${tasks.modelDownloads.dailyLimit}.`;
   fields.commentsDailyBadge.title = `Comentarios recompensados hoy. Objetivo programado: ${tasks.comments.dailyLimit}.`;
   fields.finishPrintDailyBadge.title = `Impresiones recompensadas hoy / objetivo total diario. Cupo de Creality Cloud: ${state.dailyLimits.finishPrint || 10}.`;
+  const badges = { finishPrint: fields.finishPrintDailyBadge, modelDownloads: fields.modelsDailyBadge,
+    comments: fields.commentsDailyBadge, modelBoosts: fields.boostsDailyBadge, modelLikes: fields.likesDailyBadge,
+    modelCollections: fields.collectionsDailyBadge, makeNow: fields.makeNowDailyBadge,
+    uploadDesigns: fields.uploadsDailyBadge };
+  for (const [id, badge] of Object.entries(badges)) {
+    const card = badge?.closest?.('.tool-card');
+    if (!card) continue;
+    const entry = entries[id];
+    card.hidden = state.config.hideUnavailableModules !== false && entry?.missingDays >= 2;
+    let notice = card.querySelector('.cc-task-unavailable');
+    if (entry?.missingDays && !card.hidden) {
+      if (!notice) {
+        notice = document.createElement('span');
+        notice.className = 'cc-task-unavailable';
+        notice.textContent = 'Programación desactivada: tarea no disponible en CC';
+        card.querySelector('.tool-card-content').append(notice);
+      }
+    } else notice?.remove();
+    if (!entry) continue;
+    if (entry.missingDays) {
+      badge.textContent = 'En pausa';
+      badge.classList.remove('is-complete');
+      badge.title = 'La tarea no aparece hoy en Creality Cloud. Programación en pausa.';
+    } else {
+      renderDailyBadge(badge, state.dailyCounters[id], entry.limit);
+      badge.title = 'Progreso diario en Creality Cloud';
+    }
+  }
 }
 
 function renderDailyBadge(node, count, max) {
@@ -4335,6 +4445,9 @@ function addMinutesToClock(value, minutesToAdd) {
 }
 
 function renderDesigns() {
+  const profilesEnabled = state.designs.printProfilesEnabled === true;
+  for (const element of $$('[data-design-profiles]')) element.hidden = !profilesEnabled;
+  const columns = profilesEnabled ? 10 : 9;
   fields.designsTableBody.innerHTML = '';
   for (const heading of $$('.designs-table th[data-design-sort-column]')) {
     const active = heading.dataset.designSortColumn === state.designs.sort.key;
@@ -4352,7 +4465,7 @@ function renderDesigns() {
   if (favoriteItems.length) {
     const heading = document.createElement('tr');
     heading.className = 'designs-group-heading';
-    heading.innerHTML = `<td colspan="10"><button id="toggle-design-favorites" class="designs-favorites-toggle" type="button" aria-expanded="${!designFavoritesCollapsed}" title="${designFavoritesCollapsed ? 'Expandir' : 'Contraer'} autores favoritos" ${designSelection.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>Autores favoritos (${favoriteItems.length})</span><span class="designs-favorites-toggle-action">${designFavoritesCollapsed ? 'Expandir' : 'Contraer'}</span></button></td>`;
+    heading.innerHTML = `<td colspan="${columns}"><button id="toggle-design-favorites" class="designs-favorites-toggle" type="button" aria-expanded="${!designFavoritesCollapsed}" title="${designFavoritesCollapsed ? 'Expandir' : 'Contraer'} autores favoritos" ${designSelection.busy ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>Autores favoritos (${favoriteItems.length})</span><span class="designs-favorites-toggle-action">${designFavoritesCollapsed ? 'Expandir' : 'Contraer'}</span></button></td>`;
     fields.designsFavoriteBody.append(heading);
     if (!designFavoritesCollapsed) {
       for (const design of favoriteItems) fields.designsFavoriteBody.append(designRow(design));
@@ -4360,7 +4473,7 @@ function renderDesigns() {
     if (state.designs.items.length) {
       const rest = document.createElement('tr');
       rest.className = 'designs-group-heading is-rest';
-      rest.innerHTML = `<td colspan="10">Resto de diseños (${state.designs.total})</td>`;
+      rest.innerHTML = `<td colspan="${columns}">Resto de diseños (${state.designs.total})</td>`;
       fields.designsTableBody.append(rest);
     }
   }
@@ -4371,7 +4484,7 @@ function renderDesigns() {
     const message = state.designs.query || designFiltersAreActive()
       ? 'No se encontraron diseños que coincidan con la búsqueda o los filtros.'
       : 'Todavía no hay diseños descargados.';
-    fields.designsTableBody.innerHTML = `<tr><td colspan="10">${message}</td></tr>`;
+    fields.designsTableBody.innerHTML = `<tr><td colspan="${columns}">${message}</td></tr>`;
   }
 
   fields.designsPage.textContent = `Página ${state.designs.page} de ${state.designs.totalPages}`;
@@ -4400,7 +4513,7 @@ function designRow(design) {
       <td>${statusIcon('bookmark', design.collectionCompleted, design.collectionActionState, design.id, 'collection')}</td>
       <td>${commentStatusIcon(design.commentCompleted)}</td>
       <td>${boostStatusIcon(design.boostCount)}</td>
-      <td>${printProfileStatusIcon(design)}</td>
+      ${state.designs.printProfilesEnabled ? `<td class="design-profile-column">${printProfileStatusIcon(design)}</td>` : ''}
       <td class="design-delete-column"><button class="favorite-profile-remove design-delete-button" type="button" data-delete-design="${escapeHtml(design.id)}" title="Eliminar de la lista" aria-label="Eliminar ${escapeHtml(design.title || 'diseño')} de la lista"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 48 45H346.8c25.4 0 46.5-19.7 48-45L416 128z"/></svg></button></td>
     `;
   return row;
