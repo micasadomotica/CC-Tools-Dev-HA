@@ -389,11 +389,14 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     await page.locator('[data-tab="modules"]').click();
     const checkbox=page.locator('#hide-unavailable-modules');
     assert.equal(await checkbox.isChecked(),true);
+    const rating=page.locator('#ratemake-card');
+    assert.equal(await rating.evaluate(el=>el.hidden),true);
     await checkbox.uncheck();
     await page.waitForFunction(()=>!document.querySelector('#comments-daily-badge').closest('article').hidden);
     assert.match(await card.locator('.cc-task-unavailable').textContent(),/tarea no disponible/);
     const persisted=await (await fetch(baseUrl+'/api/status')).json();
     assert.equal(persisted.config.hideUnavailableModules,false);
+    assert.match(await rating.locator('.cc-task-unavailable').textContent(),/sin comprobar/);
     assert.equal(persisted.config.tasks.comments.enabled,false);
     let attempts=0;
     await page.route('**/api/progress/check-modules',async route=>{
@@ -401,6 +404,7 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
       if(attempts===1)return route.fulfill({status:409,json:{ok:false,busy:true}});
       const current=JSON.parse(await fs.readFile(configPath,'utf8'));
       current.dailyProgress.catalog.entries.comments={limit:1,missingDays:0};
+      current.dailyProgress.catalog.entries.rateMake={limit:0,missingDays:1};
       await fs.writeFile(configPath,JSON.stringify(current));
       return route.fulfill({json:{ok:true,message:'Comprobación completada.'}});
     });
@@ -412,5 +416,14 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     assert.equal(await card.locator('.cc-task-unavailable').count(),0);
     assert.equal(await page.locator('#comments-daily-badge').textContent(),'0/1');
     assert.equal(attempts,2);
+    await page.locator('#nav-home').click();
+    assert.equal(await rating.isVisible(),true);
+    assert.match(await rating.locator('.cc-task-unavailable').innerText(),/tarea no disponible en CC/);
+    assert.equal(await page.locator('#ratemake-enabled').isDisabled(),true);
+    assert.equal(await page.locator('#open-ratemake-config').isDisabled(),true);
+    assert.equal(await page.locator('#ratemake-card-warning').isVisible(),false);
+    await page.reload();
+    await rating.waitFor({state:'visible'});
+    assert.equal(await page.locator('#ratemake-daily-badge').innerText(),'En pausa');
   } finally {await page.close();await fs.writeFile(configPath,original);}
 });

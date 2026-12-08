@@ -105,11 +105,14 @@ const DESIGN_TASK_IDS = new Set(['modelDownloads', 'comments', 'modelBoosts', 'm
 
 // Drops downloaded designs whose columns are all green and excludes them, so they are
 // not downloaded again. Never fails the task that triggered it.
-export async function removeCompletedDesigns() {
+export async function removeCompletedDesigns(confirmedIds) {
   try {
     const removed = await withDesignCleanupLock(async () => {
       const config = await readConfig();
-      return excludeCompletedDesigns(designCleanupPredicate(config));
+      const eligible = designCleanupPredicate(config);
+      if (confirmedIds === undefined) return excludeCompletedDesigns(eligible);
+      const confirmed = new Set(confirmedIds);
+      return excludeCompletedDesigns(design => confirmed.has(design.id) && eligible(design));
     });
     if (removed.length) {
       console.log(`[designs] ${removed.length} diseño(s) completado(s) quitado(s) de la lista: ${removed.map((design) => design.title).join(', ')}`);
@@ -120,6 +123,7 @@ export async function removeCompletedDesigns() {
     }
     return removed;
   } catch (error) {
+    if (confirmedIds !== undefined) throw error;
     console.error('[designs] No se pudieron quitar los diseños completados:', error.message);
     return [];
   }

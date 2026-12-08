@@ -43,6 +43,9 @@ test('dos consultas sin un día consecutivo no ocultan un módulo y otra cuenta 
   assert.deepEqual(catalogEntries(c),{});
   read(c,text,'2026-12-08T12:00Z');
   assert.equal(catalogEntries(c).finishPrint.missingDays,1);
-  assert.equal(catalogEntries(c).rateMake,undefined);
+  assert.equal(catalogEntries(c).rateMake.missingDays,1);
+  read(c,{rateMake:{valid:2}},'2026-12-08T12:05Z');
+  assert.equal(catalogEntries(c).rateMake.missingDays,0);
+  assert.equal(catalogEntries(c).rateMake.limit,2);
   assert.equal(catalogEntries(c).creality,undefined);
 });

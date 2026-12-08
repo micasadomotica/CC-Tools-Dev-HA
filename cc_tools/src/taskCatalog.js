@@ -9,7 +9,7 @@ export function updateTaskCatalog(config, records, now = new Date()) {
   const yesterday = new Date(day + 'T12:00:00Z');
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
   const priorDay = yesterday.toISOString().slice(0,10);
-  const kinds = Object.keys(REWARD_TITLES).filter(id => id !== 'rateMake' && !id.startsWith('comment'));
+  const kinds = Object.keys(REWARD_TITLES).filter(id => !id.startsWith('comment'));
   const entries = {};
   for (const id of [...kinds, 'commentImage', 'commentText', 'comments']) {
     const old = previous?.userId === userId ? previous.entries[id] : undefined;

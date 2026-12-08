@@ -2,7 +2,12 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.81**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+**Versión 1.0.82**. Integra los ocho bloques de migración API First, con Chromium como respaldo. Conserva los datos y la impresión G-code; retira la impresión 3MF y suspende la valoración de perfiles con sus notificaciones. Pendiente de validación real en Home Assistant.
+
+### Novedades de 1.0.82
+
+- **Ajustes → Módulos.** Al desmarcar «Ocultar módulos tras dos días sin tarea en CC», el menú muestra de inmediato los módulos deshabilitados, incluido «Valorar perfil impresión». «Comprobar tareas ahora» actualiza el aviso según las tareas de la cuenta. La valoración sigue en pausa.
+- **Diseños → Aplicar ahora.** Con el borrado automático activado, el botón revisa toda la lista usando el alcance guardado. Muestra cuántos diseños completados se retirarán y pide confirmación. «Solo el resto de diseños» protege a los autores favoritos. Al terminar, la lista se actualiza y muestra el número de diseños retirados.
 
 ### Novedades de 1.0.81
 
@@ -176,7 +181,7 @@ Mientras **Valorar perfil impresión** esté deshabilitado, la página oculta la
 
 Para el borrado automático, un diseño descargado está completo cuando tiene Me gusta, Colección, Comentario y al menos un Boost. La siguiente limpieza puede retirar diseños anteriores que ya cumplan estas condiciones, aunque tengan perfiles pendientes. Al retirar un diseño, la app lo excluye de futuras descargas.
 
-Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
+Encima de la tabla, **Eliminar automáticamente los diseños completados** está activado por defecto para **Todos los diseños**. Puedes desmarcarlo para conservarlos o elegir **Solo el resto de diseños** para proteger a los autores favoritos. El ajuste se guarda al cambiarlo y se aplica a todas las páginas, independientemente de los filtros. Con el borrado activado, pulsa **Aplicar ahora** para revisar los candidatos y confirmar la limpieza en ese momento. Al reactivarlo o ampliar el alcance a Todos, se pide confirmación si ya hay diseños completados que se eliminarán. El borrado manual sigue disponible.
 
 ## Realizar una impresión
 

@@ -1,6 +1,7 @@
 import { commentImageType, pairCommentFiles } from './comment-import.js';
 import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
 let designCleanupSaving = false;
+const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
 
 const state = {
   config: null,
@@ -1176,7 +1177,6 @@ fields.commentsList.addEventListener('click', (event) => {
 
 let designsSearchTimer = null;
 let designsRequestSequence = 0;
-const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
 let designFavoritesCollapsed = false;
 fields.designsSearch.addEventListener('input', () => {
   clearTimeout(designsSearchTimer);
@@ -1306,39 +1306,52 @@ $('.designs-table').addEventListener('change', (event) => {
 });
 $('#delete-selected-designs').addEventListener('click', deleteSelectedDesigns);
 
-$('#designs-cleanup-enabled').addEventListener('change', saveDesignCleanup);
-$('#designs-cleanup-scope').addEventListener('change', saveDesignCleanup);
+$('#designs-cleanup-enabled').addEventListener('change', () => submitDesignCleanup(false));
+$('#designs-cleanup-scope').addEventListener('change', () => submitDesignCleanup(false));
+$('#designs-cleanup-apply').addEventListener('click', () => submitDesignCleanup(true));
 
 function renderDesignCleanup() {
-  if (designCleanupSaving) return;
+  if (designCleanupSaving || designSelection.busy) return;
   const settings = state.config?.designCleanup || { enabled: true, scope: 'all' };
   $('#designs-cleanup-enabled').checked = settings.enabled !== false;
   $('#designs-cleanup-enabled').disabled = false;
   $('#designs-cleanup-scope').value = settings.scope === 'others' ? 'others' : 'all';
   $('#designs-cleanup-scope').disabled = settings.enabled === false;
+  $('#designs-cleanup-apply').disabled = settings.enabled === false;
 }
 
-async function saveDesignCleanup() {
+async function submitDesignCleanup(applyNow) {
   if (designCleanupSaving || designSelection.busy) return;
-  const body = { enabled: $('#designs-cleanup-enabled').checked, scope: $('#designs-cleanup-scope').value };
+  const body = applyNow ? {} : { enabled: $('#designs-cleanup-enabled').checked, scope: $('#designs-cleanup-scope').value };
+  const submit = payload => api(applyNow ? '/api/designs/cleanup/apply' : '/api/designs/cleanup',
+    { method: applyNow ? 'POST' : 'PUT', body: payload });
   designCleanupSaving = true;
   $('#designs-cleanup-enabled').disabled = true;
   $('#designs-cleanup-scope').disabled = true;
+  $('#designs-cleanup-apply').disabled = true;
   const status = $('#designs-cleanup-status');
-  status.textContent = 'Guardando…';
+  status.textContent = applyNow ? 'Buscando diseños completados…' : 'Guardando…';
   try {
-    let result = await api('/api/designs/cleanup', { method: 'PUT', body });
+    let result = await submit(body);
     while (result.confirmationRequired) {
-      if (!confirm(`Hay ${result.count} diseños completados que se eliminarán al guardar este ajuste. Quedarán excluidos de futuras descargas. ¿Continuar?`)) {
-        status.textContent = 'Cambio cancelado.';
+      const scope = (applyNow ? result.settings.scope : body.scope) === 'others' ? 'Solo el resto de diseños' : 'Todos los diseños';
+      const candidates = result.count === 1 ? '1 diseño completado' : `${result.count} diseños completados`;
+      if (!confirm(`¿Retirar ${candidates} de la lista y excluir de futuras descargas? Alcance: ${scope}.`)) {
+        status.textContent = applyNow ? 'Limpieza cancelada.' : 'Cambio cancelado.';
         return;
       }
-      result = await api('/api/designs/cleanup', { method: 'PUT', body: { ...body, confirmedIds: result.ids } });
+      status.textContent = 'Aplicando la limpieza…';
+      result = await submit({ ...body, confirmedIds: result.ids });
     }
     if (!result.ok) throw new Error(errorMessage(result.error, result));
-    state.config.designCleanup = result.settings;
-    status.textContent = `Configuración guardada.${result.removed ? ` ${result.removed} diseños eliminados.` : ''}`;
-    if (result.removed) await loadDesigns(1);
+    if (!applyNow) state.config.designCleanup = result.settings;
+    const count = result.removed === 1 ? '1 diseño eliminado.' : `${result.removed} diseños eliminados.`;
+    status.textContent = applyNow ? (result.removed ? count : 'Ningún diseño que retirar.')
+      : `Configuración guardada.${result.removed ? ' ' + count : ''}`;
+    if (applyNow || result.removed) {
+      const refreshed = await loadDesigns(applyNow ? state.designs.page : 1).catch(() => false);
+      if (refreshed === false) status.textContent += ' No se pudo actualizar la lista.';
+    }
   } catch (error) {
     status.textContent = error.message || 'No se pudo guardar. Vuelve a intentarlo.';
   } finally {
@@ -1399,7 +1412,7 @@ function renderDesignSelection() {
 }
 
 async function deleteSelectedDesigns() {
-  if (designSelection.busy) return;
+  if (designSelection.busy || designCleanupSaving) return;
   const targets = shownDesigns().filter(design => designSelection.selected.has(design.id));
   if (!targets.length || !confirm(`¿Eliminar estos ${targets.length} diseños de la lista? Quedarán excluidos de futuras descargas. No se puede deshacer desde la interfaz.`)) return;
   clearTimeout(designsSearchTimer);
@@ -1533,6 +1546,7 @@ $('#check-daily-modules').addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = $('#module-check-status');
   button.disabled = true;
+  $('#hide-unavailable-modules').disabled = true;
   status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
   try {
     const result = await api('/api/progress/check-modules', { method: 'POST' });
@@ -1541,18 +1555,19 @@ $('#check-daily-modules').addEventListener('click', async event => {
       : result.message || 'No se pudo completar la comprobación.';
   } catch {
     status.textContent = 'No se pudo actualizar la lista de módulos.';
-  } finally { button.disabled = false; }
+  } finally { button.disabled = false; $('#hide-unavailable-modules').disabled = false; }
 });
 
 $('#hide-unavailable-modules').addEventListener('change', async event => {
   const checkbox = event.currentTarget;
   checkbox.disabled = true;
+  $('#check-daily-modules').disabled = true;
   try {
     await saveConfig({ hideUnavailableModules: checkbox.checked });
   } catch {
     checkbox.checked = state.config?.hideUnavailableModules !== false;
     toast('No se pudo guardar la preferencia de módulos.');
-  } finally { checkbox.disabled = false; }
+  } finally { checkbox.disabled = false; $('#check-daily-modules').disabled = false; }
 });
 
 async function saveConfig(options = {}) {
@@ -3388,7 +3403,8 @@ function render() {
     renderRateMakeComments();
   }
   fields.rateMakeEnabled.checked = rateMake.enabled === true;
-  fields.rateMakeEnabled.disabled = !rateMakeSelectedPrinter() && !rateMake.enabled;
+  fields.rateMakeEnabled.disabled = !state.config.rateProfileAvailable || (!rateMakeSelectedPrinter() && !rateMake.enabled);
+  $('#open-ratemake-config').disabled = !state.config.rateProfileAvailable;
   const makeNowAccount = makeNow.projectAccounts?.[state.config.crealityProfile?.userId];
   const makeNowInventory = makeNowAccount?.inventory || [];
   const makeNowProjects = (makeNowAccount?.attempts || []).filter(item => item.projectId && !['-1', '0', 'null', 'undefined'].includes(String(item.projectId)));
@@ -4311,27 +4327,30 @@ function renderDailyCounters() {
   const badges = { finishPrint: fields.finishPrintDailyBadge, modelDownloads: fields.modelsDailyBadge,
     comments: fields.commentsDailyBadge, modelBoosts: fields.boostsDailyBadge, modelLikes: fields.likesDailyBadge,
     modelCollections: fields.collectionsDailyBadge, makeNow: fields.makeNowDailyBadge,
-    uploadDesigns: fields.uploadsDailyBadge };
+    uploadDesigns: fields.uploadsDailyBadge, rateMake: fields.rateMakeDailyBadge };
   for (const [id, badge] of Object.entries(badges)) {
     const card = badge?.closest?.('.tool-card');
     if (!card) continue;
     const entry = entries[id];
-    card.hidden = state.config.hideUnavailableModules !== false && entry?.missingDays >= 2;
+    const suspended = id === 'rateMake' && state.config.rateProfileAvailable !== true;
+    const paused = suspended || entry?.missingDays > 0;
+    card.hidden = state.config.hideUnavailableModules !== false && (entry?.missingDays >= 2 || (suspended && !entry));
     let notice = card.querySelector('.cc-task-unavailable');
-    if (entry?.missingDays && !card.hidden) {
+    if (paused && !card.hidden) {
       if (!notice) {
         notice = document.createElement('span');
         notice.className = 'cc-task-unavailable';
-        notice.textContent = 'Programación desactivada: tarea no disponible en CC';
         card.querySelector('.tool-card-content').append(notice);
       }
+      notice.textContent = entry?.missingDays ? 'Programación desactivada: tarea no disponible en CC'
+        : entry ? 'Tarea disponible en CC. Valoración de perfiles deshabilitada en CC Tools Dev.'
+        : 'Valoración de perfiles deshabilitada en CC Tools Dev. Disponibilidad en CC sin comprobar.';
     } else notice?.remove();
-    if (!entry) continue;
-    if (entry.missingDays) {
+    if (paused) {
       badge.textContent = 'En pausa';
       badge.classList.remove('is-complete');
-      badge.title = 'La tarea no aparece hoy en Creality Cloud. Programación en pausa.';
-    } else {
+      badge.title = notice?.textContent || 'Programación en pausa.';
+    } else if (entry) {
       renderDailyBadge(badge, state.dailyCounters[id], entry.limit);
       badge.title = 'Progreso diario en Creality Cloud';
     }
@@ -5011,7 +5030,7 @@ function renderRateMakePrinter(rateMake = {}) {
   fields.rateMakePrinter.value = selected?.id || '';
   fields.rateMakePrinter.disabled = printers.length === 0;
   fields.rateMakePrinterWarning.hidden = printers.length > 0;
-  fields.rateMakeCardWarning.hidden = printers.length > 0;
+  fields.rateMakeCardWarning.hidden = !state.config.rateProfileAvailable || printers.length > 0;
 }
 
 // Print profile («Configuración de impresión») of the design. Mirrors
