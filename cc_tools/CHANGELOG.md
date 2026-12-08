@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.83 — Confirmación de comentarios y API de Home Assistant
+
+- **Comentarios y logs.** Un comentario publicado con recompensa sin confirmar muestra «Ejecutada: Sí» y «Puntos: No verificado». Cuando Creality Cloud confirma el objetivo diario más tarde, la tarjeta actualiza el resultado y conserva la hora de la publicación.
+- **API de Home Assistant.** Los eventos incluyen canal, ejecución y puntos. La confirmación posterior del objetivo y el cierre de una descarga pendiente generan eventos propios. Las descargas identifican el diseño y el resultado de la comprobación.
+- **Disponibilidad y programación.** La API comunica cuándo se comprobó cada tarea y si sigue disponible en Creality Cloud. Si la programación queda en pausa por ausencia de la tarea, la próxima ejecución aparece vacía.
+- **Subir diseños y Ajustes.** La API distingue la última ejecución de la última subida correcta. El menú Módulos de Ajustes incorpora su icono.
+
 ## 1.0.82 — Módulos deshabilitados y limpieza manual de diseños
 
 - **Ajustes → Módulos.** Al desmarcar «Ocultar módulos tras dos días sin tarea en CC», el menú muestra de inmediato los módulos deshabilitados, incluido «Valorar perfil impresión». «Comprobar tareas ahora» actualiza el aviso según las tareas de la cuenta. La valoración sigue en pausa.
