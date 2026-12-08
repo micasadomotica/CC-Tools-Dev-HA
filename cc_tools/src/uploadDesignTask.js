@@ -89,5 +89,6 @@ export async function runUploadDesigns(task = {}, options = {}, deps = {}) {
   const projectNote = (sentProjects ? ` Proyectos: ${sentProjects} en la Galería.` : '') +
     (failedProjects.length ? ` No se pudo subir a Proyectos ${failedProjects[0].name}: ${failedProjects[0].message}` : '');
   return { success: failures.length === 0, message: message + projectNote, screenshots, details: { uploaded, failures, missing, projectUploads,
+    execution: { channel: 'browser', label: 'Chromium' },
     rewardVerification: { status: 'pending', before }, rewardPending: uploaded.length > 0 } };
 }

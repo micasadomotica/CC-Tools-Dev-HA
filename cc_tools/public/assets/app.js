@@ -4171,9 +4171,13 @@ function renderRuns() {
     item.className = `run run-${run.status}`;
     if (run.id) item.dataset.runId = run.id;
     item.innerHTML = `
-      <div>
+      <div class="run-header"><div>
         <strong>${taskLabel(run.taskId)} · ${labelStatus(run.status)}</strong>
         <span>${formatDate(run.finishedAt || run.createdAt)} · ${escapeHtml(run.source || '')}</span>
+      </div>
+        <div class="run-indicators" role="group" aria-label="Indicadores de ejecución">
+          ${runIndicators(run).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
+        </div>
       </div>
       <p>${escapeHtml(run.message || '')}</p>
       ${renderRunDetails(run)}
@@ -4202,6 +4206,41 @@ function renderRuns() {
   fields.downloadVisibleLogs.disabled = !state.logs.items.length && !browserDiagnostics?.events?.length;
 }
 
+function runIndicators(run) {
+  const details = run.details || {};
+  const channels = { api: 'API', browser: 'Chromium', mixed: 'API + Chromium' };
+  const channel = details.execution?.channel;
+  const channelLabel = details.execution?.label || channels[channel] || 'Desconocido';
+  const items = key => Array.isArray(details[key]) ? details[key] : [];
+  const downloaded = items('downloaded');
+  const acted = items('acted');
+  const actionField = { modelLikes: 'likeActionState', modelCollections: 'collectionActionState' }[run.taskId];
+  const applied = actionField && details.actionAttempt?.[actionField] === 'applied_uncredited';
+  const published = details.publicationConfirmed || (run.taskId === 'comments' && details.commentUsage?.increment > 0);
+  const confirmed = published || applied || items('commented').length || acted.length || downloaded.length ||
+    items('attemptedDownloads').some(item => item?.downloadVerified === true) ||
+    items('uploaded').length || details.boostConsumed === true || details.project?.status === 'created' || details.printId || details.printRecord?.completed ||
+    details.orderNumber || details.checkin?.status === 'completed_now';
+  let executed = 'No confirmado';
+  if (details.checkin?.status === 'already_done') executed = 'Ya realizada';
+  else if (confirmed) executed = 'Sí';
+  else if (run.status === 'skipped' || details.emptyLibrary) executed = 'No';
+
+  const statuses = [details.rewardVerification?.status, ...[...downloaded, ...acted, ...items('commented'), ...items('attemptedDownloads')]
+    .map(item => item?.rewardStatus || item?.rewardVerification?.status)];
+  let points = 'No verificado';
+  if (statuses.includes('credited')) points = 'Sí';
+  else if (statuses.includes('pending') && details.rewardPending !== false) points = 'Pendiente';
+  else if (statuses.includes('not_credited')) points = 'No';
+
+  const tone = value => ({ 'Sí': 'is-positive', No: 'is-negative', Pendiente: 'is-pending' })[value] || '';
+  return [
+    { label: 'Canal', value: channelLabel, tone: channel === 'api' ? 'is-positive' : ['browser','mixed'].includes(channel) ? 'is-pending' : '' },
+    { label: 'Ejecutada', value: executed, tone: tone(executed) },
+    { label: 'Puntos', value: points, tone: tone(points) }
+  ];
+}
+
 function downloadVisibleLogs() {
   if (!state.logs.items.length && !state.logs.browserDiagnostics?.events?.length) return;
   const exportedAt = new Date();
@@ -4216,6 +4255,7 @@ function downloadVisibleLogs() {
     lines.push('='.repeat(72));
     lines.push(`${taskLabel(run.taskId)} · ${labelStatus(run.status)}`);
     lines.push(`Fecha: ${formatDate(run.finishedAt || run.createdAt)} · Origen: ${run.source || '-'}`);
+    lines.push(runIndicators(run).map(({ label, value }) => `${label}: ${value}`).join(' · '));
     if (run.scheduledFor) lines.push(`Programada para: ${formatDate(run.scheduledFor)}`);
     if (run.message) lines.push('', run.message);
     if (run.details && Object.keys(run.details).length) {

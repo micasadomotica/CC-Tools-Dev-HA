@@ -1,6 +1,6 @@
 import { tryApiBoost } from './apiBoost.js';
 import { runApiLottery } from './apiLottery.js';
-import { excludedApiDesign } from './apiDesignCommon.js';
+import { browserFallbackResult, excludedApiDesign } from './apiDesignCommon.js';
 import { apiReadPost } from './apiRead.js';
 import { withAutomationBrowser } from './browserManager.js';
 import { executeRaffle } from './crealityTask.js';
@@ -308,7 +308,7 @@ export async function runModelBoost(taskConfig = {}) {
     } finally {
       observer.stop();
     }
-  });
+  }).then(browserFallbackResult);
 }
 
 export async function checkModelBoostAvailability(taskConfig = {}) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { browserFallbackResult } from '../src/apiDesignCommon.js';
 import { actionInfo, chooseCandidates, compareIncentiveProgress, isCollectionControlActive } from '../src/modelActionTask.js';
 
 const source = fs.readFileSync(new URL('../src/modelActionTask.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -19,6 +20,7 @@ function workflow({ saved = false, credited = true, completed = false, failReque
   const page = { locator: () => ({ first: () => control }), reload: async () => {}, waitForTimeout: async () => {} };
   const progress = done => ({ found: true, title: 'Collection Models', done, valid: 1, completed: done === 1 });
   const context = vm.createContext({
+    browserFallbackResult,
     readExcludedDesigns: async () => [], excludedApiDesign: () => false,
     tryApiBoost: async () => null, tryApiModelAction: async () => null, runApiLottery: async () => null,
     ACTIONS: { add_to_collection: actionInfo('add_to_collection') },
@@ -63,6 +65,7 @@ test('colección se completa solo después de acreditar el punto', async () => {
   const result = await flow.run();
   assert.equal(result.success, true);
   assert.equal(result.details.acted.length, 1);
+  assert.equal(result.details.execution.channel, 'browser');
   assert.deepEqual(flow.writes, ['ambiguous', 'credited']);
   assert.equal(flow.calls(), 1);
 });

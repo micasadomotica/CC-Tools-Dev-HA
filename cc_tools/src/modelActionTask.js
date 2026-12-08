@@ -1,5 +1,5 @@
 import { tryApiModelAction } from './apiModelActions.js';
-import { excludedApiDesign } from './apiDesignCommon.js';
+import { browserFallbackResult, excludedApiDesign } from './apiDesignCommon.js';
 import { appendDesign, readDesigns, readExcludedDesigns, updateDesignAction, updateDesignOwnership } from './storage.js';
 import { withAutomationBrowser } from './browserManager.js';
 import {
@@ -329,7 +329,7 @@ export async function runModelAction(actionKey, taskConfig = {}, options = {}) {
       collectionTarget = null;
       observer.stop();
     }
-  });
+  }).then(browserFallbackResult);
 }
 
 export function actionInfo(actionKey) {

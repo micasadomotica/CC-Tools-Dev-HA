@@ -1,5 +1,5 @@
 import { discoverApiDesigns } from './apiDesignDiscovery.js';
-import { excludedApiDesign } from './apiDesignCommon.js';
+import { browserFallbackResult, excludedApiDesign } from './apiDesignCommon.js';
 import { catalogCategoryUrl, sameCatalogCategoryUrl } from './catalogCategories.js';
 import fs from 'fs/promises';
 import { createWriteStream } from 'fs';
@@ -416,7 +416,7 @@ export async function runModelDownloads(taskConfig = {}, options = {}) {
       } finally {
         observer.stop();
       }
-    });
+    }).then(browserFallbackResult);
   } finally {
     scheduleTemporaryCleanup(batchDir, cleanupAfterHours * 60 * 60 * 1000);
   }

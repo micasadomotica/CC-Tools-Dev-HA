@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { browserFallbackResult } from '../src/apiDesignCommon.js';
 import { isOwnModel } from '../src/modelOwnership.js';
 
 function harness(states, { remoteDone = 0, progressAvailable = true } = {}) {
@@ -11,6 +12,7 @@ function harness(states, { remoteDone = 0, progressAvailable = true } = {}) {
     boostCount: state === 'known' ? 1 : 0 }));
   const runs = [];
   const h = vm.createContext({
+    browserFallbackResult,
     readExcludedDesigns: async () => [], excludedApiDesign: () => false,
     tryApiBoost: async () => null, tryApiModelAction: async () => null, runApiLottery: async () => null, Date, console, isOwnModel,
     readDesigns: async () => designs, readRuns: async () => runs,

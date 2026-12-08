@@ -1098,6 +1098,7 @@ async function appendExecutionError(taskId, source, startedAt, error, options = 
   });
   const details = {
     file: error.finishPrintFile || null,
+    ...(error.execution ? { execution: error.execution } : {}),
     failures: [{
       code: diagnostic.code,
       category: diagnostic.category,

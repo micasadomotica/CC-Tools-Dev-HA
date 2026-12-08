@@ -24,10 +24,17 @@ before(async () => {
     kind: 'lifecycle', phase: 'context_closed', contextId: 'previous-context',
     source: 'interactive', reason: 'manual_close', requested: true
   }], discardedEvents: 0 }));
+  const examples = {
+    21: { status: 'skipped' },
+    22: { status: 'failed', details: { execution: { channel: 'api' }, commented: [{}], rewardVerification: { status: 'not_credited' } } },
+    23: { details: { execution: { channel: 'browser', label: 'Chromium (respaldo)' }, project: { status: 'created' }, rewardVerification: { status: 'pending' } } },
+    24: { details: { execution: { channel: 'mixed' }, downloaded: [{ rewardStatus: 'credited' }] } },
+    25: { details: { checkin: { status: 'already_done' } } }
+  };
   await fs.writeFile(path.join(dataDir, 'runs.json'), JSON.stringify(Array.from({ length: 45 }, (_, index) => ({
     id: 'log-' + index, taskId: 'makeNow', status: 'success', source: 'manual',
     message: 'Registro ' + index, finishedAt: new Date(Date.now() - index * 1000).toISOString(),
-    details: index === 20 ? { cookieDiagnostics: cookieTrace } : {}
+    details: index === 20 ? { cookieDiagnostics: cookieTrace } : {}, ...examples[index]
   }))));
   const socket = net.createServer();
   socket.listen(0, '127.0.0.1');
@@ -140,6 +147,13 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     await page.locator('#logs-next').click();
     await page.waitForFunction(() => document.querySelector('#logs-page').textContent === 'Página 2 de 3');
     assert.match(await page.locator('#runs').innerText(), /Registro 20/);
+    const indicators = id => page.locator(`[data-run-id="log-${id}"] .run-indicators span`).allTextContents();
+    assert.deepEqual(await indicators(20), ['Canal: Desconocido', 'Ejecutada: No confirmado', 'Puntos: No verificado']);
+    assert.deepEqual(await indicators(21), ['Canal: Desconocido', 'Ejecutada: No', 'Puntos: No verificado']);
+    assert.deepEqual(await indicators(22), ['Canal: API', 'Ejecutada: Sí', 'Puntos: No']);
+    assert.deepEqual(await indicators(23), ['Canal: Chromium (respaldo)', 'Ejecutada: Sí', 'Puntos: Pendiente']);
+    assert.deepEqual(await indicators(24), ['Canal: API + Chromium', 'Ejecutada: Sí', 'Puntos: Sí']);
+    assert.deepEqual(await indicators(25), ['Canal: Desconocido', 'Ejecutada: Ya realizada', 'Puntos: No verificado']);
     assert.equal(await page.locator('#runs .cookie-diagnostics').count(), 0);
     const chromiumActivity = page.locator('.browser-lifecycle-diagnostics');
     await chromiumActivity.locator('summary').click();
@@ -153,6 +167,7 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     const download = await downloaded;
     const content = await fs.readFile(await download.path(), 'utf8');
     assert.match(content, /Página: 2 de 3/); assert.match(content, /Registro 20/);
+    assert.match(content, /Canal: API · Ejecutada: Sí · Puntos: No/);
     assert.doesNotMatch(content, /Registro 0\n/);
     assert.doesNotMatch(content, /cookieDiagnostics/);
     assert.doesNotMatch(content, /cf_clearance/);

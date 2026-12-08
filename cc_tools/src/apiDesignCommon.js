@@ -2,6 +2,11 @@ import { apiReadPost } from './apiRead.js';
 import { modelSlugFromUrl } from './modelIdentity.js';
 import { readApiIncentiveProgress, compareIncentiveProgress } from './incentiveTasks.js';
 export const apiExecution = { channel: 'api', label: 'API', fallbackUsed: false };
+export function browserFallbackResult(result) {
+  const mixed = result.details?.raffle?.channel === 'api';
+  const execution = { channel: mixed ? 'mixed' : 'browser', label: mixed ? 'API + Chromium' : 'Chromium (respaldo)', fallbackUsed: true };
+  return { ...result, details: { ...result.details, execution } };
+}
 export const criticalApiError = error => ['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED', 'SESSION_CHANGED', 'LOGIN_REQUIRED'].includes(error?.code);
 export async function apiAccountMatches(userId, post = apiReadPost) {
   if (!userId) return false;
