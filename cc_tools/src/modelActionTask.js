@@ -61,12 +61,13 @@ export async function runModelAction(actionKey, taskConfig = {}, options = {}) {
     Math.random
   );
 
+  const trace = {};
   const api = await tryApiModelAction(actionKey, candidates, options.ownUserId, {
-    excluded, knownDesigns: designs, signal: options.signal,
+    trace, excluded, knownDesigns: designs, signal: options.signal,
     canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns()), markAction: updateDesignAction,
     recordDesign: async design => { const stored = await appendDesign(design); return stored.excluded ? null : stored.record; }
   });
-  if (api) return api;
+  if (api) { api.details.apiTrace = trace; return api; }
 
   const failures = [];
   const acted = [];
@@ -329,7 +330,13 @@ export async function runModelAction(actionKey, taskConfig = {}, options = {}) {
       collectionTarget = null;
       observer.stop();
     }
-  }).then(browserFallbackResult);
+   }).then(browserFallbackResult).then(result => {
+    result.details.apiTrace = trace;
+    return result;
+  }).catch(error => {
+    error.technical = { browser: error.technical, apiTrace: trace };
+    throw error;
+  });
 }
 
 export function actionInfo(actionKey) {

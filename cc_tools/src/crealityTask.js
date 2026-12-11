@@ -12,7 +12,9 @@ import {
   inspectCrealityPage,
   observeCrealityPage
 } from './crealityDiagnostics.js';
-import { readPointsSummary } from './pointsCounter.js';
+import { runApiCheckin } from './apiCheckin.js';
+import { apiReadPost } from './apiRead.js';
+import { readApiPointsSummary, readPointsSummary } from './pointsCounter.js';
 import { submitDailyCheckin } from './checkinReminder.js';
 
 const CHECKIN_URL = 'https://www.crealitycloud.com/check-in';
@@ -32,6 +34,39 @@ export async function closeLoginBrowser() {
 }
 
 export async function runCrealityCheckin(options = {}) {
+  const outcome = await runApiCheckin({ post: apiReadPost, timezone: options.timezone });
+  const apiTrace = outcome.trace;
+  if (!outcome.fallback) {
+    const execution = { channel: 'api', label: 'API', fallbackUsed: false };
+    if (outcome.checkin.success) {
+      const checkin = outcome.checkin;
+      let raffle = null;
+      const screenshots = [];
+      if (!options.skipRaffle) {
+        const pointsBefore = await readApiPointsSummary({ timezone: options.timezone });
+        raffle = await runApiLottery(6);
+        if (!raffle) {
+          try {
+            raffle = await withAutomationBrowser({}, async (context) => {
+              const page = context.pages()[0] || await context.newPage();
+              return executeRaffle(page, screenshots, { activeChannel: 6, skipApi: true });
+            });
+          } catch { raffle = { success: false, status: 'draw_failed', prizes: [], reason: 'Check-in confirmado; lotería pendiente.' }; }
+          execution.channel = 'mixed'; execution.label = 'API (check-in) + Playwright (lotería)'; execution.fallbackUsed = true;
+        }
+        const pointsAfter = await readApiPointsSummary({ timezone: options.timezone });
+        raffle = reconcileRafflePoints(raffle, pointsBefore, pointsAfter);
+      }
+      const pointsSummary = await readApiPointsSummary({ timezone: options.timezone });
+      return { success: true, message: options.skipRaffle ? manualCheckinMessage(checkin) : buildCheckinRunMessage(checkin, raffle), screenshots, details: { ...checkinDetails(checkin, raffle, pointsSummary), execution, checkinApiTrace: apiTrace } };
+    }
+    return {
+      success: false, message: outcome.diagnostic.message, screenshots: [],
+      details: { execution, checkin: outcome.checkin, checkinApiTrace: apiTrace, diagnostics: [outcome.diagnostic] }
+    };
+  }
+  const fallbackExecution = { channel: 'browser', label: 'Playwright (respaldo)', fallbackUsed: true,
+    fallbackReason: `API_CHECKIN_${apiTrace.before.api.reason || 'STATE_UNRECOGNIZED'}`, fallbackContext: apiTrace };
   return withAutomationBrowser({}, async (context) => {
     const screenshots = [];
     const page = context.pages()[0] || await context.newPage();
@@ -109,7 +144,7 @@ export async function runCrealityCheckin(options = {}) {
     } finally {
       observer.stop();
     }
-  });
+  }).then(result => ({ ...result, details: { ...result.details, execution: { ...fallbackExecution, ...result.details?.execution }, checkinApiTrace: apiTrace } }));
 }
 
 async function executeCheckin(page, screenshots, observer) {

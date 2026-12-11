@@ -1,12 +1,19 @@
+import { createApiModelIdentityResolver } from './apiModelIdentity.js';
+import { updateDesignMetadata } from './storage.js';
+import { summarizeApiResponse, diagnosticDesign } from './apiDiagnostics.js';
 import { apiReadPost } from './apiRead.js';
-import { modelSlugFromUrl } from './modelIdentity.js';
 import { apiAccountMatches, apiExecution, apiProgress, excludedApiDesign, matchesDesign } from './apiDesignCommon.js';
 import { pendingDesignIntent, reserveDesignIntent, completeDesignIntent, pendingDesignResult } from './apiDesignIntents.js';
 
 export async function tryApiBoost(candidates, ownUserId, { excluded = [], canUse = async () => true, markBoosted, raffle, verify,
-  post = apiReadPost, signal, pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent } = {}) {
+  trace = {}, post = apiReadPost, signal, pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent } = {}) {
   if (await pending(ownUserId, 'boost')) return pendingDesignResult('boost');
-  const request = (path, body = {}) => post(path, body, { signal, expectedUserId: ownUserId });
+  const request = async (path, body = {}, options = {}) => {
+    const response = await post(path, body, { ...options, signal: signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal || options.signal, expectedUserId: ownUserId });
+    trace.api = summarizeApiResponse(response, path);
+    return response;
+  };
+  const resolveIdentity = createApiModelIdentityResolver({ post: request, persistIdentity: (id, metadata) => updateDesignMetadata(id, metadata, ownUserId) });
   if (!await apiAccountMatches(ownUserId, request)) return null;
   const progress = await apiProgress('Model Boost', request);
   if (!progress) return null;
@@ -17,11 +24,15 @@ export async function tryApiBoost(candidates, ownUserId, { excluded = [], canUse
   if (!stock.ok || count == null || !Number.isInteger(Number(count)) || Number(count) < 0) return null;
   if (!Number(count)) return { success: true, skipped: true, message: 'No hay boosts disponibles.', screenshots: [], details: { execution: apiExecution, ticketsAvailable: 0, availabilityCheckedAt: new Date().toISOString() } };
   for (const design of candidates) {
-    const response = await request('/api/cxy/v3/model/modelGroupDetail', { id: design.modelGroupId || modelSlugFromUrl(design.url) });
+    trace.design = diagnosticDesign(design);
+    const identity = await resolveIdentity(design);
+    if (!identity.id) { trace.identity = identity.diagnostic; continue; }
+    const response = await request('/api/cxy/v3/model/modelGroupDetail', { id: identity.id });
     const model = response.result?.groupItem;
     if (!response.ok || !model || !matchesDesign(model, design)) return null;
     const owner = String(model.userInfo?.userId || model.userId || '');
     if (!owner || !/^[a-f0-9]{24}$/i.test(String(model.id || ''))) return null;
+    if (design.ownerUserId && String(design.ownerUserId) !== owner) continue;
     if (owner === String(ownUserId) || excludedApiDesign(model, excluded)) continue;
     if (design.favoriteProfileId && String(design.favoriteProfileId) !== owner) return null;
     const permission = await request('/api/cxy/v2/boost/checkPermission', { modelGroupId: model.id });

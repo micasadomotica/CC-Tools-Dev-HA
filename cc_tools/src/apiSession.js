@@ -1,5 +1,7 @@
 import { requestCrealityJson } from './apiTransport.js';
 
+import { completeApiClientMetadata } from './apiClientMetadata.js';
+
 const allowed = /^__cxy_(?:token|uid|session|duid|app_id|app_ver|platform|os_ver|brand|app_ch|timezone|os_lang)_$/i;
 let headers = null;
 let revision = 0;
@@ -15,15 +17,17 @@ export function rememberApiSession(requestHeaders = {}, expectedUserId = '') {
     .map(([key, value]) => [key.toLowerCase(), String(value)]));
   if (!selected.__cxy_token_ || !selected.__cxy_uid_
     || (expectedUserId && selected.__cxy_uid_ !== String(expectedUserId))) return false;
-  headers = selected;
+  headers = { ...selected, ...completeApiClientMetadata(selected) };
   revision++;
   return true;
 }
 
 async function request(path, method, body, params, options = {}) {
   if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return { ok: false, reason: 'INVALID_ENDPOINT' };
-  const url = new URL(path, 'https://api.crealitycloud.com');
-  if (url.origin !== 'https://api.crealitycloud.com' || !url.pathname.startsWith('/api/')) return { ok: false, reason: 'INVALID_ENDPOINT' };
+  const webCheckin = ['/api/cxy/v2/task/getLastCheckin', '/api/cxy/v2/task/checkinV2', '/api/cxy/v2/task/checkinV2History'].includes(path);
+  const origin = webCheckin ? 'https://www.crealitycloud.com' : 'https://api.crealitycloud.com';
+  const url = new URL(path, origin);
+  if (url.origin !== origin || !url.pathname.startsWith('/api/')) return { ok: false, reason: 'INVALID_ENDPOINT' };
   if (!headers) return { ok: false, reason: 'NO_SESSION' };
   const session = headers;
   const version = revision;
@@ -31,7 +35,7 @@ async function request(path, method, body, params, options = {}) {
     if (value !== '' && value !== null && value !== undefined) url.searchParams.set(key, String(value));
   }
   const result = await requestCrealityJson(url, { ...options, method, body,
-    headers: method === 'GET' && url.pathname.startsWith('/api/rest/lottery/') ? { ...session, __cxy_platform_: '4', __lottery_ch_: '1' } : session });
+    headers: webCheckin ? { ...session, origin } : method === 'GET' && url.pathname.startsWith('/api/rest/lottery/') ? { ...session, __cxy_platform_: '4', __lottery_ch_: '1' } : session });
   if (version !== revision) return { ok: false, reason: 'SESSION_CHANGED', uncertain: method !== 'GET' };
   if (result.reason === 'LOGIN_REQUIRED') clearApiSession();
   return result;

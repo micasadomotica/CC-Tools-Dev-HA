@@ -50,7 +50,8 @@ export async function runModelBoost(taskConfig = {}) {
     });
   }
   const candidates = boostCandidatesForRun(designs, runs, taskConfig.timezone).filter(design => !excludedApiDesign({ id: design.modelGroupId, url: design.url, urlAlias: design.modelSlug }, excluded));
-  const api = await tryApiBoost(candidates, taskConfig.ownUserId, { excluded, signal: taskConfig.signal,
+  const trace = {};
+  const api = await tryApiBoost(candidates, taskConfig.ownUserId, { trace, excluded, signal: taskConfig.signal,
     canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns()),
     markBoosted: markDesignBoosted, verify: verifyBoostLottery,
     raffle: async () => {
@@ -60,7 +61,7 @@ export async function runModelBoost(taskConfig = {}) {
       return { ...browserResult, channel: 'browser' };
     }
   });
-  if (api) return api;
+  if (api) { api.details.apiTrace = trace; return api; }
 
   return withAutomationBrowser({}, async (context) => {
     const page = context.pages()[0] || await context.newPage();
@@ -308,7 +309,13 @@ export async function runModelBoost(taskConfig = {}) {
     } finally {
       observer.stop();
     }
-  }).then(browserFallbackResult);
+   }).then(browserFallbackResult).then(result => {
+    result.details.apiTrace = trace;
+    return result;
+  }).catch(error => {
+    error.technical = { browser: error.technical, apiTrace: trace };
+    throw error;
+  });
 }
 
 export async function checkModelBoostAvailability(taskConfig = {}) {

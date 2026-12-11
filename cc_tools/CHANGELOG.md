@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.84
+
+- La recuperación automática de sesión conserva los metadatos de cada cuenta y actualiza el huso horario al renovar el acceso.
+- El check-in usa la API web y verifica el estado o el historial del día tras el envío.
+- Colecciones y boosts recuperan el ID de diseños antiguos y continúan si no pueden verificarlo.
+- Los diagnósticos incluyen el paso API y los datos depurados de la respuesta.
+- La impresión muestra «Envío aceptado» hasta que la impresora confirma el trabajo y «Confirmación pendiente» tras dos minutos.
+
 ## 1.0.83 — Confirmación de comentarios y API de Home Assistant
 
 - **Comentarios y logs.** Un comentario publicado con recompensa sin confirmar muestra «Ejecutada: Sí» y «Puntos: No verificado». Cuando Creality Cloud confirma el objetivo diario más tarde, la tarjeta actualiza el resultado y conserva la hora de la publicación.

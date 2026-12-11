@@ -31,7 +31,7 @@ export async function tryApiSession({ expectedUserId = '', requireAutoLogin = fa
   if (!result.ok) {
     if (requireAutoLogin && !(await allowed())) return { authenticated: false, reason: 'RECOVERY_CANCELLED' };
     if (['NO_SESSION', 'LOGIN_REQUIRED'].includes(result.reason) && config.crealitySession?.autoLoginEnabled === true) {
-      const restored = await recover({ enabled: true, expectedUserId: userId, signal, canRecover: allowed });
+      const restored = await recover({ enabled: true, expectedUserId: userId, signal, timezone: config.timezone, canRecover: allowed });
       return { ...restored, expectedUserId: userId };
     }
     return { ...result, authenticated: false, expectedUserId: userId };
@@ -77,7 +77,7 @@ export async function captureBrowserApiSession(context, response, payload, { loa
       const current = await loadConfig();
       return current.crealitySession?.autoLoginEnabled === true
         && (!current.crealityProfile?.userId || String(current.crealityProfile.userId) === userId);
-    });
+    }, { requestHeaders: headers, timezone: latest.timezone });
   } finally { clearTimeout(timer); }
   return true;
 }
