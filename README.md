@@ -2,7 +2,15 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.83**. Actualiza el seguimiento de comentarios y descargas y amplía la API local para Home Assistant. Compatible con Creality Cloud Dev HA 1.0.8.
+**Versión 1.0.84**. Compatible con Creality Cloud Dev HA 1.0.8.
+
+### Novedades de 1.0.84
+
+- La recuperación automática de sesión conserva los metadatos de cada cuenta y actualiza el huso horario al renovar el acceso.
+- El check-in usa la API web y verifica el estado o el historial del día tras el envío.
+- Colecciones y boosts recuperan el ID de diseños antiguos y continúan si no pueden verificarlo.
+- Los diagnósticos incluyen el paso API y los datos depurados de la respuesta.
+- La impresión muestra «Envío aceptado» hasta que la impresora confirma el trabajo y «Confirmación pendiente» tras dos minutos.
 
 ### Novedades de 1.0.83
 

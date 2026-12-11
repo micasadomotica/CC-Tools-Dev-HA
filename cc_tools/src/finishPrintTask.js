@@ -57,7 +57,7 @@ export async function startVirtualPrint(taskConfig = {}) {
     if (execution.skipped) return { success: true, skipped: true, message: execution.message, details: execution };
     return {
       success: true,
-      message: `Impresión iniciada: ${file.name}`,
+      message: `Envío de impresión aceptado: ${file.name}. Esperando confirmación de la impresora.`,
       details: {
         ...execution,
         printerProfileId: taskConfig.activePrinterProfileId || '',

@@ -66,13 +66,17 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
     let pictures = [];
     try {
       const validation = await request('/api/cxy/v2/green/content', { sourceType: 'comment', contents: [{ dataId: 'modelCommentDesc', content: entry.text }] });
+      if (!validation.ok && validation.diagnostic) {
+        details.incident = validation.diagnostic;
+        return result(false, 'La API no pudo validar el comentario.');
+      }
       if (!validation.ok) return null;
       assertCommentValidation(validation, 'texto');
       if (kind === 'image') pictures = [await uploadImage(entry.image, imageDirectory, { post: request, signal })];
     } catch (error) {
       if (criticalApiError(error) || signal?.aborted) throw error;
       if (['COMMENT_IMAGE_API_UNAVAILABLE', 'COMMENT_VALIDATION_UNAVAILABLE', 'COMMENT_VALIDATION_FORMAT_UNKNOWN'].includes(error.code)) return null;
-      details.failures.push({ error: error.code || 'COMMENT_IMAGE_UPLOAD_FAILED' });
+      details.failures.push({ error: error.code || 'COMMENT_IMAGE_UPLOAD_FAILED', technical: error.technical });
       return result(false, 'No se pudo preparar o validar el comentario. No se ha publicado.');
     }
     signal?.throwIfAborted();

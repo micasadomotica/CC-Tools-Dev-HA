@@ -1,3 +1,4 @@
+import { buildApiDiagnostic } from './apiDiagnostics.js';
 import crypto from 'node:crypto';
 import { isSecurityChallengeResponse, securityChallengeProvider } from './crealityDiagnostics.js';
 
@@ -19,7 +20,7 @@ export async function requestCrealityJson(url, { method = 'POST', headers = {}, 
   timeoutMs = 15000, fetcher = globalThis.fetch } = {}) {
   let endpoint;
   try { endpoint = new URL(url); } catch { return { ok: false, reason: 'INVALID_ENDPOINT' }; }
-  if (!ORIGINS.has(endpoint.origin) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
+  if ((!ORIGINS.has(endpoint.origin) && !(endpoint.origin === 'https://www.crealitycloud.com' && /^\/api\/cxy\/v2\/task\/(getLastCheckin|checkinV2|checkinV2History)$/.test(endpoint.pathname))) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
     return { ok: false, reason: 'INVALID_ENDPOINT' };
   }
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -62,11 +63,12 @@ export async function requestCrealityJson(url, { method = 'POST', headers = {}, 
     if (!response.ok) return fail('HTTP_ERROR', { httpStatus: response.status });
     let payload;
     try { payload = JSON.parse(text); } catch { return fail('INVALID_RESPONSE', { httpStatus: response.status }); }
+    if (!/oauth|login/i.test(endpoint.pathname)) Object.assign(diagnostic, buildApiDiagnostic({ endpoint: endpoint.href, method, httpStatus: response.status, payload }, { headers, body }));
     if (payload?.code === 4) return fail('LOGIN_REQUIRED', { code: 4, httpStatus: response.status });
     if (typeof payload?.code !== 'number') return fail('INVALID_RESPONSE', { httpStatus: response.status });
     if (payload.code !== 0) return fail('API_ERROR', { code: payload.code, httpStatus: response.status });
     if (!Object.hasOwn(payload, 'result') && !(method === 'POST' && endpoint.pathname === '/api/cxy/v3/model/downloadSuccess')) return fail('INVALID_RESPONSE', { httpStatus: response.status });
-    return { ok: true, result: payload.result };
+    return { ok: true, result: payload.result, diagnostic };
   } catch {
     return fail(signal?.aborted ? 'REQUEST_ABORTED' : timeout.aborted ? 'API_TIMEOUT' : 'NETWORK_ERROR');
   }

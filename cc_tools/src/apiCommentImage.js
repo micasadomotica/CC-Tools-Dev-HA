@@ -52,6 +52,6 @@ function validationError(code, message, response, kind) {
     riskLevel: String(item?.riskLevel || '').slice(0, 80), isPorn: item?.isPorn === true,
     error: typeof item?.error === 'number' || typeof item?.error === 'boolean' ? item?.error : Boolean(item?.error)
   })) : [];
-  const technical = JSON.stringify({ kind, responseCode: response.code ?? null, reason: response.reason || '', httpStatus: response.httpStatus ?? null, checks });
+  const technical = JSON.stringify({ kind, serverMessage: response.diagnostic?.serverMessage, requestId: response.diagnostic?.requestId, endpoint: response.diagnostic?.endpoint, responseCode: response.code ?? null, reason: response.reason || '', httpStatus: response.httpStatus ?? null, checks });
   return Object.assign(new Error(message), { code, category: 'validation', technical });
 }

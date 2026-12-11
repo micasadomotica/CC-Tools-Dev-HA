@@ -1,15 +1,23 @@
+import { createApiModelIdentityResolver } from './apiModelIdentity.js';
+import { updateDesignMetadata } from './storage.js';
+import { summarizeApiResponse, diagnosticDesign } from './apiDiagnostics.js';
 import { apiReadPost } from './apiRead.js';
 import { modelSlugFromUrl } from './modelIdentity.js';
 import { apiAccountMatches, apiExecution, apiProgress, apiRewardAfter, excludedApiDesign, matchesDesign } from './apiDesignCommon.js';
 import { pendingDesignIntent, reserveDesignIntent, completeDesignIntent, pendingDesignResult } from './apiDesignIntents.js';
 
 export async function tryApiModelAction(actionKey, candidates, ownUserId, {
-  excluded = [], knownDesigns = candidates, canUse = async () => true, markAction, recordDesign, post = apiReadPost, signal,
+  excluded = [], knownDesigns = candidates, canUse = async () => true, markAction, recordDesign, trace = {}, post = apiReadPost, signal,
   pending = pendingDesignIntent, reserve = reserveDesignIntent, complete = completeDesignIntent,
   reward = apiRewardAfter
 } = {}) {
   if (await pending(ownUserId, actionKey)) return pendingDesignResult(actionKey);
-  const request = (path, body = {}) => post(path, body, { signal, expectedUserId: ownUserId });
+  const request = async (path, body = {}, options = {}) => {
+    const response = await post(path, body, { ...options, signal: signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal || options.signal, expectedUserId: ownUserId });
+    trace.api = summarizeApiResponse(response, path);
+    return response;
+  };
+  const resolveIdentity = createApiModelIdentityResolver({ post: request, persistIdentity: (id, metadata) => updateDesignMetadata(id, metadata, ownUserId) });
   if (!await apiAccountMatches(ownUserId, request)) return null;
   const like = actionKey === 'like_model';
   const title = like ? 'Like 3D Model' : 'Collection Models';
@@ -40,11 +48,15 @@ export async function tryApiModelAction(actionKey, candidates, ownUserId, {
       if (index >= pool.length) break;
     }
     let design = pool[index];
-    const response = await request('/api/cxy/v3/model/modelGroupDetail', { id: design.modelGroupId || modelSlugFromUrl(design.url) });
+    trace.design = diagnosticDesign(design);
+    const identity = like ? { id: design.modelGroupId || modelSlugFromUrl(design.url) } : await resolveIdentity(design);
+    if (!identity.id) { trace.identity = identity.diagnostic; continue; }
+    const response = await request('/api/cxy/v3/model/modelGroupDetail', { id: identity.id });
     const model = response.result?.groupItem;
     if (!response.ok || !model || !matchesDesign(model, design)) return null;
     const owner = String(model.userInfo?.userId || model.userId || '');
     if (!owner || !/^[a-f0-9]{24}$/i.test(String(model.id || ''))) return null;
+    if (design.ownerUserId && String(design.ownerUserId) !== owner) continue;
     if (owner === String(ownUserId) || excludedApiDesign(model, excluded) || model.isPay === true || model.isCommercial === true) continue;
     if (design.favoriteProfileId && String(design.favoriteProfileId) !== owner) return null;
     const applied = like ? model.isLike : model.isCollection;
