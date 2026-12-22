@@ -76,9 +76,7 @@ export function markAutomaticLoginAttempt(config, status = 'attempting', message
 export function crealitySessionState(config = {}) {
   const explicit = config.crealitySession?.authenticated;
   const closedByHealth = config.automationHealth?.reasonCode === 'LOGIN_REQUIRED';
-  const authenticated = typeof explicit === 'boolean'
-    ? explicit && !closedByHealth
-    : Boolean(config.crealityProfile?.userId) && !closedByHealth;
+  const authenticated = explicit === true && !closedByHealth;
   return {
     authenticated,
     state: authenticated ? 'open' : 'closed',

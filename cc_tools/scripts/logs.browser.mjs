@@ -221,7 +221,7 @@ test('el indicador del avatar y la API de HA coinciden al abrir y perder la sesi
     config.crealityProfile = { userId: '123', name: 'Perfil de prueba', avatarUrl: '', updatedAt: new Date().toISOString() };
     const checkedAt = '2026-10-15T08:00:00.000Z';
     for (const scenario of [
-      { authenticated: null, open: true },
+      { authenticated: null, open: false },
       { authenticated: false, open: false },
       { authenticated: true, open: true },
       { authenticated: true, healthClosed: true, open: false }
@@ -233,16 +233,16 @@ test('el indicador del avatar y la API de HA coinciden al abrir y perder la sesi
       assert.equal(integration.session.authenticated, scenario.open);
       assert.equal(integration.session.state, scenario.open ? 'open' : 'closed');
       assert.equal(integration.session.checkedAt, checkedAt);
-      assert.equal(integration.session.reason, scenario.open ? '' : 'Sesión caducada');
+      assert.equal(integration.session.reason, scenario.open || scenario.authenticated === null ? '' : 'Sesión caducada');
       await page.goto(baseUrl);
       await page.waitForFunction(() => document.querySelector('#creality-session-indicator').title.startsWith('Sesión:'));
-      const label = scenario.open ? 'Sesión: Abierta' : 'Sesión: Cerrada';
+      const label = scenario.authenticated === null ? 'Sesión: Sin confirmar' : scenario.open ? 'Sesión: Abierta' : 'Sesión: Cerrada';
       await page.waitForFunction(expected => document.querySelector('#creality-session-indicator').title === expected, label);
       const indicator = page.locator('#creality-session-indicator');
       assert.equal(await indicator.evaluate(element => element.classList.contains('is-open')), scenario.open);
       assert.equal(await indicator.evaluate(element => getComputedStyle(element).backgroundColor), scenario.open ? 'rgb(46, 232, 107)' : 'rgb(255, 64, 87)');
       assert.equal(await indicator.evaluate(element => element.parentElement.id === 'creality-user-avatar'), false);
-      assert.match(await page.locator('#creality-user-avatar').getAttribute('aria-label'), scenario.open ? /Sesión abierta/ : /Sesión cerrada/);
+      assert.match(await page.locator('#creality-user-avatar').getAttribute('aria-label'), scenario.authenticated === null ? /Sesión sin confirmar/ : scenario.open ? /Sesión abierta/ : /Sesión cerrada/);
     }
     assert.deepEqual(errors, []);
   } finally {
@@ -417,6 +417,7 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     config.dailyProgress.catalog={userId:'catalog-test',entries:{comments:{limit:0,missingDays:2}}};
     await fs.writeFile(configPath,JSON.stringify(config));
     await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
+    await page.route('**/api/made-to-shine',route=>route.fulfill({json:{ok:true,ended:true,enabled:false}}));
     await page.route('**/api/progress/refresh*',route=>route.fulfill({json:{ok:true}}));
     await page.goto(baseUrl);
     const card=page.locator('.tool-card').filter({has:page.locator('#comments-daily-badge')});
@@ -427,9 +428,15 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     const checkbox=page.locator('#hide-unavailable-modules');
     assert.equal(await checkbox.isChecked(),true);
     const rating=page.locator('#ratemake-card');
+    await page.waitForFunction(()=>document.querySelector('#shine-card').hidden);
     assert.equal(await rating.evaluate(el=>el.hidden),true);
     await checkbox.uncheck();
     await page.waitForFunction(()=>!document.querySelector('#comments-daily-badge').closest('article').hidden);
+    assert.equal(await page.locator('#shine-card').evaluate(el=>el.hidden),false);
+    assert.equal(await page.locator('#shine-mode').textContent(),'Finalizada');
+    assert.equal(await page.locator('#shine-card h2').textContent(),'Hecho para brillar');
+    assert.match(await page.locator('#shine-card').textContent(),/Made to Shine - Creality Cloud Awards/);
+    assert.equal(await page.locator('#shine-enable').evaluate(el=>el.hidden),true);
     assert.match(await card.locator('.cc-task-unavailable').textContent(),/tarea no disponible/);
     const persisted=await (await fetch(baseUrl+'/api/status')).json();
     assert.equal(persisted.config.hideUnavailableModules,false);

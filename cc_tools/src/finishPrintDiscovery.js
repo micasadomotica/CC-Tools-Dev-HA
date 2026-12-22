@@ -76,26 +76,35 @@ async function printersFromResponses(response, groupsResponse) {
 
 export async function discoverGcodeFiles(printer = {}) {
   const requestedPrinter = String(printer.name || '').trim();
-  const printerInterName = String(printer.printerInterName || '').trim();
-  const deviceType = Number(printer.deviceType);
   if (!requestedPrinter) throw discoveryError('FINISH_PRINT_PRINTER_REQUIRED', 'Selecciona una impresora.');
-  if (!printerInterName || !Number.isFinite(deviceType)) {
-    throw discoveryError(
-      'FINISH_PRINT_PRINTER_METADATA_REQUIRED',
-      'Actualiza las impresoras y vuelve a seleccionar la impresora.'
-    );
+
+  let discoveredPrinter;
+  if (!printer.deviceName) {
+    const response = await apiPost(LIMIT_DEVICE_LIST_PATH, {});
+    if (response.ok) discoveredPrinter = uniquePrinterByName(response.result, requestedPrinter);
   }
 
-  const library = printer.deviceName ? await apiGcodeLibrary() : null;
+  const deviceName = printer.deviceName || discoveredPrinter?.deviceName;
+  const library = deviceName ? await apiGcodeLibrary() : null;
   if (library) {
     const compatible = [];
     let complete = true;
     for (const file of library) {
-      const check = await apiPost('/api/rest/print/cluster/devices/checkGcodePrintDevice', { dn: printer.deviceName, selectedGcodeId: file.id });
-      if (!check.ok || check.result?.printable == null || ![0, 1].includes(Number(check.result?.printable))) { complete = false; break; }
+      const check = await apiPost('/api/rest/print/cluster/devices/checkGcodePrintDevice', { dn: deviceName, selectedGcodeId: file.id });
+      if (!check.ok || check.result?.printable == null || ![0, 1].includes(Number(check.result.printable))) { complete = false; break; }
       if (Number(check.result?.printable) === 1) compatible.push(file);
     }
     if (complete) return compatible;
+  }
+
+  const printerInterName = String(printer.printerInterName || discoveredPrinter?.printerInterName || '').trim();
+  const rawDeviceType = printer.deviceType ?? discoveredPrinter?.deviceType;
+  const deviceType = Number(rawDeviceType);
+  if (!printerInterName || rawDeviceType == null || rawDeviceType === '' || !Number.isFinite(deviceType)) {
+    throw discoveryError(
+      'FINISH_PRINT_PRINTER_METADATA_REQUIRED',
+      'Actualiza las impresoras e inténtalo de nuevo.'
+    );
   }
 
   return withAutomationBrowser({}, async (context) => {
@@ -291,6 +300,15 @@ export function parsePrinterNames(text) {
   }
 
   return [...new Set(result)].map((name) => ({ name }));
+}
+
+export function uniquePrinterByName(result, name) {
+  const list = result?.limitList;
+  if (!Array.isArray(list) || (result.deviceCount != null && Number(result.deviceCount) !== list.length)) return;
+  const printers = parsePrinterResponse({ code: 0, result });
+  if (printers.length !== list.length) return;
+  const matches = printers.filter(item => item.name === name);
+  if (matches.length === 1) return matches[0];
 }
 
 export function parsePrinterResponse(payload) {

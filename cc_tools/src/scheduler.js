@@ -12,6 +12,7 @@ import { MAKENOW_HOME } from './makeNowProjects.js';
 import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
 import { designCleanupPredicate, withDesignCleanupLock } from './designCompletion.js';
 import { runCrealityCheckin } from './crealityTask.js';
+import { manageShine, shineDue } from './madeToShine.js';
 import { runModelDownloads } from './modelDownloadTask.js';
 import { actionInfo, runModelAction } from './modelActionTask.js';
 import { sendTelegram } from './telegram.js';
@@ -589,6 +590,13 @@ async function tick() {
   }
   if (running) return;
   if (await refreshScheduledShopOrders(config)) return;
+  if (await shineDue(config) && !running && !stopping) {
+    const token = beginSchedulerRun('madeToShine', 'schedule', 125000, new Date());
+    try {
+      await manageShine('run', AbortSignal.any([runningAbortController.signal, AbortSignal.timeout(120000)]));
+    } finally { releaseSchedulerRun(token); }
+    return;
+  }
   const runs = await readRuns();
   if (await redeemScheduledShopGoal(config)) return;
   const catalog = dailyProgress(config, runs).catalog || {};

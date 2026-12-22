@@ -38,14 +38,75 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
         deviceName: 'device1', printerInterName: 'F001', model: 'Ender-3 V3', connected: true,
         state: 0, stateLabel: 'Inactiva', active: false, pending: false }];
       if (url.pathname === '/api/tasks/finish-print/discover-library') response.files = [gcode, project];
+      if (url.pathname === '/api/tasks/finish-print/discover-files') {
+        assert.equal(request.postDataJSON().profileId, 'p1');
+        assert.equal(request.postDataJSON().deviceName, 'device1');
+        response.files = [{ id: 'g2', name: 'Otro.gcode' }];
+      }
+      if (url.pathname === '/api/made-to-shine') {
+        if (request.postDataJSON().action === 'prizes') return route.fulfill({ json: {
+          ok: true, id: 178, prizes: [{ name: '500 Points', time: new Date(2026, 11, 22, 18, 13).getTime() }]
+        } });
+        response.enabled = request.postDataJSON().action === 'enable';
+        response.next = Date.now() + 60000;
+        response.last = { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), groups: [{ used: 8, total: 8 }, { used: 15, total: 15 }],
+          saved: 23, prizes: [], notices: [], tickets: 0 };
+      }
       return route.fulfill({ json: response });
     });
     await page.goto('https://cc.test');
     await page.locator('#open-finish-print-config').waitFor();
+    await page.locator('#shine-card').getByText(/Creadores 8\/8 · Modelos 15\/15/).waitFor();
+    const badge = page.locator('#shine-mode');
+    assert.equal(await badge.textContent(), '2/2');
+    assert.equal(await badge.evaluate(el => el.classList.contains('is-complete')), true);
+    const gear = page.locator('#open-shine-config');
+    const toggle = page.locator('#shine-enabled');
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('#shine-card .tool-switch').click();
+    assert.equal(await toggle.isChecked(), false);
+    await gear.click({ position: { x: 48, y: 48 } });
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#shine-enable').click();
+    await page.locator('#shine-disable').waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    await page.keyboard.press('Escape');
+    await page.locator('#shine-config').waitFor({ state: 'hidden' });
+    if (process.env.SHINE_CAPTURE) {
+      await fs.mkdir('../../output', {recursive:true});
+      await page.locator('#shine-card').screenshot({path:'../../output/hecho-para-brillar.png'});
+    }
+    await gear.click({ position: { x: 48, y: 48 } });
+    if (process.env.SHINE_CAPTURE) await page.locator('#shine-config').screenshot({path:'../../output/opciones-brillar.png'});
+    await page.locator('#shine-prizes').click();
+    await page.locator('#shine-list time').waitFor();
+    assert.equal(await page.locator('#shine-list strong').textContent(), '500 Points');
+    assert.match(await page.locator('#shine-official').getAttribute('href'), /activeId=178/);
+    if (process.env.SHINE_CAPTURE) await page.locator('#shine-config').screenshot({path:'../../output/premios-brillar.png'});
+    await page.locator('#shine-back').click();
+    await page.locator('#shine-disable').click();
+    await page.locator('#shine-disable').waitFor({ state: 'hidden' });
+    assert.equal(await toggle.isChecked(), false);
+    for (const [used, expected] of [[8, '1/2'], [0, '0/2']]) {
+      await page.route('**/api/made-to-shine', route => route.fulfill({ json: {
+        ok: true, enabled: false, last: { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+          groups: [{ used, total: 8 }, { used: 10, total: 15 }], tickets: 0 }
+      } }), { times: 1 });
+      await page.locator('#shine-refresh').click();
+      await page.waitForFunction(value => document.querySelector('#shine-mode').textContent === value, expected);
+      assert.equal(await badge.evaluate(el => el.classList.contains('is-complete')), false);
+    }
+    await page.locator('#shine-config form button').click();
     assert.equal(await page.locator('#ratemake-card').isVisible(), false);
     await page.locator('#open-finish-print-config').click();
     await page.locator('#toggle-finish-print-setup').click();
     await page.locator('[data-finish-profile-action="discover-files"]').first().waitFor();
+    await page.locator('[data-finish-printer-picker]').selectOption('Taller');
+    await page.locator('[data-finish-profile-action="add"]').click();
+    assert.equal(await page.locator('.finish-printer-profile').count(), 1);
+    assert.ok(await page.locator('.finish-gcode-search').evaluate(el => el === document.activeElement));
+    await page.locator('.finish-gcode-search').click();
+    await page.locator('.finish-files-list input[data-file-name="Otro.gcode"]').waitFor({ state: 'attached' });
     assert.equal(await page.getByText('Buscar 3MF', { exact: true }).count(), 0);
     assert.equal(await page.locator('.finish-files-list input[data-file-name="Prueba.gcode"]').isChecked(), true);
     assert.equal(await page.locator('[data-finish-profile-field="printMode"]').inputValue(), 'quantities');
