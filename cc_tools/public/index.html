@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CC Tools Dev</title>
     <link rel="icon" type="image/png" href="/assets/app-icon.png">
-    <link rel="stylesheet" href="/assets/styles.css?v=1.0.85">
-    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.85">
+    <link rel="stylesheet" href="/assets/styles.css?v=1.0.86">
+    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.86">
   </head>
   <body>
     <aside id="security-challenge-banner" class="security-challenge-banner" role="status" hidden>
@@ -239,7 +239,10 @@
             <h2 class="tool-title"><svg class="tool-title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v2h4v3a6 6 0 0 1-5.8 6A7 7 0 0 1 13 16v4h5v2H6v-2h5v-4a7 7 0 0 1-4.2-3A6 6 0 0 1 1 7V4h4zm0 4H3v1a4 4 0 0 0 2.5 3.7A9 9 0 0 1 5 8zm14 0v2q0 1.5-.5 2.7A4 4 0 0 0 21 7V6z"/></svg><span>Hecho para brillar</span></h2>
             <p>Vota en Made to Shine - Creality Cloud Awards y participa en el sorteo diario.</p>
             <p id="shine-progress">Consulta tus votos de hoy y los boletos del canal 7.</p>
-            <p id="shine-feedback" role="status"></p>
+            <div class="tool-meta">
+              <span>Última ejecución:</span><strong id="shine-last">-</strong>
+              <span>Próxima ejecución:</span><strong id="shine-next">-</strong>
+            </div>
             <p id="shine-alert" role="alert"></p>
           </div>
           <label class="switch tool-switch" title="Votación automática">
@@ -436,6 +439,7 @@
                 </span>
               </label>
               <div class="button-row">
+                <button id="shine-archive" type="button" class="secondary">Mis premios · Hecho para brillar</button>
                 <button id="check-daily-modules" type="button">Comprobar tareas ahora</button>
                 <span id="module-check-status" class="muted" role="status" aria-live="polite"></span>
               </div>
@@ -588,6 +592,22 @@
                 <label class="check-option notification-error">
                   <input id="notify-comment-schedule-disabled" type="checkbox">
                   <span>Cuando se desactive o pause la programación de comentarios</span>
+                </label>
+                <label class="check-option notification-success">
+                  <input id="notify-shine-Complete" type="checkbox">
+                  <span>Hecho para brillar · Votación completada</span>
+                </label>
+                <label class="check-option notification-success">
+                  <input id="notify-shine-Prize" type="checkbox">
+                  <span>Hecho para brillar · Premio conseguido</span>
+                </label>
+                <label class="check-option notification-error">
+                  <input id="notify-shine-Incomplete" type="checkbox">
+                  <span>Hecho para brillar · Votación incompleta</span>
+                </label>
+                <label class="check-option notification-error">
+                  <input id="notify-shine-Error" type="checkbox">
+                  <span>Hecho para brillar · Error de ejecución o sesión caducada</span>
                 </label>
                 <label class="check-option notification-error">
                   <input id="notify-makenow-tool-full" type="checkbox">
@@ -1456,23 +1476,63 @@ SUBIR: Si</pre>
       </div>
       <div id="shine-options">
         <p>Made to Shine - Creality Cloud Awards</p>
-        <section>
-          <strong>Votación diaria</strong>
-          <p>Se repiten tus votos mientras las candidaturas sigan disponibles. Si no has votado hoy y no hay una selección guardada, se eligen candidaturas al azar y se guardan para las próximas rondas.</p>
-          <strong>Programación automática</strong>
-          <p>Comprobación cada 15 minutos. La ronda cambia a las 00:00 (UTC+8), las 17:00 en la España peninsular durante la campaña.</p>
-          <strong>Sorteo del canal 7</strong>
-          <p>Al activar la votación se usan automáticamente los boletos disponibles, incluidos los que ya tengas.</p>
-        </section>
-        <p id="shine-summary" role="status"></p>
         <div class="shine-actions">
-          <button type="button" class="secondary" id="shine-refresh">Consultar</button>
+          <button type="button" id="shine-refresh">Consultar</button>
           <button type="button" class="secondary" id="shine-prizes">Mis premios</button>
-          <button type="button" id="shine-enable">Activar votación automática</button>
+          <button type="button" class="secondary" id="shine-enable">Activar programación</button>
           <button type="button" class="secondary" id="shine-disable" hidden>Desactivar</button>
         </div>
-        <p><a href="https://www.crealitycloud.com/es/made-to-shine" target="_blank" rel="noopener noreferrer">Votar en Creality</a> ·
-          <a href="https://share.crealitycloud.com/boost-sign-in?activeChannel=7&amp;lang=7" target="_blank" rel="noopener noreferrer">Ver sorteo</a></p>
+        <p id="shine-summary" role="status"></p>
+        <div id="shine-round" hidden>
+          <div class="shine-category">
+            <div><strong>Premios a los modelos del año</strong>
+              <span id="shine-count-models"></span>
+              <progress id="shine-bar-models" max="1" value="0"></progress>
+            </div>
+            <button type="button" id="shine-models" aria-label="Ejecutar ahora · Modelos">Ejecutar ahora</button>
+          </div>
+          <div class="shine-category">
+            <div><strong>Premios a los creadores del año</strong>
+              <span id="shine-count-creators"></span>
+              <progress id="shine-bar-creators" max="1" value="0"></progress>
+            </div>
+            <button type="button" id="shine-creators" aria-label="Ejecutar ahora · Creadores">Ejecutar ahora</button>
+          </div>
+        </div>
+        <section>
+          <strong>Programación diaria</strong>
+          <div class="shine-times">
+            <label>Ventana inicio<input id="shine-windowStart" type="time" value="18:00" required></label>
+            <label>Ventana fin<input id="shine-windowEnd" type="time" value="22:00" required></label>
+          </div>
+          <p id="shine-schedule"></p>
+          <strong>Preferencias de votación</strong>
+          <label class="check-option"><input id="shine-creators-pref" type="checkbox" checked><span>Votar a creadores</span></label>
+          <label class="check-option"><input id="shine-models-pref" type="checkbox" checked><span>Votar a modelos</span></label>
+          <label class="check-option"><input id="shine-repeat-pref" type="checkbox" checked><span>Repetir elecciones anteriores</span></label>
+          <label class="check-option"><input id="shine-fill-pref" type="checkbox" checked><span>Completar votos pendientes al azar</span></label>
+          <label class="check-option"><input id="shine-replace-pref" type="checkbox" checked><span>Sustituir candidaturas no disponibles</span></label>
+          <p id="shine-saved"></p>
+          <div class="shine-actions">
+            <button type="button" class="secondary" id="shine-import">Actualizar selección</button>
+            <button type="button" class="secondary" id="shine-choices">Ver elecciones</button>
+          </div>
+          <div id="shine-names" hidden></div>
+        </section>
+        <section>
+          <strong>Sorteo diario · Canal 7</strong>
+          <label class="check-option"><input id="shine-autoDraw-pref" type="checkbox" checked><span>Usar los boletos automáticamente</span></label>
+          <p id="shine-balance"></p>
+          <div class="shine-actions">
+            <button type="button" id="shine-draw" disabled>Sortear ahora</button>
+            <a href="https://www.crealitycloud.com/es/made-to-shine" target="_blank" rel="noopener noreferrer">Votar en Creality</a>
+            <a href="https://share.crealitycloud.com/boost-sign-in?activeChannel=7&amp;lang=7" target="_blank" rel="noopener noreferrer">Ver sorteo</a>
+          </div>
+        </section>
+        <div class="shine-footer">
+          <span id="shine-feedback" role="status"></span>
+          <button type="button" id="shine-settings">Guardar programación</button>
+        </div>
       </div>
       <div id="shine-history" hidden>
         <p>Made to Shine - Creality Cloud Awards · Canal 7</p>
@@ -1485,7 +1545,7 @@ SUBIR: Si</pre>
       </div>
     </dialog>
 
-    <script src="/assets/upload-designs.js?v=1.0.85" type="module"></script>
-    <script src="/assets/app.js?v=1.0.85" type="module"></script>
+    <script src="/assets/upload-designs.js?v=1.0.86" type="module"></script>
+    <script src="/assets/app.js?v=1.0.86" type="module"></script>
   </body>
 </html>

@@ -190,6 +190,7 @@ test('comentarios conserva el historial tras más de 15 segundos de verificació
     excludedApiDesign,
     readExcludedDesigns: async () => [],
     // Exercise Chromium recovery explicitly when the API has no usable session.
+    reconcileCommentIntent: async () => null,
     tryApiComment: async () => null,
     commentImagesDir: () => '',
     excludeUnavailableModel: async () => { throw new Error('No debe excluir el modelo de prueba.'); },

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 test('la importación queda vinculada a la cuenta y la consulta no consume boletos', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T10:00:00Z') });
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cc-shine-'));
   process.env.CCTOOLS_DATA_DIR = dir;
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -29,7 +30,7 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
       return Response.json({ code: 0, result: { lotteryStatus: 1, winLottery: { awardName: '100 puntos' } } });
     }
     const result = {
-      info: { year: 2026, currentStageCode: 3, voteOpen: true, serverTime: 1797960634242,
+      info: { year: 2026, currentStageCode: 3, voteOpen: true, serverTime: Date.now(),
         currentStageStartAt: 1797822000235, currentStageEndAt: 1799337599236 },
       awards: [{ id: award, name: 'Test', openVote: true, votesPerSubmit: 2, awardType: 1 }],
       myTodayVotes: { list: [{ awardId: award, nominationIds: ['b'.repeat(24), 'c'.repeat(24)] }] },
@@ -41,8 +42,17 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
     assert.ok(result);
     return Response.json({ code: 0, result });
   });
+  const initial = await manageShine('status');
+  const settings = { ...initial.settings, windowStart: '19:00', windowEnd: '21:00' };
+  const saved = await manageShine('settings', undefined, {settings});
+  assert.equal(saved.enabled, false);
+  assert.deepEqual((await manageShine('status')).settings, settings);
+  await assert.rejects(manageShine('draw'), /Consultar/);
   const activated = await manageShine('enable');
   assert.equal(activated.enabled, true, activated.error);
+  assert.equal(await shineDue(config), false);
+  assert.ok(activated.next > Date.now());
+  t.mock.timers.setTime(activated.next);
   assert.equal(await shineDue(config), true);
   assert.equal((await readShine('456')).enabled, false);
   assert.equal(draws, 0);
@@ -54,6 +64,11 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   assert.equal(completed.error, '');
   assert.deepEqual(completed.last.prizes, ['100 puntos']);
   assert.equal(draws, 1);
+  assert.ok(completed.next > Date.now());
+  assert.equal(await shineDue(config), false);
+  const refreshed = await manageShine('refresh');
+  assert.equal(refreshed.next, completed.next);
+  assert.equal(refreshed.lastRun, completed.lastRun);
   await manageShine('disable');
   assert.equal(await shineDue(config), false);
 });

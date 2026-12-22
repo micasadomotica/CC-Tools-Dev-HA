@@ -110,13 +110,14 @@ test('espera si faltan candidatos y respeta votos manuales posteriores a la acti
   assert.equal(f.votes[id(1)].length, 2);
 });
 
-test('una selección inicial manual parcial no se rellena al azar', async () => {
+test('una selección parcial se conserva sin completar si el usuario desactiva el relleno', async () => {
   const f = campaign();
   f.votes = { [id(0)]: [id(100)] };
+  f.state.settings = { ...shineDefaults, fill: false };
   await f.run('enable');
   await f.run('run');
   assert.deepEqual(f.submissions, []);
-  assert.deepEqual(f.state.choices, f.votes);
+  assert.deepEqual(f.state.choices[id(0)], f.votes[id(0)]);
 });
 
 test('importa 23 votos manuales y utiliza dos boletos sin volver a votar', async () => {
@@ -178,6 +179,107 @@ test('una campaña cerrada y una consulta manual no producen acciones', async ()
   assert.equal((await f.run('run')).open, false);
   assert.equal(f.draws, 0);
   assert.equal(f.submissions.length, 0);
+});
+
+import { shineDefaults, shineSettings, planShine, roundDay } from '../src/shinePlan.js';
+import { shineNotification } from '../src/madeToShine.js';
+
+test('15 modelos manuales y ningún creador: completa solo creadores y guarda los 23', async () => {
+  const f = campaign();
+  for (let i = 0; i < 4; i++) delete f.votes[id(i)];
+  await f.run('enable');
+  f.state.settings = { ...shineDefaults, autoDraw: false };
+  const last = await f.run('run');
+  assert.equal(last.saved, 23);
+  assert.deepEqual(last.groups, [{used:8,total:8},{used:15,total:15}]);
+  assert.equal(f.submissions.length, 8);
+  assert.equal(f.draws, 0);
+  await f.run('draw');
+  assert.equal(f.draws, 2);
+  assert.equal(f.submissions.length, 8);
+});
+
+test('la ejecución manual respeta la categoría aunque no esté programada', async () => {
+  const f = campaign();
+  f.votes = {};
+  f.state.settings = { ...shineDefaults, creators: false, models: false, autoDraw: false };
+  await f.run('refresh');
+  assert.equal(f.submissions.length, 0);
+  await f.run('models');
+  await f.run('models');
+  assert.equal(f.submissions.length, 15);
+  assert.equal(f.draws, 0);
+  assert.ok(!f.state.enabled);
+  const last = await f.run('choices');
+  assert.equal(last.saved, 15);
+  assert.equal(f.submissions.length, 15);
+  await f.run('creators');
+  assert.equal(f.submissions.length, 23);
+});
+
+test('la programación respeta las categorías desactivadas y la sustitución opcional', async () => {
+  for (const replace of [false, true]) {
+    const f = campaign();
+    await f.run('enable');
+    f.votes = {};
+    f.nominations[id(0)][1] = id(999);
+    f.state.settings = { ...shineDefaults, replace, models: false };
+    await f.run('run');
+    assert.equal(f.submissions.includes(id(999)), replace);
+    assert.equal(f.submissions.length, replace ? 8 : 7);
+  }
+});
+
+test('hora aleatoria persistente, reinicio y una ejecución por ronda', () => {
+  const state = { enabled: true };
+  const zone = 'Europe/Madrid';
+  const start = Date.parse('2026-12-22T17:00:00Z');
+  assert.equal(planShine(state, zone, start - 60000), false);
+  assert.ok(state.next >= start && state.next < start + 4 * 3600000);
+  const clone = structuredClone(state);
+  assert.equal(planShine(clone, zone, state.next + 30000), true);
+  assert.equal(clone.next, state.next);
+  state.doneDay = roundDay(state.next);
+  assert.equal(planShine(state, zone, state.next), false);
+  assert.ok(state.next >= start + 86400000);
+  assert.throws(() => shineSettings({...shineDefaults, windowStart:'25:00'}));
+});
+
+test('la ventana nocturna permite recuperar una ejecución, sin reintentos fuera de horario', () => {
+  const state = { enabled: true, settings: { ...shineDefaults, windowStart:'23:00', windowEnd:'02:00' } };
+  const zone = 'Europe/Madrid';
+  const now = Date.parse('2026-12-22T22:00:00Z');
+  planShine(state, zone, now - 1000);
+  assert.equal(state.windowEndAt, now + 3 * 3600000);
+  state.attemptDay = roundDay(now);
+  state.attempts = 1;
+  planShine(state, zone, state.windowEndAt - 300000, true);
+  assert.ok(state.next >= now + 86400000);
+});
+
+test('tres reintentos como máximo, separados diez minutos', () => {
+  const start = Date.parse('2026-12-22T17:00:00Z');
+  const state = {enabled:true, attemptDay:roundDay(start)};
+  planShine(state, 'Europe/Madrid', start);
+  for (let attempts=1; attempts<=4; attempts++) {
+    state.attempts = attempts;
+    const now = start + (attempts-1)*600000;
+    planShine(state, 'Europe/Madrid', now, true);
+    if (attempts < 4) assert.equal(state.next, now+600000);
+    else assert.ok(state.next >= start+86400000);
+  }
+});
+
+test('avisos independientes de votos, premios y errores', () => {
+  const state = {settings:shineDefaults, last:{groups:[{used:8,total:8},{used:15,total:15}]}};
+  assert.match(shineNotification(state, 'run', {}, []), /completada/);
+  state.last.groups[0].used = 0;
+  assert.match(shineNotification(state, 'run', {}, []), /incompleta/);
+  assert.equal(shineNotification(state, 'run', {notifyOnShineIncomplete:false}, []), '');
+  assert.match(shineNotification(state, 'draw', {}, ['500 puntos']), /500 puntos/);
+  assert.equal(shineNotification(state, 'draw', {notifyOnShinePrize:false}, ['500 puntos']), '');
+  state.error = 'Sesión caducada';
+  assert.match(shineNotification(state, 'run', {}, []), /Sesión/);
 });
 
 test('recupera la impresora antigua solo con inventario completo y nombre único', () => {

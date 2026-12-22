@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tryApiComment, readApiCommentHistory } from '../src/apiComments.js';
+import { tryApiComment, readApiCommentHistory, reconcileCommentIntent } from '../src/apiComments.js';
 import { uploadCommentImage, signImageUpload, assertCommentValidation } from '../src/apiCommentImage.js';
 import { findUserCommentInFeed, eligibleCommentDesigns } from '../src/modelCommentTask.js';
 const id='a'.repeat(24), next='b'.repeat(24), ok=result=>({ok:true,result});
@@ -22,6 +22,66 @@ function harness({kind='text', overrides={}}={}) {
  },...overrides};
  return {options,calls,states,run:(candidates=[design()])=>tryApiComment(candidates,entry,kind,'1',options)};
 }
+function legacyAttempt() {
+ const h = harness();
+ const model = { ...design(), id:'local', title:'Model T Speedster', commentKind:'text', commentActionState:'ambiguous' };
+ const intent = { nonce:'old', action:'comments', userId:'1', modelId:'local', createdAt:'2026-01-01T15:39:46Z' };
+ const runs = [{taskId:'comments',startedAt:'2026-01-01T15:39:00Z',finishedAt:'2026-01-01T15:40:01Z',
+  details:{execution:{channel:'browser'},failures:[{code:'LOGIN_REQUIRED',url:model.url}]}}];
+ const options = {...h.options, source:'manual', runs, pending:async()=>intent,
+  complete:async stored=>{assert.equal(stored,intent);h.cleared=true;},
+  markCommented:async (key,change)=>{assert.equal(key,model.id);return {...model,commentActionState:change.actionState,
+    commentCompleted:change.actionState==='already_applied'};}};
+ return Object.assign(h,{model,intent,options,resolve:()=>reconcileCommentIntent([model],'1',options)});
+}
+
+test('la ejecución manual recupera el bloqueo de Chromium de 1.0.85 tras verificar la cuenta y el historial vacío',async()=>{
+ const h=legacyAttempt();
+ assert.equal(await h.resolve(),null);
+ assert.ok(h.cleared);
+ assert.equal(h.model.commentActionState,'rejected');
+ assert.equal(eligibleCommentDesigns([h.model]).length,1);
+ assert.deepEqual(h.calls.map(([p])=>p.split('/').pop()),['getInfo','modelFeedList']);
+ assert.equal(h.calls[1][1].modelGroupId,id);
+});
+
+test('la recuperación registra el comentario existente y termina sin publicar ni atribuir puntos',async()=>{
+ const h=legacyAttempt();
+ const post=h.options.post;
+ h.options.post=async(...a)=>a[0].endsWith('modelFeedList')?ok({list:[{comment:{id:'posted',userId:'1'}}],count:1}):post(...a);
+ const result=await h.resolve();
+ assert.equal(result.skipped,true);
+ assert.equal(result.details.rewardVerification.status,'unverified');
+ assert.equal(h.model.commentActionState,'already_applied');
+ assert.ok(h.cleared);
+});
+
+test('una respuesta perdida no habilita otro envío al mismo modelo ni bloquea otros diseños',async()=>{
+ const h=legacyAttempt();
+ h.intent.channel='api';
+ assert.equal(await h.resolve(),null);
+ assert.ok(h.cleared);
+ assert.equal(h.model.commentActionState,'ambiguous');
+ assert.deepEqual(eligibleCommentDesigns([h.model,design(next)]).map(d=>d.id),[next]);
+});
+
+test('una cuenta diferente, una reserva reciente o un historial incompleto no permiten repetir',async()=>{
+ for(const mode of ['account','recent','partial','schedule']){
+  const h=legacyAttempt();
+  if(mode==='recent') h.intent.createdAt=new Date().toISOString();
+  if(mode==='account') h.intent.userId='2';
+  if(mode==='schedule') h.options.source='schedule';
+  if(mode==='partial'){
+   h.options.runs=[];
+   const post=h.options.post;
+   h.options.post=async(...a)=>a[0].endsWith('modelFeedList')?ok({count:5,list:[]}):post(...a);
+  }
+  assert.equal((await h.resolve()).details.pendingAction,'comments');
+  assert.equal(h.cleared,undefined);
+  assert.equal(h.model.commentActionState,'ambiguous');
+ }
+});
+
 for(const kind of ['text','image']) test(`API ${kind}: publica una vez y conserva uso, puntos y adjuntos`,async()=>{
  const h=harness({kind});const r=await h.run();assert.equal(r.success,true);assert.equal(r.details.commentUsage.id,'library');assert.equal(r.details.pointsAwarded,kind==='image'?2:1);
  const mutations=h.calls.filter(([p])=>p.endsWith('postComment'));assert.equal(mutations.length,1);assert.deepEqual(mutations[0][1].item.pictures,kind==='image'?['https://pic2-cdn.creality.com/test.png']:[]);assert.deepEqual(h.states,['ambiguous','published']);assert.equal(await h.options.pending(),null);
@@ -44,7 +104,7 @@ test('publicación sin recompensa consume uso pero no suma puntos',async()=>{
  const h=harness({overrides:{reward:async()=>({status:'not_credited'})}});const r=await h.run();assert.equal(r.success,false);assert.equal(r.details.acted.length,0);assert.equal(r.details.commented.length,1);assert.equal(r.details.commentUsage.increment,1);
 });
 test('fallo de recompensa conserva la publicación y el uso de biblioteca',async()=>{
- const h=harness({overrides:{reward:async()=>{throw Error('timeout');}}});const r=await h.run();assert.equal(r.success,false);assert.equal(r.details.commentUsage.increment,1);assert.equal(r.details.commented.length,1);assert.ok(await h.options.pending());
+ const h=harness({overrides:{reward:async()=>{throw Error('timeout');}}});const r=await h.run();assert.equal(r.success,false);assert.equal(r.details.commentUsage.increment,1);assert.equal(r.details.commented.length,1);assert.equal(await h.options.pending(),null);
 });
 test('comentario externo se registra sin consumir la biblioteca',async()=>{
  const h=harness();const post=h.options.post;h.options.post=async(...a)=>a[0].endsWith('modelFeedList')?ok({list:[{comment:{id:'old',userId:'1',content:'externo'}}],count:1}):post(...a);

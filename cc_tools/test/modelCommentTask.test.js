@@ -21,7 +21,7 @@ test('sin descargas verificadas omite la tarea antes de abrir el navegador', asy
     .replace(/^import[\s\S]*?;\r?$/gm, '').replace(/^export /gm, '');
   const context = vm.createContext({ readExcludedDesigns: async () => [], excludedApiDesign: () => false, Date, isOwnModel, commentAvailable, commentMaxUses,
     readDesigns: async () => [{ url: 'https://example.test/indexed', indexedOnly: true, favoriteActive: true }],
-    readRuns: async () => [],
+    readRuns: async () => [], reconcileCommentIntent: async () => null, markDesignCommented: async () => assert.fail('No debe publicar'),
     withAutomationBrowser: async () => assert.fail('No debe abrir el navegador') });
   vm.runInContext(source, context);
   const config = { timezone: 'Europe/Madrid', textDailyLimit: 1, comments: [{ id: 'test-comment', text: 'Buen diseño', enabled: true }] };
@@ -185,7 +185,7 @@ for (const textAvailable of [true,false]) test('tarea de imagen ausente: comprue
  const source=fs.readFileSync(new URL('../src/modelCommentTask.js',import.meta.url),'utf8').replace(/^import[\s\S]*?;\r?$/gm,'').replace(/^export /gm,'');
  const h=vm.createContext({Date, path, isOwnModel, commentAvailable, commentMaxUses, readExcludedDesigns:async()=>[],excludedApiDesign:()=>false,
  readDesigns:async()=>[{id:'d',url:'https://example.test/model',downloadVerified:true}],readRuns:async()=>[],
- markDesignCommented:async()=>assert.fail("No debe publicar"),tryApiComment:async()=>null,commentImagesDir:()=>'',withAutomationBrowser:async(_,fn)=>fn({pages:()=>[{}]}),
+ markDesignCommented:async()=>assert.fail("No debe publicar"),reconcileCommentIntent:async()=>null,tryApiComment:async()=>null,commentImagesDir:()=>'',withAutomationBrowser:async(_,fn)=>fn({pages:()=>[{}]}),
  observeCrealityPage:()=>({stop(){}}),readIncentiveProgress:async(_,__,title)=>{titles.push(title);return {found:title==='Comment on models'&&textAvailable,completed:title==='Comment on models'&&textAvailable};},
  diagnoseTaskError:async e=>{throw e;} });
  vm.runInContext(source,h);
