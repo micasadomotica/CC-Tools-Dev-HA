@@ -265,8 +265,8 @@ test('the print card shows the configured target immediately, including zero, ra
   const tasks = Object.fromEntries(['finishPrint','modelDownloads','comments','modelBoosts','modelLikes','modelCollections'].map(key => [key, {}]));
   tasks.finishPrint = { totalDailyLimit: 3, dailyLimit: 3 };
   const state = { config: { tasks }, dailyCounters: { finishPrint: 2 }, dailyLimits: { finishPrint: 10 } };
-  const h = vm.createContext({ state, fields });
-  vm.runInContext(functionsFrom('../public/assets/app.js', ['renderDailyCounters', 'renderDailyBadge']), h);
+  const h = vm.createContext({ state, fields, document: { querySelector: () => null } });
+  vm.runInContext(functionsFrom('../public/assets/app.js', ['renderDailyCounters', 'renderDailyBadge', 'renderShineVisibility']), h);
   h.renderDailyCounters();
   assert.equal(fields.finishPrintDailyBadge.textContent, '2/3');
   tasks.modelBoosts.availableBoosts = 2;
