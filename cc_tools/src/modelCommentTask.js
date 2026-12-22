@@ -1,4 +1,4 @@
-import { tryApiComment } from './apiComments.js';
+import { tryApiComment, reconcileCommentIntent } from './apiComments.js';
 import { excludedApiDesign } from './apiDesignCommon.js';
 import { reserveDesignIntent, completeDesignIntent } from './apiDesignIntents.js';
 import fs from 'fs/promises';
@@ -24,11 +24,16 @@ export async function runModelComment(taskConfig = {}, options = {}) {
   // the scheduler disables it.
   const entries = normalizeComments(taskConfig.comments).filter((entry) => commentAvailable(entry, maxUses));
   const allDesigns = await readDesigns();
+  const runs = await readRuns();
+  const recovery = await reconcileCommentIntent(allDesigns, options.ownUserId, {
+    source: options.source, signal: options.signal, runs,
+    markCommented: markDesignCommented, findExisting: findUserCommentInFeed
+  });
+  if (recovery) return recovery;
   const excluded = await readExcludedDesigns();
   const designs = eligibleCommentDesigns(allDesigns, options.ownUserId).filter(design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, excluded));
   if (!entries.length) return skipped('No hay comentarios activos en la biblioteca.');
 
-  const runs = await readRuns();
   const counts = countTodayComments(runs, taskConfig.timezone);
   counts.image = Math.max(counts.image, Number(taskConfig.synchronizedCounts?.image) || 0);
   counts.text = Math.max(counts.text, Number(taskConfig.synchronizedCounts?.text) || 0);
@@ -124,7 +129,8 @@ export async function runModelComment(taskConfig = {}, options = {}) {
       const action = await postComment(page, entry, kind, async () => {
         options.signal?.throwIfAborted();
         if (excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns())) throw taskError('COMMENT_DESIGN_EXCLUDED', 'El diseño ha sido excluido.');
-        intent = await reserveDesignIntent(options.ownUserId, 'comments', design.modelGroupId || design.id);
+        intent = await reserveDesignIntent(options.ownUserId, 'comments', design.modelGroupId || design.id,
+          undefined, { id: design.id, channel: 'browser' });
         if (!intent) throw taskError('COMMENT_PUBLICATION_UNCERTAIN', 'Hay un comentario pendiente de comprobar.');
         if (!await markDesignCommented(design.id, { kind, actionState: 'ambiguous' })) throw taskError('COMMENT_STATE_UNAVAILABLE', 'No se pudo guardar el intento.');
       });
@@ -190,7 +196,11 @@ export async function runModelComment(taskConfig = {}, options = {}) {
         screenshots
       };
     } catch (error) {
-      if (error.code === 'COMMENT_REJECTED' && intent) {
+      if (intent && error.code === 'COMMENT_STATE_UNAVAILABLE' && !publicationConfirmed) {
+        await completeDesignIntent(intent);
+        intent = null;
+      }
+      if (intent && (error.code === 'COMMENT_REJECTED' || error.code === 'COMMENT_LOGIN_BEFORE_SEND')) {
         await markDesignCommented(design.id, { kind, actionState: 'rejected' });
         await completeDesignIntent(intent);
         intent = null;
@@ -207,7 +217,8 @@ export async function runModelComment(taskConfig = {}, options = {}) {
       if (screenshot) screenshots.push(screenshot);
       return {
         success: false,
-        message: publicationConfirmed ? 'Comentario publicado; recompensa sin confirmar.' : intent ? 'Publicación sin confirmar. No se repetirá automáticamente.' : `${incentive.label}: no se pudo publicar.`,
+        message: error.code === 'COMMENT_LOGIN_BEFORE_SEND' ? 'La sesión de Creality ha caducado. No se envió el comentario. Inicia sesión y vuelve a ejecutarlo.'
+          : publicationConfirmed ? 'Comentario publicado; recompensa sin confirmar.' : intent ? 'Publicación sin confirmar. No se repetirá automáticamente.' : `${incentive.label}: no se pudo publicar.`,
         details: {
           acted: [],
           alreadyApplied,
@@ -454,18 +465,33 @@ export async function postComment(page, entry, kind, beforeSubmit = async () => 
   ]);
   if (!submit) throw taskError('COMMENT_SUBMIT_NOT_FOUND', 'No se encontró el botón para publicar el comentario.');
   await beforeSubmit();
-  const responsePromise = page.waitForResponse(
-    response => /\/api\/cxy\/comment\/postComment(?:\?|$)/.test(response.url()) && response.request().method() === 'POST',
-    { timeout: 15000 }
-  ).catch(() => null);
-  await submit.click();
-  const response = await responsePromise;
-  if (!response) throw taskError('COMMENT_PUBLICATION_UNCERTAIN', 'No se recibió la confirmación del comentario.');
+  const loginUrl = /^https:\/\/id\.creality\.com\/connect(?:[/?#]|$)/i;
+  const isPost = request => /\/api\/cxy\/comment\/postComment(?:\?|$)/.test(request.url()) && request.method() === 'POST';
+  let sent = false;
+  const observe = request => { if (isPost(request)) sent = true; };
+  page.on('request', observe);
+  let response;
+  try {
+    const responsePromise = page.waitForResponse(res => isPost(res.request()) ||
+      (res.request().isNavigationRequest() && res.request().frame() === page.mainFrame()
+        && loginUrl.test(res.url())),
+      { timeout: 15000 }).catch(() => null);
+    await submit.click();
+    response = await responsePromise;
+    if (!response || !isPost(response.request()) || !response.ok()) throw taskError('COMMENT_PUBLICATION_UNCERTAIN', 'No se recibió la confirmación del comentario.');
+  } catch (error) {
+    if (!sent && ((response && !isPost(response.request())) || loginUrl.test(page.url()))) {
+      throw taskError('COMMENT_LOGIN_BEFORE_SEND', 'Creality pidió iniciar sesión antes de enviar el comentario.');
+    }
+    throw error;
+  } finally {
+    page.off('request', observe);
+  }
   const body = await response.json().catch(() => ({}));
-  if (response.ok() && body?.code != null && Number(body.code) !== 0) {
+  if (body?.code != null && Number(body.code) !== 0) {
     throw taskError('COMMENT_REJECTED', body?.msg || `Creality Cloud rechazó el comentario (${response.status()}).`);
   }
-  if (!response.ok() || body?.code == null || Number(body.code) !== 0 || !body.result?.id) throw taskError('COMMENT_PUBLICATION_UNCERTAIN', 'No se pudo confirmar la publicación.');
+  if (body?.code == null || !body.result?.id) throw taskError('COMMENT_PUBLICATION_UNCERTAIN', 'No se pudo confirmar la publicación.');
   return { status: response.status(), response: body, imageAttached: kind === 'image' };
 }
 

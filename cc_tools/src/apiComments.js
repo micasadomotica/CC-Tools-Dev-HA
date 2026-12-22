@@ -28,6 +28,78 @@ export async function readApiCommentHistory(modelId, userId, { post, findExistin
   return null;
 }
 
+// The pre-1.0.86 browser and API paths shared one account-wide reservation.
+// A browser reservation may contain the local design ID instead of the model ID.
+export async function reconcileCommentIntent(designs, userId, {
+  source, runs = [], signal, post = apiReadPost, pending = pendingDesignIntent,
+  complete = completeDesignIntent, markCommented, findExisting
+}) {
+  const intent = await pending(userId, 'comments');
+  if (!intent) return null;
+  const blocked = message => {
+    const result = pendingDesignResult('comments');
+    result.message = message;
+    return result;
+  };
+  if (!intent.nonce || !intent.modelId || intent.action !== 'comments' || String(intent.userId) !== String(userId))
+    return blocked('No se puede identificar el comentario pendiente. Se conserva el bloqueo para evitar duplicados.');
+  const matches = designs.filter(item => intent.designId ? item.id === intent.designId
+    : item.id === intent.modelId || item.modelGroupId === intent.modelId);
+  const design = matches.length === 1 ? matches[0]
+    : matches.find(item => item.commentActionState === 'ambiguous' && item.id === intent.modelId);
+  const title = design?.title || 'el diseño anterior';
+  if (!design) return blocked('No se encuentra el diseño del comentario pendiente. No se ha vuelto a publicar.');
+  if (design.commentActionState === 'rejected' || design.commentCompleted && ['published', 'already_applied'].includes(design.commentActionState)) {
+    await complete(intent);
+    return null;
+  }
+  const created = Date.parse(intent.createdAt);
+  if (!Number.isFinite(created) || Date.now() - created < 60000)
+    return blocked('El comentario de «' + title + '» está pendiente de confirmación. Vuelve a comprobarlo en un minuto.');
+  const loginRedirect = !intent.channel && runs.some(run =>
+    run.taskId === 'comments' && run.details?.execution?.channel === 'browser' &&
+    Date.parse(run.startedAt) <= created && created <= Date.parse(run.finishedAt) &&
+    run.details.failures?.some(f => f.code === 'LOGIN_REQUIRED' && f.url === design.url));
+  const request = (path, body) => post(path, body, { signal, expectedUserId: userId });
+  let history;
+  if (await apiAccountMatches(userId, request)) {
+    let modelId = design.modelGroupId || (intent.modelId !== design.id ? intent.modelId : '');
+    if (!/^[a-f0-9]{24}$/i.test(modelId)) {
+      const detail = await request('/api/cxy/v3/model/modelGroupDetail', { id: modelSlugFromUrl(design.url) });
+      const model = detail.result?.groupItem;
+      modelId = detail.ok && matchesDesign(model, design) ? model?.id : '';
+    }
+    if (/^[a-f0-9]{24}$/i.test(modelId))
+      history = await readApiCommentHistory(modelId, userId, { post: request, findExisting });
+  }
+  if (history?.existing) {
+    const existing = history.existing;
+    const updated = await markCommented(design.id, { kind: existing.kind, publicationId: existing.id,
+      actionState: 'already_applied', completedAt: existing.createdAt });
+    if (!updated) return blocked('No se pudo guardar la confirmación del comentario de «' + title + '».');
+    Object.assign(design, updated);
+    await complete(intent);
+    return { success: true, skipped: true, screenshots: [],
+      message: 'El comentario de «' + title + '» ya figura en Creality. No se ha repetido.',
+      details: { execution: apiExecution, acted: [], alreadyApplied: [updated], failures: [],
+        rewardVerification: { status: 'unverified' } } };
+  }
+  if (source !== 'manual' || design.commentActionState !== 'ambiguous' || (!history && !loginRedirect)) {
+    return blocked('Comentario pendiente en «' + title + '». ' + (!history
+      ? 'No se pudo comprobar el historial. Revisa la sesión de Creality y ejecuta manualmente.'
+      : 'Ejecuta manualmente para continuar sin repetir el envío pendiente.'));
+  }
+  // An empty history alone cannot rule out delayed publication. Only reopen the
+  // same design for a verified legacy login redirect. Otherwise keep it excluded.
+  if (history && loginRedirect) {
+    const updated = await markCommented(design.id, { kind: design.commentKind, actionState: 'rejected' });
+    if (!updated) return blocked('No se pudo actualizar el estado de «' + title + '».');
+    Object.assign(design, updated);
+  }
+  await complete(intent);
+  return null;
+}
+
 export async function tryApiComment(candidates, entry, kind, ownUserId, {
   excluded = [], canUse = async () => true, markCommented, findExisting, imageDirectory,
   post = apiReadPost, signal, pending = pendingDesignIntent, reserve = reserveDesignIntent,
@@ -81,11 +153,14 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
     }
     signal?.throwIfAborted();
     if (!await canUse(design)) continue;
-    const intent = await reserve(ownUserId, lane, model.id);
+    const intent = await reserve(ownUserId, lane, model.id, undefined, { id: design.id, channel: 'api' });
     if (!intent) return pendingDesignResult(lane);
     let published = false;
     try {
-      if (!await markCommented(design.id, { kind, actionState: 'ambiguous' })) return pendingDesignResult(lane);
+      if (!await markCommented(design.id, { kind, actionState: 'ambiguous' })) {
+        await complete(intent);
+        return result(false, 'No se pudo guardar el intento. No se ha enviado el comentario.');
+      }
       const sent = await request('/api/cxy/comment/postComment', { item: { targetId: model.id, content: entry.text, atUserIds: [], type: 1, pictures, parentId: '', replyId: '' } });
       if (!sent.ok && ['API_ERROR', 'NO_SESSION', 'ACCOUNT_UNVERIFIED', 'LOGIN_REQUIRED'].includes(sent.reason)) {
         await markCommented(design.id, { kind, actionState: 'rejected' });
@@ -98,6 +173,7 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
       const updated = await markCommented(design.id, { kind, publicationId: String(sent.result.id), actionState: 'published' });
       if (!updated) return result(false, 'Comentario publicado; no se pudo guardar su confirmación.');
       details.commented = [{ ...updated, commentKind: kind, commentText: entry.text }];
+      await complete(intent);
       const verification = await reward(title, before, { post: request, signal });
       details.rewardVerification = verification;
       details.commented[0].rewardVerification = verification;
@@ -105,14 +181,13 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
         details.acted = details.commented;
         details.pointsAwarded = kind === 'image' ? 2 : 1;
       }
-      await complete(intent);
       return result(verification.status === 'credited', verification.status === 'credited'
         ? 'Comentario publicado por API y recompensa acreditada.' : 'Comentario publicado por API; recompensa sin confirmar.');
     } catch (error) {
       details.rewardVerification = { status: 'unverified', before };
       details.failures.push({ error: error.code || 'COMMENT_PUBLICATION_UNCERTAIN', url: design.url });
       if (error.diagnostic) details.incident = error.diagnostic;
-      return result(false, published ? 'Comentario publicado; comprobación pendiente. No se repetirá.' : 'Publicación sin confirmar. No se repetirá mediante Chromium.');
+      return result(false, published ? 'Comentario publicado. No se pudo comprobar la recompensa.' : 'Publicación sin confirmar. No se repetirá mediante Chromium.');
     }
   }
   return result(true, 'No quedan diseños aptos; los comentarios previos se han registrado sin repetirlos.', { skipped: true });

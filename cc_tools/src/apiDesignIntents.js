@@ -20,6 +20,10 @@ export async function reserveDesignIntent(userId, action, modelId = '', dir = di
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const file = filename(userId, action, dir);
   const intent = { userId: String(userId), action, modelId: String(modelId), nonce: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  if (action === 'comments' && design.id) {
+    intent.designId = String(design.id);
+    intent.channel = design.channel;
+  }
   if (action === 'download' && design.title) {
     intent.title = String(design.title);
     intent.url = String(design.url || '');
@@ -39,7 +43,9 @@ export async function completeDesignIntent(intent) {
   await fs.rm(intent.file);
 }
 export function pendingDesignResult(action) {
-  return { success: false, message: 'Hay un envío API pendiente de comprobar. No se repetirá automáticamente ni mediante Chromium.', screenshots: [],
+  return { success: false, message: action === 'comments'
+    ? 'Hay un comentario pendiente de confirmación. Se comprobará su historial antes de publicar.'
+    : 'Hay un envío API pendiente de comprobar. No se repetirá automáticamente ni mediante Chromium.', screenshots: [],
     details: { execution: { channel: 'api', label: 'API', fallbackUsed: false }, acted: [], downloaded: [], failures: [],
       retryableToday: false, pendingAction: action, rewardVerification: { status: 'unverified' } } };
 }

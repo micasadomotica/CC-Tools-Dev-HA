@@ -2,6 +2,8 @@
 
 ## 1.0.86
 
+- **Haz un comentario.** Si Chromium pide iniciar sesión antes del envío, puedes volver a ejecutar la tarea tras identificarte. La ejecución manual revisa los intentos pendientes de la versión anterior. Si el comentario ya existe se registra sin repetirlo. La comprobación de puntos ya no bloquea publicaciones posteriores cuando Creality ha confirmado la publicación.
+
 - **Hecho para brillar.** La tarjeta muestra la última ejecución y la próxima en la zona horaria configurada. La programación elige una hora por ronda entre las 18:00 y las 22:00 de forma predeterminada. Se conserva al reiniciar y permite hasta tres reintentos, separados por diez minutos, dentro de la ventana.
 - **Votación manual.** Pulsa «Consultar» en la rueda para comprobar la ronda y ejecutar modelos o creadores por separado, incluso con la programación apagada. Los votos son definitivos. Cada ronda comienza a las 00:00 UTC+8.
 - **Elecciones.** Se respetan los votos de hoy. Por defecto se repiten las elecciones guardadas, se completan los huecos al azar y se sustituyen candidaturas retiradas. Puedes desactivar cada opción y elegir las categorías programadas. «Actualizar selección» importa votos de hoy y «Ver elecciones» muestra los nombres.

@@ -2,6 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { postComment } from '../src/modelCommentTask.js';
+test('Chromium distingue una redirección al login antes y después del POST', async () => {
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try {
+  const page=await browser.newPage();
+  let requests=0;
+  await page.route('**/*',route=>{
+   if(route.request().method()==='POST') {
+    requests++;
+    return route.abort();
+   }
+   const send=route.request().url().endsWith('after') ? "await fetch('/api/cxy/comment/postComment',{method:'POST'}).catch(()=>{});" : '';
+   return route.fulfill({contentType:'text/html',body:`<textarea></textarea><button onclick="(async()=>{${send}location.href='https://id.creality.com/connect?lang=es'})()">Publicar</button>`});
+  });
+  for (const phase of ['before','after']) {
+   await page.goto('https://www.crealitycloud.com/es/model-detail/'+phase);
+   await assert.rejects(postComment(page,{text:'Prueba'},'text'),{
+    code:phase==='before'?'COMMENT_LOGIN_BEFORE_SEND':'COMMENT_PUBLICATION_UNCERTAIN'
+   });
+   assert.equal(requests,phase==='before'?0:1);
+  }
+ } finally {await browser.close();}
+});
+
 test('Chromium publica después de guardar el intento y distingue rechazo de respuesta incierta',async()=>{
  const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
  try {
