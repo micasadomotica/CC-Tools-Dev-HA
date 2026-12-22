@@ -398,6 +398,7 @@ async function hasVisibleSecurityChallenge(page) {
 }
 
 async function loginRequired(page) {
+  if (page.getByText && await page.getByText(/^sign\s+in$/i).filter({ visible: true }).count()) return true;
   const selectors = [
     'span:has-text("Log In")',
     'button:has-text("Log In")',

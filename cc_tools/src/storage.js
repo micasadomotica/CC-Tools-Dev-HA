@@ -7,6 +7,7 @@ import { activateFinishPrintProfile, normalizeFinishPrintProfiles } from './fini
 import { normalizeShopOrdersState } from './shopOrdersState.js';
 import { mergePointTransactions } from './pointsCounter.js';
 
+import { createHash } from 'node:crypto';
 const DATA_DIR = process.env.CCTOOLS_DATA_DIR || path.resolve('data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const CONFIG_BACKUP_PATH = path.join(DATA_DIR, 'config.json.bak');
@@ -332,6 +333,23 @@ export async function readRuns() {
     if (error.code !== 'ENOENT') throw error;
     return [];
   }
+}
+
+function shineFile(userId) {
+  const key = createHash('sha256').update(String(userId)).digest('hex');
+  return path.join(DATA_DIR, 'made-to-shine', key + '.json');
+}
+
+export async function readShine(userId) {
+  try { return await readJsonObject(shineFile(userId)); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return { enabled: false };
+  }
+}
+
+export function saveShine(userId, state) {
+  return enqueue('made-to-shine', () => writeJsonAtomic(shineFile(userId), state));
 }
 
 export async function appendRun(run) {

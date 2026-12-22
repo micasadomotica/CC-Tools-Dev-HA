@@ -221,7 +221,7 @@ test('el indicador del avatar y la API de HA coinciden al abrir y perder la sesi
     config.crealityProfile = { userId: '123', name: 'Perfil de prueba', avatarUrl: '', updatedAt: new Date().toISOString() };
     const checkedAt = '2026-10-15T08:00:00.000Z';
     for (const scenario of [
-      { authenticated: null, open: true },
+      { authenticated: null, open: false },
       { authenticated: false, open: false },
       { authenticated: true, open: true },
       { authenticated: true, healthClosed: true, open: false }
@@ -233,16 +233,16 @@ test('el indicador del avatar y la API de HA coinciden al abrir y perder la sesi
       assert.equal(integration.session.authenticated, scenario.open);
       assert.equal(integration.session.state, scenario.open ? 'open' : 'closed');
       assert.equal(integration.session.checkedAt, checkedAt);
-      assert.equal(integration.session.reason, scenario.open ? '' : 'Sesión caducada');
+      assert.equal(integration.session.reason, scenario.open || scenario.authenticated === null ? '' : 'Sesión caducada');
       await page.goto(baseUrl);
       await page.waitForFunction(() => document.querySelector('#creality-session-indicator').title.startsWith('Sesión:'));
-      const label = scenario.open ? 'Sesión: Abierta' : 'Sesión: Cerrada';
+      const label = scenario.authenticated === null ? 'Sesión: Sin confirmar' : scenario.open ? 'Sesión: Abierta' : 'Sesión: Cerrada';
       await page.waitForFunction(expected => document.querySelector('#creality-session-indicator').title === expected, label);
       const indicator = page.locator('#creality-session-indicator');
       assert.equal(await indicator.evaluate(element => element.classList.contains('is-open')), scenario.open);
       assert.equal(await indicator.evaluate(element => getComputedStyle(element).backgroundColor), scenario.open ? 'rgb(46, 232, 107)' : 'rgb(255, 64, 87)');
       assert.equal(await indicator.evaluate(element => element.parentElement.id === 'creality-user-avatar'), false);
-      assert.match(await page.locator('#creality-user-avatar').getAttribute('aria-label'), scenario.open ? /Sesión abierta/ : /Sesión cerrada/);
+      assert.match(await page.locator('#creality-user-avatar').getAttribute('aria-label'), scenario.authenticated === null ? /Sesión sin confirmar/ : scenario.open ? /Sesión abierta/ : /Sesión cerrada/);
     }
     assert.deepEqual(errors, []);
   } finally {

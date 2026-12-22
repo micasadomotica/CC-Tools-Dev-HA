@@ -571,6 +571,15 @@ label span {
   line-height: 1.55;
 }
 
+.shine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#shine-card { padding-right: 24px; }
+#shine-feedback:empty { display: none; }
+#shine-card a { color: inherit; text-decoration: underline; }
+
 .tool-card .tool-switch {
   position: absolute;
   top: 24px;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.86
+
+- **Sesión y check-in.** Detecta el acceso «Sign in», reserva el indicador verde para sesiones confirmadas y recupera la API antes de recurrir al navegador.
+- **Impresoras.** Abre programaciones existentes desde el selector y conserva los G-code seleccionados al actualizar. La búsqueda por API recupera los identificadores antiguos si el nombre es único en el inventario completo.
+- **Made to Shine 2026.** En Inicio, consulta tus votos y boletos. Tras votar manualmente, pulsa «Importar votos y activar» antes de que termine el día de la campaña (UTC+8). Cada 15 minutos se comprueban las elecciones disponibles y se usan los boletos del canal 7, incluidos los que ya tengas. Para cambiar tus elecciones, desactiva el módulo antes de la siguiente ronda, vota manualmente y vuelve a importarlas.
+
 ## 1.0.84
 
 - La recuperación automática de sesión conserva los metadatos de cada cuenta y actualiza el huso horario al renovar el acceso.

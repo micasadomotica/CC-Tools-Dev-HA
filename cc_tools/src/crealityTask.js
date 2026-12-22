@@ -2,6 +2,7 @@ import { runApiLottery } from './apiLottery.js';
 import path from 'path';
 import { screenshotsDir } from './storage.js';
 import {
+  browserManagerState,
   closeInteractiveBrowser,
   openInteractiveBrowser,
   withAutomationBrowser
@@ -12,6 +13,9 @@ import {
   inspectCrealityPage,
   observeCrealityPage
 } from './crealityDiagnostics.js';
+import { apiSessionUserId, clearApiSession } from './apiSession.js';
+import { tryApiSession } from './apiSessionBridge.js';
+import { apiResultError } from './apiTransport.js';
 import { runApiCheckin } from './apiCheckin.js';
 import { apiReadPost } from './apiRead.js';
 import { readApiPointsSummary, readPointsSummary } from './pointsCounter.js';
@@ -29,122 +33,154 @@ export async function openLoginBrowser() {
 
 export async function closeLoginBrowser() {
   const closed = await closeInteractiveBrowser();
+  if (closed) clearApiSession();
   if (!closed) return { ok: true, message: 'No había ningún navegador abierto.' };
   return { ok: true, message: 'Navegador cerrado. La sesión queda guardada si el login se completó.' };
 }
 
-export async function runCrealityCheckin(options = {}) {
-  const outcome = await runApiCheckin({ post: apiReadPost, timezone: options.timezone });
-  const apiTrace = outcome.trace;
-  if (!outcome.fallback) {
-    const execution = { channel: 'api', label: 'API', fallbackUsed: false };
-    if (outcome.checkin.success) {
-      const checkin = outcome.checkin;
-      let raffle = null;
-      const screenshots = [];
-      if (!options.skipRaffle) {
-        const pointsBefore = await readApiPointsSummary({ timezone: options.timezone });
-        raffle = await runApiLottery(6);
-        if (!raffle) {
-          try {
-            raffle = await withAutomationBrowser({}, async (context) => {
-              const page = context.pages()[0] || await context.newPage();
-              return executeRaffle(page, screenshots, { activeChannel: 6, skipApi: true });
-            });
-          } catch { raffle = { success: false, status: 'draw_failed', prizes: [], reason: 'Check-in confirmado; lotería pendiente.' }; }
-          execution.channel = 'mixed'; execution.label = 'API (check-in) + Playwright (lotería)'; execution.fallbackUsed = true;
-        }
-        const pointsAfter = await readApiPointsSummary({ timezone: options.timezone });
-        raffle = reconcileRafflePoints(raffle, pointsBefore, pointsAfter);
-      }
-      const pointsSummary = await readApiPointsSummary({ timezone: options.timezone });
-      return { success: true, message: options.skipRaffle ? manualCheckinMessage(checkin) : buildCheckinRunMessage(checkin, raffle), screenshots, details: { ...checkinDetails(checkin, raffle, pointsSummary), execution, checkinApiTrace: apiTrace } };
+export async function runCrealityCheckin(options = {}, {
+  post = apiReadPost, browser = withAutomationBrowser, recover = tryApiSession
+} = {}) {
+  const check = () => runApiCheckin({ post, timezone: options.timezone });
+  let outcome = await check();
+  if (!outcome.fallback) return finishApiCheckin(outcome, options);
+  const initial = outcome.trace.before.api.reason;
+  const needsSession = ['NO_SESSION', 'LOGIN_REQUIRED'].includes(initial);
+  if (needsSession && browserManagerState().mode === 'idle') {
+    const restored = await recover({ requireAutoLogin: true, signal: options.signal });
+    if (['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED'].includes(restored.reason)) throw apiResultError(restored);
+    if (restored.authenticated) {
+      outcome = await check();
+      outcome.trace.initialReason = initial;
+      if (!outcome.fallback) return finishApiCheckin(outcome, options);
     }
-    return {
-      success: false, message: outcome.diagnostic.message, screenshots: [],
-      details: { execution, checkin: outcome.checkin, checkinApiTrace: apiTrace, diagnostics: [outcome.diagnostic] }
-    };
   }
-  const fallbackExecution = { channel: 'browser', label: 'Playwright (respaldo)', fallbackUsed: true,
-    fallbackReason: `API_CHECKIN_${apiTrace.before.api.reason || 'STATE_UNRECOGNIZED'}`, fallbackContext: apiTrace };
-  return withAutomationBrowser({}, async (context) => {
+  return browser({}, async (context, session) => {
+    // The browser preflight can capture fresh headers. Only retry before any submission.
+    if (needsSession && session?.confirmAuthenticated && apiSessionUserId()) {
+      outcome = await check();
+      outcome.trace.initialReason = initial;
+      if (!outcome.fallback) return finishApiCheckin(outcome, options, context);
+    }
+    const result = await runBrowserCheckin(context, options);
+    const apiTrace = outcome.trace;
+    result.details.checkinApiTrace = apiTrace;
+    result.details.execution = { ...result.details.execution, fallbackUsed: true,
+      fallbackReason: `API_CHECKIN_${apiTrace.before.api.reason || 'STATE_UNRECOGNIZED'}`, fallbackContext: apiTrace };
+    return result;
+  });
+}
+
+async function finishApiCheckin(outcome, options, context) {
+  const apiTrace = outcome.trace;
+  const execution = { channel: 'api', label: 'API', fallbackUsed: false };
+  if (outcome.checkin.success) {
+    const checkin = outcome.checkin;
+    let raffle = null;
     const screenshots = [];
-    const page = context.pages()[0] || await context.newPage();
-    const observer = observeCrealityPage(page, 'creality');
-    try {
-      const checkin = await executeCheckin(page, screenshots, observer);
-      if (options.skipRaffle) {
-        const pointsSummary = checkin.success
-          ? await readPointsSummary(page, { timezone: options.timezone })
-          : null;
-        return {
-          success: checkin.success,
-          message: manualCheckinMessage(checkin),
-          details: checkinDetails(checkin, null, pointsSummary),
-          screenshots
-        };
-      }
-
-      let raffle = { status: 'skipped', success: true, message: 'Lotería no ejecutada.', prizes: [] };
-      const pointsBeforeRaffle = checkin.success
-        ? await readPointsSummary(page, { timezone: options.timezone })
-        : null;
-      if (checkin.success) {
+    if (!options.skipRaffle) {
+      const pointsBefore = await readApiPointsSummary({ timezone: options.timezone });
+      raffle = await runApiLottery(6);
+      if (!raffle) {
         try {
-          raffle = await executeRaffle(page, screenshots);
-        } catch (error) {
-          const diagnostic = await diagnoseTaskError(error, page, observer);
-          const screenshot = await captureDiagnosticScreenshot(page, 'raffle', diagnostic.code);
-          if (screenshot) screenshots.push(screenshot);
-          raffle = {
-            success: false,
-            status: 'draw_failed',
-            warning: true,
-            reason: diagnostic.message,
-            prizes: [],
-            diagnostic
+          const draw = async (context) => {
+            const page = context.pages()[0] || await context.newPage();
+            return executeRaffle(page, screenshots, { activeChannel: 6, skipApi: true });
           };
-        }
+          raffle = context ? await draw(context) : await withAutomationBrowser({}, draw);
+        } catch { raffle = { success: false, status: 'draw_failed', prizes: [], reason: 'Check-in confirmado; lotería pendiente.' }; }
+        execution.channel = 'mixed'; execution.label = 'API (check-in) + Playwright (lotería)'; execution.fallbackUsed = true;
       }
-      let pointsSummary = checkin.success
+      const pointsAfter = await readApiPointsSummary({ timezone: options.timezone });
+      raffle = reconcileRafflePoints(raffle, pointsBefore, pointsAfter);
+    }
+    const pointsSummary = await readApiPointsSummary({ timezone: options.timezone });
+    return { success: true, message: options.skipRaffle ? manualCheckinMessage(checkin) : buildCheckinRunMessage(checkin, raffle), screenshots, details: { ...checkinDetails(checkin, raffle, pointsSummary), execution, checkinApiTrace: apiTrace } };
+  }
+  return {
+    success: false, message: outcome.diagnostic.message, screenshots: [],
+    details: { execution, checkin: outcome.checkin, checkinApiTrace: apiTrace, diagnostics: [outcome.diagnostic] }
+  };
+}
+
+async function runBrowserCheckin(context, options) {
+  const screenshots = [];
+  const page = context.pages()[0] || await context.newPage();
+  const observer = observeCrealityPage(page, 'creality');
+  try {
+    const checkin = await executeCheckin(page, screenshots, observer);
+    if (checkin.diagnostic?.code === 'LOGIN_REQUIRED') clearApiSession();
+    if (options.skipRaffle) {
+      const pointsSummary = checkin.success
         ? await readPointsSummary(page, { timezone: options.timezone })
         : null;
-      if (raffleHasAmbiguousPrize(raffle) && !pointsIncreased(pointsBeforeRaffle, pointsSummary)) {
-        await page.waitForTimeout(10000);
-        pointsSummary = await readPointsSummary(page, {
-          timezone: options.timezone,
-          fallbackTotal: pointsSummary?.total
-        });
-      }
-      raffle = reconcileRafflePoints(raffle, pointsBeforeRaffle, pointsSummary);
-
       return {
         success: checkin.success,
-        message: buildCheckinRunMessage(checkin, raffle),
-        details: checkinDetails(checkin, raffle, pointsSummary),
+        message: manualCheckinMessage(checkin),
+        details: checkinDetails(checkin, null, pointsSummary),
         screenshots
       };
-    } catch (error) {
-      const diagnostic = await diagnoseTaskError(error, page, observer);
-      const screenshot = await captureDiagnosticScreenshot(page, 'checkin', diagnostic.code);
-      if (screenshot) screenshots.push(screenshot);
-      const checkin = {
-        success: false,
-        status: diagnostic.code.toLowerCase(),
-        reason: diagnostic.message,
-        message: diagnostic.message,
-        diagnostic
-      };
-      return {
-        success: false,
-        message: `Check-in fallido\nMotivo: ${diagnostic.message}`,
-        details: checkinDetails(checkin),
-        screenshots
-      };
-    } finally {
-      observer.stop();
     }
-  }).then(result => ({ ...result, details: { ...result.details, execution: { ...fallbackExecution, ...result.details?.execution }, checkinApiTrace: apiTrace } }));
+
+    let raffle = { status: 'skipped', success: true, message: 'Lotería no ejecutada.', prizes: [] };
+    const pointsBeforeRaffle = checkin.success
+      ? await readPointsSummary(page, { timezone: options.timezone })
+      : null;
+    if (checkin.success) {
+      try {
+        raffle = await executeRaffle(page, screenshots);
+      } catch (error) {
+        const diagnostic = await diagnoseTaskError(error, page, observer);
+        const screenshot = await captureDiagnosticScreenshot(page, 'raffle', diagnostic.code);
+        if (screenshot) screenshots.push(screenshot);
+        raffle = {
+          success: false,
+          status: 'draw_failed',
+          warning: true,
+          reason: diagnostic.message,
+          prizes: [],
+          diagnostic
+        };
+      }
+    }
+    let pointsSummary = checkin.success
+      ? await readPointsSummary(page, { timezone: options.timezone })
+      : null;
+    if (raffleHasAmbiguousPrize(raffle) && !pointsIncreased(pointsBeforeRaffle, pointsSummary)) {
+      await page.waitForTimeout(10000);
+      pointsSummary = await readPointsSummary(page, {
+        timezone: options.timezone,
+        fallbackTotal: pointsSummary?.total
+      });
+    }
+    raffle = reconcileRafflePoints(raffle, pointsBeforeRaffle, pointsSummary);
+
+    return {
+      success: checkin.success,
+      message: buildCheckinRunMessage(checkin, raffle),
+      details: checkinDetails(checkin, raffle, pointsSummary),
+      screenshots
+    };
+  } catch (error) {
+    const diagnostic = await diagnoseTaskError(error, page, observer);
+    const screenshot = await captureDiagnosticScreenshot(page, 'checkin', diagnostic.code);
+    if (screenshot) screenshots.push(screenshot);
+    const checkin = {
+      success: false,
+      status: diagnostic.code.toLowerCase(),
+      reason: diagnostic.message,
+      message: diagnostic.message,
+      diagnostic
+    };
+    return {
+      success: false,
+      message: `Check-in fallido\nMotivo: ${diagnostic.message}`,
+      details: checkinDetails(checkin),
+      screenshots
+    };
+  } finally {
+    observer.stop();
+  }
 }
 
 async function executeCheckin(page, screenshots, observer) {
