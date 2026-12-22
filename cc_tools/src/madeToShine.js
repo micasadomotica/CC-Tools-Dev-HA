@@ -5,13 +5,12 @@ import { apiAccountMatches } from './apiDesignCommon.js';
 import { tryApiSession } from './apiSessionBridge.js';
 import { apiSessionUserId } from './apiSession.js';
 import { readConfig, readShine, saveShine, appendRun } from './storage.js';
+import { sendTelegram } from './telegram.js';
+import { planShine, publishedEnd, roundDay as day, shineDefaults, shineSettings } from './shinePlan.js';
 
 const year = 2026;
-// Published end of stage 3, also available to accounts that never enabled the module.
-const publishedEnd = Date.parse('2027-01-07T15:59:59.236Z');
 const gala = '/api/rest/lottery/annualGala/';
 const lottery = '/api/rest/lottery/tLottery/';
-const day = time => new Date(time + 8 * 3600000).toISOString().slice(0, 10);
 const validId = id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
 let busy = false;
 
@@ -19,36 +18,75 @@ export function shineEnded(state, now = Date.now()) {
   return state.ended === true || now >= (state.votingEnd ?? publishedEnd);
 }
 
-function summary(state) {
+function summary(state, timezone) {
   const ended = shineEnded(state);
   const enabled = !!state.enabled && !ended;
-  return { enabled, ended, last: state.last, error: state.error, next: enabled ? state.next : null };
+  return { enabled, ended, last: state.last, error: state.error, next: enabled ? state.next : null,
+    lastRun: state.lastRun, settings: state.settings || shineDefaults, timezone, lastPrize: state.lastPrize };
 }
 
 export async function shineDue(config) {
   const id = config.crealityProfile?.userId;
-  if (!id || !config.setup?.assistantCompleted) return false;
-  const state = await readShine(id);
-  return state.enabled && (!state.next || state.next <= Date.now());
+  if (!id || !config.setup?.assistantCompleted || busy) return false;
+  busy = true;
+  try {
+    const state = await readShine(id);
+    if (!state.enabled) return false;
+    const previous = state.next;
+    const due = planShine(state, config.timezone);
+    if (previous !== state.next) await saveShine(id, state);
+    return due;
+  } finally { busy = false; }
 }
 
-export async function manageShine(action, signal = AbortSignal.timeout(120000)) {
+const actions = ['run', 'creators', 'models', 'draw'];
+export function shineNotification(state, action, telegram, prizes) {
+  const last = state.last;
+  const lines = [];
+  if (state.error) {
+    if (telegram.notifyOnShineError !== false) lines.push(state.error);
+  } else if (action !== 'draw') {
+    const types = ['creators', 'models'];
+    const groups = last.groups || [];
+    const selected = types.map((type, i) => (action === 'run' ? state.settings[type] : action === type) ? i : -1)
+      .filter(i => i >= 0);
+    const complete = selected.every(i => groups[i]?.total > 0 && groups[i].used === groups[i].total);
+    if (selected.length && telegram[complete ? 'notifyOnShineComplete' : 'notifyOnShineIncomplete'] !== false) {
+      lines.push(complete ? 'Votación completada' : 'Votación incompleta');
+      if (last.message) lines.push(last.message);
+      groups.forEach((g, i) => lines.push((i ? 'Modelos: ' : 'Creadores: ') + g.used + '/' + g.total));
+      if (!complete) lines.push(...(last.notices || []));
+    }
+  }
+  if (prizes.length && telegram.notifyOnShinePrize !== false)
+    lines.push('Boletos utilizados: ' + prizes.length, ...prizes);
+  return lines.length ? ['🏆 Hecho para brillar', ...lines].join('\n') : '';
+}
+
+export async function manageShine(action, signal = AbortSignal.timeout(120000), input = {}) {
   const config = await readConfig();
   const userId = String(config.crealityProfile?.userId || '');
-  if (action === 'status') return summary(await readShine(userId));
+  const view = state => summary(state, config.timezone);
+  if (action === 'status') return view(await readShine(userId));
   requireData(userId, 'Confirma tu cuenta de Creality antes de consultar la campaña.');
   requireData(!busy, 'Made to Shine está actualizando los datos.');
   busy = true;
   try {
     const state = await readShine(userId);
+    state.settings ||= { ...shineDefaults };
     const save = data => saveShine(userId, data);
-    if (action === 'disable') {
-      state.enabled = false;
-      state.next = null;
+    if (action === 'disable' || action === 'settings') {
+      if (action === 'disable') state.enabled = false;
+      else state.settings = shineSettings(input.settings);
+      planShine(state, config.timezone);
       await save(state);
-      return summary(state);
+      return view(state);
     }
-    if (action === 'run' && !state.enabled) return summary(state);
+    if (['models', 'creators', 'draw'].includes(action)) {
+      requireData(input.date && state.last?.open && input.date === state.last.date,
+        'Pulsa Consultar para comprobar la ronda antes de ejecutar.');
+    }
+    if (action === 'run' && !planShine(state, config.timezone)) return view(state);
     requireData(!config.migrationReview?.required && config.automationHealth?.state !== 'paused',
       'Revisa la pausa de automatizaciones antes de continuar.');
     const startedAt = new Date().toISOString();
@@ -59,8 +97,14 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000)) 
       requireData(response.ok, 'No se pudo confirmar ' + path.split('/').pop() + ' (' + response.reason + ').');
       return response.result;
     };
-    const previous = JSON.stringify(state.last);
-    const priorError = state.error;
+    const before = state.prizes?.length || 0;
+    const priorDate = state.date;
+    const executing = actions.includes(action);
+    if (action === 'run') {
+      const date = day(Date.now());
+      state.attempts = state.attemptDay === date ? state.attempts + 1 : 1;
+      state.attemptDay = date;
+    }
     try {
       const verified = apiSessionUserId() === userId && await apiAccountMatches(userId,
         (path, body) => apiReadPost(path, body, { signal, expectedUserId: userId }));
@@ -68,26 +112,34 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000)) 
         ? await tryApiSession({ expectedUserId: userId, requireAutoLogin: true, signal }) : null;
       requireData(verified || (restored?.authenticated && apiSessionUserId() === userId),
         'Abre el inicio de sesión de Creality y confirma la cuenta para habilitar la API.');
-      if (action === 'prizes') return await shinePrizes(request);
-      state.last = await processShine(state, action, { request, save });
+      if (action === 'prizes') return await shinePrizes(request, state.lotteryId);
+      state.last = await processShine(state, action, { request, save, expectedDate: input.date });
       state.error = '';
-      if (state.enabled) state.next = Date.now() + (action === 'enable' ? 0 : 15 * 60000);
     } catch (error) {
       if (action === 'prizes') throw error;
       state.error = error.message;
-      if (state.enabled) state.next = Date.now() + 15 * 60000;
     }
+    if (executing) state.lastRun = startedAt;
+    const retry = action === 'run' && (!!state.error || !state.last?.open);
+    if (action === 'run' && !retry) state.doneDay = state.attemptDay;
+    planShine(state, config.timezone, Date.now(), retry);
+    const prizes = (state.prizes || []).slice(priorDate === state.date ? before : 0);
+    if (prizes.length) state.lastPrize = prizes.at(-1);
     await save(state);
-    if (action === 'run' && (previous !== JSON.stringify(state.last) || priorError !== state.error)) {
+    if (executing) {
       const last = state.last;
-      await appendRun({ taskId: 'madeToShine', source: 'schedule', startedAt, finishedAt: new Date().toISOString(),
-        status: state.error ? 'error' : 'success', screenshots: [],
+      await appendRun({ taskId: 'madeToShine', source: action === 'run' ? 'schedule' : 'manual',
+        startedAt, finishedAt: new Date().toISOString(), status: state.error ? 'error' : 'success', screenshots: [],
         message: state.error || last.message || [
           'Votos ' + last.groups.map(group => group.used + '/' + group.total).join(' · '),
-          'Boletos disponibles ' + last.tickets, ...last.prizes, ...last.notices
-        ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, campaign: last } });
+          'Boletos disponibles ' + last.tickets, ...prizes, ...last.notices
+        ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, action } });
+      if (config.telegram?.enabled) {
+        const text = shineNotification(state, action, config.telegram, prizes);
+        if (text) await sendTelegram(config, text).catch(error => console.error('[telegram]', error.message));
+      }
     }
-    return summary(state);
+    return view(state);
   } finally { busy = false; }
 }
 
@@ -135,9 +187,9 @@ async function shineLottery(get) {
   return activity;
 }
 
-async function shinePrizes(request) {
+async function shinePrizes(request, knownId) {
   const get = (path, params) => request('GET', path, params);
-  const { id } = await shineLottery(get);
+  const id = knownId || (await shineLottery(get)).id;
   const list = await get(lottery + 'myPrize', { id });
   requireData(Array.isArray(list), 'No se pudo leer el historial de premios.');
   const tagged = list.some(item => item.lotteryId != null);
@@ -146,7 +198,7 @@ async function shinePrizes(request) {
   return { id, prizes };
 }
 
-export async function processShine(state, action, { request, save, now = Date.now }) {
+export async function processShine(state, action, { request, save, now = Date.now, expectedDate }) {
   const start = now();
   const get = (path, params) => request('GET', path, params);
   const post = (path, body) => request('POST', path, body);
@@ -179,54 +231,73 @@ export async function processShine(state, action, { request, save, now = Date.no
     state.pendingDraw = null;
   }
   const notices = [];
-  if (action === 'run' && state.enabled) {
-    for (const award of awards.filter(a => a.openVote === true)) {
-      const row = rows.find(item => item.id === award.id);
-      let saved = state.choices?.[row.id] || [];
-      if (!saved.length && !state.autoSelect) continue;
-      if (!saved.length && row.ids.length === row.limit) {
-        state.choices[row.id] = [...row.ids];
-        await save(state);
+  const settings = state.settings || shineDefaults;
+  state.choices ||= {};
+  state.names ||= {};
+  const scheduled = action === 'run' && state.enabled;
+  const manual = ['creators', 'models'].includes(action);
+  if (manual || action === 'draw') requireData(!expectedDate || expectedDate === date,
+    'Ha cambiado la ronda. Pulsa Consultar antes de continuar.');
+  if (scheduled && state.attemptDay) requireData(state.attemptDay === date, 'Ha cambiado la ronda.');
+  for (const original of rows) {
+    const row = rows.find(item => item.id === original.id);
+    const type = row.type === 1 ? 'creators' : 'models';
+    const vote = scheduled ? settings[type] : action === type;
+    const saved = state.choices[row.id] || [];
+    if (['enable', 'import'].includes(action) && row.ids.length) {
+      state.choices[row.id] = [...new Set([...row.ids, ...saved])].slice(0, row.limit);
+    }
+    if (vote && row.ids.length === row.limit) {
+      state.choices[row.id] = [...row.ids];
+      continue;
+    }
+    if (!vote && !(action === 'choices' && saved.length)) continue;
+    const nominees = await post(gala + 'vote/nominees', { year, awardId: row.id });
+    const list = row.type === 1 ? nominees.creatorList : nominees.modelList;
+    requireData(nominees.award?.id === row.id && Array.isArray(list));
+    const find = id => list.find(item => item?.id === id && item.awardId === row.id);
+    const remember = ids => {
+      for (const id of ids) {
+        const item = find(id);
+        const name = row.type === 1 ? item?.creatorInfo?.nickName || item?.nickName : item?.modelName;
+        if (name) state.names[id] = String(name).slice(0, 160);
       }
-      if (row.ids.length >= row.limit) continue;
-      if (saved.length && row.ids.some(id => !saved.includes(id))) {
-        notices.push(row.name + ' · Se respetan los votos manuales de hoy.');
-        continue;
-      }
-      const nominees = await post(gala + 'vote/nominees', { year, awardId: row.id });
-      const list = row.type === 1 ? nominees.creatorList : nominees.modelList;
-      requireData(nominees.award?.id === row.id && Array.isArray(list));
-      if (!saved.length) {
-        saved = firstSelection(row, list);
-        if (!saved.length) {
-          notices.push(row.name + ' · No hay suficientes candidaturas verificadas. Se comprobará de nuevo.');
-          continue;
-        }
-        // Persist the entire ballot before sending its first vote, even across restarts.
-        checkTime();
-        state.choices[row.id] = saved;
-        await save(state);
-      }
-      for (const id of saved) {
-        const current = rows.find(item => item.id === row.id);
-        if (current.ids.includes(id) || current.ids.length >= current.limit) continue;
-        const candidate = list.find(item => item?.id === id && item.awardId === row.id);
-        if (!candidate || candidate.votedByMe !== false) {
-          notices.push(row.name + ' · Candidatura no disponible o ya votada.');
-          continue;
-        }
-        if (state.sent[id]) {
-          notices.push(row.name + ' · Voto pendiente de confirmar.');
-          continue;
-        }
-        checkTime();
-        state.sent[id] = true;
-        await save(state);
-        await post(gala + 'vote/submit', { year, awardId: row.id, nominationIds: [id] });
-        rows = await readVotes();
-        requireData(rows.find(item => item.id === row.id).ids.includes(id),
-          'Voto enviado sin confirmar. Se comprobará después sin repetirlo.');
-      }
+    };
+    if (!vote) { remember(saved); continue; }
+    if (saved.some(id => state.sent[id] && !row.ids.includes(id)) ||
+        list.some(item => item?.votedByMe === true && !row.ids.includes(item.id))) {
+      notices.push(row.name + ' · Voto pendiente de confirmar.');
+      continue;
+    }
+    const prior = settings.repeat ? saved.filter(id => !row.ids.includes(id)) : [];
+    const available = prior.filter(id => find(id)?.votedByMe === false);
+    const missing = prior.length - available.length;
+    const choices = [...row.ids, ...available].slice(0, row.limit);
+    const vacancies = row.limit - choices.length;
+    const retired = Math.min(vacancies, missing);
+    const limit = choices.length + (settings.replace ? retired : 0) + (settings.fill ? vacancies - retired : 0);
+    if (limit > choices.length) {
+      const selected = firstSelection({ ...row, ids: choices, limit }, list);
+      if (selected.length) choices.splice(0, choices.length, ...selected);
+      else notices.push(row.name + ' · No hay suficientes candidaturas verificadas.');
+    }
+    if (missing && !settings.replace) notices.push(row.name + ' · Hay candidaturas no disponibles.');
+    // Never forget prior choices just because automatic completion was turned off.
+    if (!choices.length) continue;
+    state.choices[row.id] = [...new Set([...choices, ...saved])].slice(0, row.limit);
+    remember(choices);
+    await save(state);
+    for (const id of choices) {
+      const current = rows.find(item => item.id === row.id);
+      if (current.ids.includes(id) || current.ids.length >= row.limit) continue;
+      if (state.sent[id] || find(id)?.votedByMe !== false) continue;
+      checkTime();
+      state.sent[id] = true;
+      await save(state);
+      await post(gala + 'vote/submit', { year, awardId: row.id, nominationIds: [id] });
+      rows = await readVotes();
+      requireData(rows.find(item => item.id === row.id).ids.includes(id),
+        'Voto enviado sin confirmar. Se comprobará después sin repetirlo.');
     }
   }
   const groups = [1, 2].map(type => {
@@ -236,6 +307,7 @@ export async function processShine(state, action, { request, save, now = Date.no
   });
   const earned = groups.filter(group => group.total > 0 && group.used === group.total).length;
   const activity = await shineLottery(get);
+  state.lotteryId = activity.id;
   const balance = async () => {
     const count = (await get(lottery + 'getMyLotteryTimes', { lotteryId: activity.id })).myLotteryTimes;
     requireData(/^[0-2]$/.test(String(count)), 'Saldo de boletos sin confirmar.');
@@ -244,13 +316,6 @@ export async function processShine(state, action, { request, save, now = Date.no
   let tickets = await balance();
   if (action === 'enable') {
     checkTime();
-    if (rows.some(row => row.ids.length)) {
-      state.choices = Object.fromEntries(rows.filter(row => row.ids.length).map(row => [row.id, row.ids]));
-      state.autoSelect = false;
-    } else if (!Object.keys(state.choices || {}).length) {
-      state.choices = {};
-      state.autoSelect = true;
-    }
     state.enabled = true;
   }
   if (state.pendingDraw && tickets < state.pendingDraw.before) {
@@ -258,8 +323,8 @@ export async function processShine(state, action, { request, save, now = Date.no
     state.pendingDraw = null;
     await save(state);
   }
-  if (action === 'run' && state.enabled && earned && !state.pendingDraw) {
-    while (tickets > 0 && state.prizes.length < earned) {
+  if ((action === 'draw' || ((scheduled || manual) && settings.autoDraw && earned)) && !state.pendingDraw) {
+    while (tickets > 0 && state.prizes.length < 2) {
       checkTime();
       state.pendingDraw = { before: tickets };
       await save(state);
@@ -274,6 +339,8 @@ export async function processShine(state, action, { request, save, now = Date.no
     }
   }
   if (state.pendingDraw) notices.push('Sorteo pendiente de confirmación.');
-  return { open: true, date, groups, tickets, prizes: state.prizes, notices: [...new Set(notices)],
-    autoSelect: !!state.autoSelect, saved: Object.values(state.choices || {}).flat().length };
+  return { open: true, date, groups, tickets, pendingDraw: !!state.pendingDraw, prizes: state.prizes, notices: [...new Set(notices)],
+    selections: rows.map(row => ({ type: row.type, award: row.name,
+      names: (state.choices[row.id] || []).map(id => state.names[id] || 'Sin nombre · ' + id.slice(-6)) })),
+    saved: Object.values(state.choices).flat().length };
 }

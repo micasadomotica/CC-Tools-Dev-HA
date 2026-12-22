@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.86
+
+- **Hecho para brillar.** La tarjeta muestra la última ejecución y la próxima en la zona horaria configurada. La programación elige una hora por ronda entre las 18:00 y las 22:00 de forma predeterminada. Se conserva al reiniciar y permite hasta tres reintentos, separados por diez minutos, dentro de la ventana.
+- **Votación manual.** Pulsa «Consultar» en la rueda para comprobar la ronda y ejecutar modelos o creadores por separado, incluso con la programación apagada. Los votos son definitivos. Cada ronda comienza a las 00:00 UTC+8.
+- **Elecciones.** Se respetan los votos de hoy. Por defecto se repiten las elecciones guardadas, se completan los huecos al azar y se sustituyen candidaturas retiradas. Puedes desactivar cada opción y elegir las categorías programadas. «Actualizar selección» importa votos de hoy y «Ver elecciones» muestra los nombres.
+- **Sorteo del canal 7.** Por defecto se usan los boletos disponibles al ejecutar una votación. Desmarca la opción y guarda para usarlos con «Sortear ahora». «Consultar» y «Mis premios» no gastan boletos. El historial sigue accesible en Ajustes → Módulos al finalizar la campaña.
+- **Telegram.** En Ajustes → Notificaciones puedes activar por separado los avisos de votación completa, incompleta, premio y error.
+
 ## 1.0.85
 
 - **Sesión y check-in.** Detecta el acceso «Sign in», reserva el indicador verde para sesiones confirmadas y recupera la API antes de recurrir al navegador.

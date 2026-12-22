@@ -21,6 +21,9 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on('pageerror', error => errors.push(error.message));
+    let enabled = false, creators = 8, tickets = 0;
+    const actions = [];
+    let preferences = {windowStart:'18:00',windowEnd:'22:00',creators:true,models:true,repeat:true,fill:true,replace:true,autoDraw:true};
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== 'https://cc.test') return route.abort();
@@ -47,10 +50,21 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
         if (request.postDataJSON().action === 'prizes') return route.fulfill({ json: {
           ok: true, id: 178, prizes: [{ name: '500 Points', time: new Date(2026, 11, 22, 18, 13).getTime() }]
         } });
-        response.enabled = request.postDataJSON().action === 'enable';
-        response.next = Date.now() + 60000;
-        response.last = { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), groups: [{ used: 8, total: 8 }, { used: 15, total: 15 }],
-          saved: 23, prizes: [], notices: [], tickets: 0 };
+        const {action, settings} = request.postDataJSON();
+        actions.push(action);
+        if (action === 'enable') { enabled = true; creators = 0; }
+        if (action === 'disable') enabled = false;
+        if (action === 'settings') preferences = settings;
+        if (action === 'creators') { creators = 8; tickets = preferences.autoDraw ? 0 : 1; }
+        if (action === 'draw') tickets = 0;
+        response.enabled = enabled;
+        response.settings = preferences;
+        response.next = enabled ? Date.now() + 1800000 : null;
+        response.lastRun = Date.now() - 86400000;
+        response.last = { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+          groups: [{used: creators, total:8}, {used:15,total:15}],
+          selections:[{type:2,award:'Modelos',names:Array.from({length:15},(_,i)=>'Modelo '+(i+1))}],
+          saved:15, prizes:[], notices:[], tickets };
       }
       return route.fulfill({ json: response });
     });
@@ -77,7 +91,37 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
       await page.locator('#shine-card').screenshot({path:'../../output/hecho-para-brillar.png'});
     }
     await gear.click({ position: { x: 48, y: 48 } });
-    if (process.env.SHINE_CAPTURE) await page.locator('#shine-config').screenshot({path:'../../output/opciones-brillar.png'});
+    assert.equal(await page.locator('#shine-round').isVisible(), false);
+    await page.locator('#shine-refresh').click();
+    await page.locator('#shine-round').waitFor();
+    assert.equal(await page.locator('#shine-models').isDisabled(), true);
+    assert.equal(await page.locator('#shine-creators').isEnabled(), true);
+    assert.equal(await page.locator('#shine-draw').isDisabled(), true);
+    assert.equal(await page.locator('#shine-card').getByText(/elecciones guardadas/i).count(), 0);
+    if (process.env.SHINE_CAPTURE) {
+      await page.locator('#shine-config').screenshot({path:'../../output/opciones-brillar.png'});
+      await page.locator('#shine-config').evaluate(el=>el.scrollTop=el.scrollHeight);
+      await page.locator('#shine-config').screenshot({path:'../../output/sorteo-brillar.png'});
+    }
+    await page.setViewportSize({width:375,height:760});
+    assert.ok(await page.locator('#shine-config').evaluate(el=>el.scrollWidth <= el.clientWidth));
+    await page.setViewportSize({width:1280,height:900});
+    await page.locator('#shine-autoDraw-pref').uncheck();
+    await page.locator('#shine-windowStart').fill('19:30');
+    await page.locator('#shine-settings').click();
+    await page.getByText('Programación guardada', {exact:true}).waitFor();
+    assert.equal(preferences.autoDraw, false);
+    assert.equal(preferences.windowStart, '19:30');
+    await page.locator('#shine-choices').click();
+    await page.locator('#shine-names').getByText(/Modelo 15/).waitFor();
+    page.once('dialog', d=>d.accept());
+    await page.locator('#shine-creators').click();
+    await page.waitForFunction(()=>!document.querySelector('#shine-draw').disabled);
+    assert.equal(await page.locator('#shine-creators').isDisabled(), true);
+    page.once('dialog', d=>d.accept());
+    await page.locator('#shine-draw').click();
+    await page.waitForFunction(()=>document.querySelector('#shine-balance').textContent.includes('disponibles: 0'));
+    assert.deepEqual(actions.slice(-5), ['refresh','settings','choices','creators','draw']);
     await page.locator('#shine-prizes').click();
     await page.locator('#shine-list time').waitFor();
     assert.equal(await page.locator('#shine-list strong').textContent(), '500 Points');
@@ -119,7 +163,12 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
     await page.locator('#close-finish-print-config').click();
     await page.locator('#creality-user-avatar').click();
     await page.locator('#creality-menu-settings').click();
+    await page.locator('[data-tab="modules"]').click();
+    await page.locator('#shine-archive').click();
+    await page.locator('#shine-list time').waitFor();
+    await page.locator('#shine-back').click();
     await page.locator('[data-tab="notifications"]').click();
+    assert.equal(await page.locator('[id^="notify-shine-"]').count(), 4);
     assert.equal(await page.locator('#notify-finish-print').isVisible(), true);
     for (const id of ['notify-ratemake', 'notify-ratemake-error', 'notify-ratemake-warning']) {
       assert.equal(await page.locator(`#${id}`).isVisible(), false);

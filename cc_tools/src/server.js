@@ -533,9 +533,9 @@ app.post('/api/tasks/finish-print/discover-printers', async (req, res) => {
 
 app.post('/api/made-to-shine', async (req, res) => {
   const action = req.body?.action;
-  if (!['status', 'refresh', 'enable', 'disable', 'prizes'].includes(action)) return res.status(400).json({ ok: false });
+  if (!['status', 'refresh', 'enable', 'disable', 'prizes', 'settings', 'models', 'creators', 'draw', 'choices', 'import'].includes(action)) return res.status(400).json({ ok: false });
   try {
-    res.json({ ok: true, ...await manageShine(action) });
+    res.json({ ok: true, ...await manageShine(action, undefined, req.body) });
   } catch (error) {
     res.status(409).json({ ok: false, message: error.message });
   }
@@ -952,6 +952,10 @@ app.patch('/api/config', async (req, res) => {
     config.telegram.notifyOnCommentScheduleDisabled = input.telegram.notifyOnCommentScheduleDisabled !== false;
     config.telegram.notifyOnMakeNow = input.telegram.notifyOnMakeNow !== false;
     config.telegram.notifyOnMakeNowError = input.telegram.notifyOnMakeNowError !== false;
+    if (typeof input.telegram.notifyOnShineComplete === 'boolean') config.telegram.notifyOnShineComplete = input.telegram.notifyOnShineComplete;
+    if (typeof input.telegram.notifyOnShinePrize === 'boolean') config.telegram.notifyOnShinePrize = input.telegram.notifyOnShinePrize;
+    if (typeof input.telegram.notifyOnShineIncomplete === 'boolean') config.telegram.notifyOnShineIncomplete = input.telegram.notifyOnShineIncomplete;
+    if (typeof input.telegram.notifyOnShineError === 'boolean') config.telegram.notifyOnShineError = input.telegram.notifyOnShineError;
     config.telegram.notifyOnMakeNowToolFull = input.telegram.notifyOnMakeNowToolFull !== false;
     config.telegram.notifyOnDesignCompleted = input.telegram.notifyOnDesignCompleted !== false;
     config.telegram.notifyOnModelBoost = input.telegram.notifyOnModelBoost !== false;

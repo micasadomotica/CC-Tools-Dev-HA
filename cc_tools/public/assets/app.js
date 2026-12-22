@@ -1721,6 +1721,10 @@ async function saveConfig(options = {}) {
       notifyOnCommentError: fields.notifyCommentError.checked,
       notifyOnCommentLimit: fields.notifyCommentLimit.checked,
       notifyOnCommentScheduleDisabled: fields.notifyCommentScheduleDisabled.checked,
+      notifyOnShineComplete: $('#notify-shine-Complete').checked,
+      notifyOnShinePrize: $('#notify-shine-Prize').checked,
+      notifyOnShineIncomplete: $('#notify-shine-Incomplete').checked,
+      notifyOnShineError: $('#notify-shine-Error').checked,
       notifyOnMakeNowToolFull: fields.notifyMakeNowToolFull.checked,
       notifyOnMakeNow: fields.notifyMakeNow.checked,
       notifyOnMakeNowError: fields.notifyMakeNowError.checked,
@@ -3474,6 +3478,10 @@ function render() {
   fields.notifyCommentError.checked = state.config.telegram.notifyOnCommentError !== false;
   fields.notifyCommentLimit.checked = state.config.telegram.notifyOnCommentLimit !== false;
   fields.notifyCommentScheduleDisabled.checked = state.config.telegram.notifyOnCommentScheduleDisabled !== false;
+  $('#notify-shine-Complete').checked = state.config.telegram.notifyOnShineComplete !== false;
+  $('#notify-shine-Prize').checked = state.config.telegram.notifyOnShinePrize !== false;
+  $('#notify-shine-Incomplete').checked = state.config.telegram.notifyOnShineIncomplete !== false;
+  $('#notify-shine-Error').checked = state.config.telegram.notifyOnShineError !== false;
   fields.notifyMakeNowToolFull.checked = state.config.telegram.notifyOnMakeNowToolFull !== false;
   fields.notifyMakeNow.checked = state.config.telegram.notifyOnMakeNow !== false;
   fields.notifyMakeNowError.checked = state.config.telegram.notifyOnMakeNowError !== false;
@@ -3556,7 +3564,8 @@ function notificationSuccessFields() {
     fields.notifyUploadDesign,
     fields.notifyModelBoost,
     fields.notifyShopRedemption,
-    fields.notifyShopOrderShipped
+    fields.notifyShopOrderShipped,
+    $('#notify-shine-Complete'), $('#notify-shine-Prize')
   ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
@@ -3576,7 +3585,8 @@ function notificationErrorFields() {
     fields.notifyShopRedemptionError,
     fields.notifyCommentLimit,
     fields.notifyCommentScheduleDisabled,
-    fields.notifyMakeNowToolFull
+    fields.notifyMakeNowToolFull,
+    $('#notify-shine-Incomplete'), $('#notify-shine-Error')
   ].filter(field => !field.closest('[data-retired-feature]'));
 }
 
@@ -4943,6 +4953,8 @@ if (shineCard) {
   let historyVersion = 0;
   function showOptions() {
     historyVersion++;
+    if ($('#shine-back').textContent === 'Volver a ajustes' && dialog.open) dialog.close();
+    $('#shine-back').textContent = 'Volver a opciones';
     historyPanel.hidden = true;
     $('#shine-options').hidden = false;
     $('#shine-title').textContent = 'Hecho para brillar';
@@ -4993,59 +5005,144 @@ if (shineCard) {
     updateShine(action);
   });
   let loading = false;
-  async function updateShine(action) {
-    if (loading) return;
-    if (action === 'enable' && !confirm('¿Activar los votos diarios y usar los boletos del canal 7, incluidos los disponibles ahora? Los votos de hoy sustituirán la selección guardada. Si no hay votos ni selección previa, se elegirán candidaturas al azar y se repetirán cada día. Los votos son definitivos.')) return;
-    loading = true;
-    const feedback = $('#shine-feedback');
-    const buttons = dialog.querySelectorAll('#shine-options button');
-    toggle.disabled = true;
-    buttons.forEach(button => { button.disabled = true; });
-    if (action !== 'status') $('#shine-summary').textContent = 'Consultando…';
-    try {
-      const result = await api('/api/made-to-shine', { method: 'POST', body: { action } });
-      if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
-      state.shineEnded = result.ended === true;
-      renderShineVisibility();
-      if (shineCard.hidden && dialog.open) dialog.close();
-      toggle.checked = !!result.enabled && !state.shineEnded;
-      $('#shine-alert').textContent = result.error || '';
-      $('#shine-enable').hidden = state.shineEnded;
-      const badge = $('#shine-mode');
-      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-      const completed = result.last?.open && result.last.date === today
-        ? result.last.groups.filter(group => group.total > 0 && group.used === group.total).length : 0;
-      badge.classList.toggle('is-complete', !state.shineEnded && completed === 2);
-      badge.title = state.shineEnded ? 'Votación finalizada' : 'Categorías completadas hoy';
-      if (state.shineEnded) {
-        $('#shine-disable').hidden = true;
-        $('#shine-mode').textContent = 'Finalizada';
-        $('#shine-progress').textContent = 'La votación de Made to Shine 2026 ha terminado.';
-        feedback.textContent = '';
-        return;
+  let dirty = false;
+  let consulted = '';
+  let current;
+  const keys = ['creators', 'models', 'repeat', 'fill', 'replace', 'autoDraw'];
+  const windows = ['windowStart', 'windowEnd'];
+  const control = key => $('#shine-' + key + (keys.includes(key) ? '-pref' : ''));
+  const feedback = $('#shine-feedback');
+  const buttons = dialog.querySelectorAll('#shine-options button');
+  const fields = [...windows, ...keys].map(control);
+  const localTime = value => value ? new Date(value).toLocaleString('es-ES', {
+    timeZone: current.timezone || state.config?.timezone, dateStyle: 'short', timeStyle: 'short'
+  }) : '-';
+  const today = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const settings = () => Object.fromEntries([...windows, ...keys].map(key =>
+    [key, keys.includes(key) ? control(key).checked : control(key).value]));
+  for (const field of fields) field.addEventListener('input', () => {
+    dirty = true;
+    feedback.textContent = 'Cambios sin guardar';
+  });
+  $('#shine-archive').addEventListener('click', () => {
+    dialog.showModal();
+    $('#shine-prizes').click();
+    $('#shine-back').textContent = 'Volver a ajustes';
+  });
+  function renderShine(result, action) {
+    current = result;
+    state.shineEnded = result.ended === true;
+    renderShineVisibility();
+    if (shineCard.hidden && dialog.open && historyPanel.hidden) dialog.close();
+    toggle.checked = !!result.enabled && !state.shineEnded;
+    $('#shine-alert').textContent = result.error || '';
+    $('#shine-enable').hidden = state.shineEnded || !!result.enabled;
+    $('#shine-disable').hidden = state.shineEnded || !result.enabled;
+    const badge = $('#shine-mode');
+    const last = result.last;
+    const fresh = !state.shineEnded && last?.open && last.date === today();
+    const groups = fresh ? last.groups : [];
+    const completed = groups.filter(group => group.total > 0 && group.used === group.total).length;
+    badge.classList.toggle('is-complete', completed === 2);
+    badge.title = state.shineEnded ? 'Votación finalizada' : 'Categorías completadas hoy';
+    badge.textContent = state.shineEnded ? 'Finalizada' : completed + '/2';
+    $('#shine-last').textContent = localTime(result.lastRun);
+    $('#shine-next').textContent = localTime(result.next);
+    const [creators, models] = groups;
+    progress.textContent = state.shineEnded ? 'La votación de Made to Shine 2026 ha terminado.'
+      : fresh ? 'Creadores ' + creators.used + '/' + creators.total + ' · Modelos ' + models.used + '/' + models.total +
+        ' · Boletos: ' + last.tickets : last?.message || 'Consulta los votos de esta ronda en la configuración.';
+    if (!dirty && result.settings) {
+      for (const key of windows) control(key).value = result.settings[key];
+      for (const key of keys) control(key).checked = result.settings[key];
+    }
+    const zone = result.timezone || state.config?.timezone || 'Europe/Madrid';
+    const end = new Date(today() + 'T16:00:00Z').getTime();
+    const minutes = Math.max(0, Math.ceil((end - Date.now()) / 60000));
+    $('#shine-schedule').textContent = 'Una vez por ronda · ' + zone + ' · Próxima ejecución: ' + localTime(result.next);
+    $('#shine-summary').textContent = fresh ? 'Ronda ' + last.date + ' · Quedan ' +
+      Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min' : progress.textContent;
+    if (action === 'refresh' && fresh && !result.error) consulted = last.date;
+    if (!fresh || result.error) consulted = '';
+    $('#shine-round').hidden = !consulted;
+    for (const [i, key] of ['creators', 'models'].entries()) {
+      const group = groups[i];
+      const done = group?.total > 0 && group.used === group.total;
+      const button = $('#shine-' + key);
+      button.disabled = !consulted || !group?.total || done;
+      button.textContent = done ? 'Completado ✓' : 'Ejecutar ahora';
+      $('#shine-count-' + key).textContent = group ? group.used + '/' + group.total : '-';
+      $('#shine-bar-' + key).value = group?.total ? group.used / group.total : 0;
+    }
+    $('#shine-draw').disabled = !consulted || !!last?.pendingDraw || !(last?.tickets > 0);
+    $('#shine-import').disabled = state.shineEnded;
+    $('#shine-balance').textContent = 'Boletos disponibles: ' + (fresh ? last.tickets : '-') +
+      ' · Último premio: ' + (result.lastPrize || last?.prizes?.at(-1) || '-');
+    const entries = last?.selections || [];
+    const count = type => entries.filter(item => item.type === type).reduce((n, item) => n + item.names.length, 0);
+    $('#shine-saved').textContent = 'Elecciones guardadas · ' + (entries.length ?
+      'Creadores: ' + count(1) + ' · Modelos: ' + count(2) : last?.saved || 0);
+    if (action === 'choices' && !result.error) {
+      const names = $('#shine-names');
+      names.hidden = false;
+      names.textContent = last?.saved ? '' : 'Aún no hay elecciones guardadas.';
+      for (const item of entries.filter(item => item.names.length)) {
+        const row = document.createElement('p');
+        row.textContent = item.award + ' · ' + item.names.join(', ');
+        names.append(row);
       }
-      badge.textContent = completed + '/2';
-      $('#shine-disable').hidden = !result.enabled;
-      $('#shine-enable').textContent = result.enabled ? 'Actualizar selección' : 'Activar votación automática';
-      const last = result.last;
-      if (last?.open) {
-        const [creators, models] = last.groups;
-        $('#shine-progress').textContent = `${last.date} (UTC+8) · Creadores ${creators.used}/${creators.total} · Modelos ${models.used}/${models.total} · Boletos: ${last.tickets}`;
-      } else {
-        $('#shine-progress').textContent = last?.message || 'Consulta tus votos de hoy y los boletos del canal 7.';
-      }
-      feedback.textContent = [ ...(last?.prizes || []), ...(last?.notices || []),
-        result.enabled && last?.autoSelect && !last.saved ? 'Selección automática pendiente.' : '',
-        result.enabled && last?.open ? `${last.saved} elecciones guardadas. Próxima comprobación: ${new Date(result.next).toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}.` : ''].filter(Boolean).join(' · ');
-    } catch (error) { $('#shine-alert').textContent = error.message; }
-    finally {
-      $('#shine-summary').textContent = [progress.textContent, feedback.textContent, $('#shine-alert').textContent].filter(Boolean).join(' · ');
-      toggle.disabled = !!state.shineEnded;
-      loading = false;
-      buttons.forEach(button => { button.disabled = false; });
+    } else if (action !== 'status') $('#shine-names').hidden = true;
+    if (action !== 'status') {
+      const updated = { settings: 'Programación guardada', enable: 'Programación activada',
+        disable: 'Programación desactivada', import: 'Selección actualizada', draw: result.lastPrize };
+      feedback.textContent = result.error || (last?.notices || []).join(' · ') || updated[action] || 'Datos actualizados';
     }
   }
-  for (const action of ['enable', 'disable', 'refresh']) {
+  async function updateShine(action) {
+    if (loading) return;
+    if (dirty && !['settings', 'status', 'refresh', 'choices', 'disable'].includes(action)) {
+      feedback.textContent = 'Guarda los cambios antes de ejecutar.';
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    const randomChoice = control('fill').checked || control('replace').checked
+      ? ' Se podrán elegir candidaturas al azar.' : '';
+    const draw = control('autoDraw').checked ? ' Se usarán los boletos disponibles.' : '';
+    const confirmText = {
+      enable: '¿Activar la programación diaria con las preferencias guardadas? Los votos son definitivos.' + randomChoice + draw,
+      import: '¿Actualizar las elecciones guardadas con tus votos de hoy?',
+      models: '¿Ejecutar ahora la votación de modelos? Los votos son definitivos.' + randomChoice + draw,
+      creators: '¿Ejecutar ahora la votación de creadores? Los votos son definitivos.' + randomChoice + draw,
+      draw: '¿Usar ahora los boletos disponibles del canal 7?'
+    };
+    if (confirmText[action] && !confirm(confirmText[action])) return;
+    loading = true;
+    toggle.disabled = true;
+    buttons.forEach(button => { button.disabled = true; });
+    fields.forEach(field => { field.disabled = true; });
+    if (action !== 'status') feedback.textContent = 'Consultando…';
+    try {
+      const result = await api('/api/made-to-shine', { method: 'POST', body: {
+        action, date: consulted, ...(action === 'settings' ? { settings: settings() } : {})
+      } });
+      if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
+      if (action === 'settings') dirty = false;
+      current = result;
+    } catch (error) {
+      consulted = '';
+      feedback.textContent = error.message;
+      $('#shine-alert').textContent = error.message;
+      action = 'status';
+      if (current) current = { ...current, error: error.message };
+    } finally {
+      loading = false;
+      buttons.forEach(button => { button.disabled = false; });
+      fields.forEach(field => { field.disabled = false; });
+      if (current) renderShine(current, action);
+      toggle.disabled = !!state.shineEnded;
+    }
+  }
+  for (const action of ['enable', 'disable', 'refresh', 'settings', 'choices', 'import', 'models', 'creators', 'draw']) {
     $('#shine-' + action).addEventListener('click', () => updateShine(action));
   }
   updateShine('status');
