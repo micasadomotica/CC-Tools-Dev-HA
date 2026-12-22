@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { apiReadGet, apiReadPost } from './apiRead.js';
 import { parseApiLotteryPrize } from './apiLottery.js';
-import { apiAccountMatches } from './apiDesignCommon.js';
-import { tryApiSession } from './apiSessionBridge.js';
+import { verifyPersistedSession } from './browserManager.js';
+import { apiResultError } from './apiTransport.js';
+import { summarizeApiResponse } from './apiDiagnostics.js';
 import { apiSessionUserId } from './apiSession.js';
 import { readConfig, readShine, saveShine, appendRun } from './storage.js';
 import { sendTelegram } from './telegram.js';
@@ -63,6 +64,47 @@ export function shineNotification(state, action, telegram, prizes) {
   return lines.length ? ['🏆 Hecho para brillar', ...lines].join('\n') : '';
 }
 
+export async function verifyShineSession(userId, signal, {
+  profile = apiReadPost, sessionId = apiSessionUserId, restore = verifyPersistedSession
+} = {}) {
+  const check = () => profile('/api/cxy/v3/user/getInfo', {}, { signal, expectedUserId: userId });
+  let response = await check();
+  if (['NO_SESSION', 'LOGIN_REQUIRED'].includes(response.reason)) {
+    signal?.throwIfAborted();
+    // The shared session check can reuse the open browser or the persisted profile.
+    const result = await restore();
+    signal?.throwIfAborted();
+    requireData(result.authenticated && sessionId() === userId,
+      'No se pudo recuperar la sesión de la cuenta configurada. Comprueba el acceso en Creality.');
+    response = await check();
+  }
+  if (!response.ok) throw apiResultError(response);
+  requireData(sessionId() === userId && String(response.result?.profileUserInfo?.base?.userId || '') === userId,
+    'La cuenta de Creality no coincide con la configurada.');
+}
+
+export async function requestShine(method, path, body, options, call = method === 'POST' ? apiReadPost : apiReadGet) {
+  const nominees = path === gala + 'vote/nominees';
+  const draw = path === lottery + 'lottery';
+  const params = { ...options, annualGala: !draw, ...(draw ? { shineDraw: true } : {}) };
+  let response = await call(path, body, params);
+  // Reading nominees is a POST, but changes nothing. A draw is a GET and must never be replayed.
+  if (nominees && response.reason === 'API_TIMEOUT') {
+    options.signal?.throwIfAborted();
+    response = await call(path, body, { ...params, timeoutMs: 30000 });
+  }
+  if (!response.ok) {
+    const error = apiResultError(response);
+    error.diagnostic = summarizeApiResponse(response, path, method);
+    const step = nominees ? 'Consulta de candidaturas' : draw ? 'Sorteo del canal 7' :
+      path.endsWith('/submit') ? 'Envío del voto' : 'Consulta de ' + path.split('/').pop();
+    error.message = step + ' · ' + (response.reason === 'API_TIMEOUT' ? 'Creality no respondió a tiempo.' :
+      error.diagnostic.serverMessage || error.message) + ' (' + (error.diagnostic.responseCode ?? response.reason) + ')';
+    throw error;
+  }
+  return response.result;
+}
+
 export async function manageShine(action, signal = AbortSignal.timeout(120000), input = {}) {
   const config = await readConfig();
   const userId = String(config.crealityProfile?.userId || '');
@@ -90,13 +132,8 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
     requireData(!config.migrationReview?.required && config.automationHealth?.state !== 'paused',
       'Revisa la pausa de automatizaciones antes de continuar.');
     const startedAt = new Date().toISOString();
-    const options = { signal, expectedUserId: userId, annualGala: true };
-    const request = async (method, path, body) => {
-      const call = method === 'POST' ? apiReadPost : apiReadGet;
-      const response = await call(path, body, options);
-      requireData(response.ok, 'No se pudo confirmar ' + path.split('/').pop() + ' (' + response.reason + ').');
-      return response.result;
-    };
+    const request = (method, path, body) => requestShine(method, path, body, { signal, expectedUserId: userId });
+    let diagnostic;
     const before = state.prizes?.length || 0;
     const priorDate = state.date;
     const executing = actions.includes(action);
@@ -106,34 +143,33 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
       state.attemptDay = date;
     }
     try {
-      const verified = apiSessionUserId() === userId && await apiAccountMatches(userId,
-        (path, body) => apiReadPost(path, body, { signal, expectedUserId: userId }));
-      const restored = !verified && !apiSessionUserId()
-        ? await tryApiSession({ expectedUserId: userId, requireAutoLogin: true, signal }) : null;
-      requireData(verified || (restored?.authenticated && apiSessionUserId() === userId),
-        'Abre el inicio de sesión de Creality y confirma la cuenta para habilitar la API.');
+      await verifyShineSession(userId, signal);
       if (action === 'prizes') return await shinePrizes(request, state.lotteryId);
       state.last = await processShine(state, action, { request, save, expectedDate: input.date });
       state.error = '';
     } catch (error) {
       if (action === 'prizes') throw error;
       state.error = error.message;
+      if (error.diagnostic) diagnostic = summarizeApiResponse({diagnostic: error.diagnostic, reason: error.code});
+
     }
     if (executing) state.lastRun = startedAt;
-    const retry = action === 'run' && (!!state.error || !state.last?.open);
+    const retry = action === 'run' && !state.pendingDraw && !state.drawRejected && (!!state.error || !state.last?.open);
     if (action === 'run' && !retry) state.doneDay = state.attemptDay;
     planShine(state, config.timezone, Date.now(), retry);
     const prizes = (state.prizes || []).slice(priorDate === state.date ? before : 0);
     if (prizes.length) state.lastPrize = prizes.at(-1);
     await save(state);
-    if (executing) {
+    if (executing || state.error) {
       const last = state.last;
       await appendRun({ taskId: 'madeToShine', source: action === 'run' ? 'schedule' : 'manual',
         startedAt, finishedAt: new Date().toISOString(), status: state.error ? 'error' : 'success', screenshots: [],
         message: state.error || last.message || [
           'Votos ' + last.groups.map(group => group.used + '/' + group.total).join(' · '),
           'Boletos disponibles ' + last.tickets, ...prizes, ...last.notices
-        ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, action } });
+        ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, action, diagnostic,
+          progress: last?.open ? { date: last.date, groups: last.groups, tickets: last.tickets,
+            pendingDraw: !!state.pendingDraw, drawRejected: !!state.drawRejected } : undefined } });
       if (config.telegram?.enabled) {
         const text = shineNotification(state, action, config.telegram, prizes);
         if (text) await sendTelegram(config, text).catch(error => console.error('[telegram]', error.message));
@@ -229,6 +265,7 @@ export async function processShine(state, action, { request, save, now = Date.no
     state.sent = {};
     state.prizes = [];
     state.pendingDraw = null;
+    state.drawRejected = false;
   }
   const notices = [];
   const settings = state.settings || shineDefaults;
@@ -239,6 +276,24 @@ export async function processShine(state, action, { request, save, now = Date.no
   if (manual || action === 'draw') requireData(!expectedDate || expectedDate === date,
     'Ha cambiado la ronda. Pulsa Consultar antes de continuar.');
   if (scheduled && state.attemptDay) requireData(state.attemptDay === date, 'Ha cambiado la ronda.');
+  let tickets = null;
+  const snapshot = () => ({
+    open: true, date, tickets, pendingDraw: !!state.pendingDraw, prizes: [...state.prizes],
+    notices: [...new Set(notices)],
+    groups: [1, 2].map(type => {
+      const items = rows.filter(row => row.type === type);
+      return { used: items.reduce((sum, item) => sum + item.ids.length, 0),
+        total: items.reduce((sum, item) => sum + item.limit, 0) };
+    }),
+    selections: rows.map(row => ({ type: row.type, award: row.name,
+      names: (state.choices[row.id] || []).map(id => state.names[id] || 'Sin nombre · ' + id.slice(-6)) })),
+    saved: Object.values(state.choices).flat().length
+  });
+  const checkpoint = async () => {
+    state.last = snapshot();
+    await save(state);
+  };
+  state.last = snapshot();
   for (const original of rows) {
     const row = rows.find(item => item.id === original.id);
     const type = row.type === 1 ? 'creators' : 'models';
@@ -296,16 +351,13 @@ export async function processShine(state, action, { request, save, now = Date.no
       await save(state);
       await post(gala + 'vote/submit', { year, awardId: row.id, nominationIds: [id] });
       rows = await readVotes();
+      await checkpoint();
       requireData(rows.find(item => item.id === row.id).ids.includes(id),
         'Voto enviado sin confirmar. Se comprobará después sin repetirlo.');
     }
   }
-  const groups = [1, 2].map(type => {
-    const items = rows.filter(row => row.type === type);
-    return { used: items.reduce((sum, item) => sum + item.ids.length, 0),
-      total: items.reduce((sum, item) => sum + item.limit, 0) };
-  });
-  const earned = groups.filter(group => group.total > 0 && group.used === group.total).length;
+  await checkpoint();
+  const earned = state.last.groups.filter(group => group.total > 0 && group.used === group.total).length;
   const activity = await shineLottery(get);
   state.lotteryId = activity.id;
   const balance = async () => {
@@ -313,34 +365,64 @@ export async function processShine(state, action, { request, save, now = Date.no
     requireData(/^[0-2]$/.test(String(count)), 'Saldo de boletos sin confirmar.');
     return Number(count);
   };
-  let tickets = await balance();
+  tickets = await balance();
   if (action === 'enable') {
     checkTime();
     state.enabled = true;
   }
+  // 1.0.86 stored the balance before the draw, even when Creality explicitly rejected it.
+  if (state.pendingDraw && state.error === 'No se pudo confirmar lottery (API_ERROR).') {
+    state.pendingDraw.rejected = true;
+  }
   if (state.pendingDraw && tickets < state.pendingDraw.before) {
     state.prizes.push('Boleto consumido · premio sin confirmar');
     state.pendingDraw = null;
-    await save(state);
+  } else if (state.pendingDraw?.rejected && tickets === state.pendingDraw.before) {
+    state.pendingDraw = null;
+    state.drawRejected = true;
   }
-  if ((action === 'draw' || ((scheduled || manual) && settings.autoDraw && earned)) && !state.pendingDraw) {
+  if (action === 'draw' && !state.pendingDraw) state.drawRejected = false;
+  await checkpoint();
+  const automatic = (scheduled || manual) && settings.autoDraw && earned && !state.drawRejected;
+  if ((action === 'draw' || automatic) && !state.pendingDraw) {
     while (tickets > 0 && state.prizes.length < 2) {
       checkTime();
       state.pendingDraw = { before: tickets };
-      await save(state);
-      const draw = await get(lottery + 'lottery', { id: activity.id });
+      await checkpoint();
+      let draw;
+      try {
+        draw = await get(lottery + 'lottery', { id: activity.id });
+      } catch (error) {
+        state.pendingDraw.rejected = error.code === 'API_ERROR';
+        tickets = null;
+        await checkpoint();
+        if (state.pendingDraw.rejected) {
+          const remaining = await balance().catch(() => null);
+          tickets = remaining;
+          if (remaining === state.pendingDraw.before) {
+            state.drawRejected = true;
+            state.pendingDraw = null;
+            error.message += ' Saldo sin cambios. Pulsa Consultar antes de sortear manualmente.';
+          } else if (remaining !== null && remaining < state.pendingDraw.before) {
+            state.prizes.push('Boleto consumido · premio sin confirmar');
+            state.pendingDraw = null;
+          }
+          await checkpoint();
+        }
+        throw error;
+      }
       const prize = parseApiLotteryPrize(draw, activity.lotteryAwards || []);
-      const remaining = await balance();
-      requireData(prize && remaining === tickets - 1, 'Sorteo pendiente de confirmación. Se volverá a consultar el saldo.');
+      tickets = null;
+      await checkpoint();
+      tickets = await balance();
+      await checkpoint();
+      requireData(prize && tickets === state.pendingDraw.before - 1, 'Sorteo pendiente de confirmación. Se volverá a consultar el saldo.');
       state.prizes.push(prize);
       state.pendingDraw = null;
-      tickets = remaining;
-      await save(state);
+      await checkpoint();
     }
   }
-  if (state.pendingDraw) notices.push('Sorteo pendiente de confirmación.');
-  return { open: true, date, groups, tickets, pendingDraw: !!state.pendingDraw, prizes: state.prizes, notices: [...new Set(notices)],
-    selections: rows.map(row => ({ type: row.type, award: row.name,
-      names: (state.choices[row.id] || []).map(id => state.names[id] || 'Sin nombre · ' + id.slice(-6)) })),
-    saved: Object.values(state.choices).flat().length };
+  if (state.pendingDraw) notices.push('Sorteo pendiente de confirmación. No se repetirá el envío.');
+  if (state.drawRejected && tickets > 0) notices.push('Sorteo automático en pausa para esta ronda. Puedes usar «Sortear ahora».');
+  return snapshot();
 }

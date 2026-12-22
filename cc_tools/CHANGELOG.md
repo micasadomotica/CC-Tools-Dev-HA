@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.87
+
+- **Sesión de Hecho para brillar.** Si falta la sesión de la API, el módulo comprueba el perfil de Chromium y verifica que pertenece a la cuenta configurada antes de votar.
+- **Candidaturas.** Si Creality tarda demasiado en devolver la lista, se repite una vez la consulta con 30 segundos de espera. Se guarda el progreso confirmado aunque falle un paso posterior. Un guion indica que el saldo aún no se ha podido comprobar.
+- **Sorteo del canal 7.** El envío usa el servicio del sorteo de Creality. Si Creality lo rechaza y el saldo no cambia, el sorteo automático queda en pausa durante esa ronda. Pulsa «Consultar» y revisa el saldo antes de usar «Sortear ahora». Si el resultado sigue siendo incierto, el módulo evita repetir el envío.
+- **Diagnóstico.** El registro distingue la consulta de candidatos, la votación y el sorteo. Incluye el código y el mensaje depurado de Creality cuando están disponibles.
+
 ## 1.0.86
 
 - **Haz un comentario.** Si Chromium pide iniciar sesión antes del envío, puedes volver a ejecutar la tarea tras identificarte. La ejecución manual revisa los intentos pendientes de la versión anterior. Si el comentario ya existe se registra sin repetirlo. La comprobación de puntos ya no bloquea publicaciones posteriores cuando Creality ha confirmado la publicación.

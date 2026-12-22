@@ -20,11 +20,15 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   const award = 'a'.repeat(24);
   let balance = 1;
   let draws = 0;
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (url,options) => {
     const endpoint = url.pathname.split('/').pop();
     if (endpoint === 'getInfo') return Response.json({ code: 0, result: { profileUserInfo: { base: { userId: '123' } } } });
-    assert.equal(url.hostname, 'www.crealitycloud.com');
+    assert.equal(url.hostname, endpoint === 'lottery' ? 'share.crealitycloud.com' : 'www.crealitycloud.com');
     if (endpoint === 'lottery') {
+      assert.equal(options.headers.__cxy_platform_,'4');
+      assert.equal(options.headers.__cxy_app_ch_,'7');
+      assert.equal(options.headers.__lottery_ch_,'1');
+      assert.equal(options.headers.__cxy_app_id_,'creality_model');
       draws++;
       balance--;
       return Response.json({ code: 0, result: { lotteryStatus: 1, winLottery: { awardName: '100 puntos' } } });

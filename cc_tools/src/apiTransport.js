@@ -28,7 +28,9 @@ export async function requestCrealityJson(url, { method = 'POST', headers = {}, 
   let endpoint;
   try { endpoint = new URL(url); } catch { return { ok: false, reason: 'INVALID_ENDPOINT' }; }
   const webAllowed = endpoint.origin === 'https://www.crealitycloud.com' && webPaths.has(endpoint.pathname);
-  if ((!ORIGINS.has(endpoint.origin) && !webAllowed) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
+  const shareDraw = endpoint.origin === 'https://share.crealitycloud.com' &&
+    method === 'GET' && endpoint.pathname === '/api/rest/lottery/tLottery/lottery';
+  if ((!ORIGINS.has(endpoint.origin) && !webAllowed && !shareDraw) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
     return { ok: false, reason: 'INVALID_ENDPOINT' };
   }
   const timeout = AbortSignal.timeout(timeoutMs);

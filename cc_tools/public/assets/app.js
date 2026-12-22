@@ -5051,7 +5051,7 @@ if (shineCard) {
     const [creators, models] = groups;
     progress.textContent = state.shineEnded ? 'La votación de Made to Shine 2026 ha terminado.'
       : fresh ? 'Creadores ' + creators.used + '/' + creators.total + ' · Modelos ' + models.used + '/' + models.total +
-        ' · Boletos: ' + last.tickets : last?.message || 'Consulta los votos de esta ronda en la configuración.';
+        ' · Boletos: ' + (last.tickets ?? '—') : last?.message || 'Consulta los votos de esta ronda en la configuración.';
     if (!dirty && result.settings) {
       for (const key of windows) control(key).value = result.settings[key];
       for (const key of keys) control(key).checked = result.settings[key];
@@ -5076,7 +5076,7 @@ if (shineCard) {
     }
     $('#shine-draw').disabled = !consulted || !!last?.pendingDraw || !(last?.tickets > 0);
     $('#shine-import').disabled = state.shineEnded;
-    $('#shine-balance').textContent = 'Boletos disponibles: ' + (fresh ? last.tickets : '-') +
+    $('#shine-balance').textContent = 'Boletos disponibles: ' + (fresh ? last.tickets ?? '—' : '-') +
       ' · Último premio: ' + (result.lastPrize || last?.prizes?.at(-1) || '-');
     const entries = last?.selections || [];
     const count = type => entries.filter(item => item.type === type).reduce((n, item) => n + item.names.length, 0);

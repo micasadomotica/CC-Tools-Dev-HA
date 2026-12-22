@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { processShine, shineEnded } from '../src/madeToShine.js';
+import { processShine, shineEnded, verifyShineSession, requestShine } from '../src/madeToShine.js';
 import { uniquePrinterByName } from '../src/finishPrintDiscovery.js';
 
 const id = n => String(n).padStart(24, '0');
@@ -41,6 +41,7 @@ function campaign() {
       case 'awards': return awards;
       case 'myTodayVotes': return { list: Object.entries(fixture.votes).map(([awardId, ids]) => ({ awardId, nominationIds: [...ids] })) };
       case 'nominees': {
+        if (body.awardId === fixture.slowAward) throw new Error('timeout');
         const award = awards.find(item => item.id === body.awardId);
         const list = nominations[award.id].map(value => ({ id: value, awardId: award.id, votedByMe: false }));
         return { award, creatorList: list, modelList: list };
@@ -59,6 +60,7 @@ function campaign() {
       case 'lottery':
         assert.equal(body.id, 178);
         fixture.draws++;
+        if (fixture.rejectDraw) throw Object.assign(new Error('rechazado'),{code:'API_ERROR'});
         if (fixture.loseDraw) throw new Error('timeout');
         fixture.tickets--;
         return { lotteryStatus: 1, winLottery: { awardName: '100 puntos' } };
@@ -68,6 +70,77 @@ function campaign() {
   fixture.run = action => processShine(state, action, { request, save: async () => {} });
   return fixture;
 }
+
+test('recupera la sesión existente de Chromium y vuelve a comprobar la identidad sin cambiar de cuenta',async()=>{
+  let active = '';
+  const sessionId = () => active;
+  const profile = async () => active ? {ok:true,result:{profileUserInfo:{base:{userId:active}}}} : {ok:false,reason:'NO_SESSION'};
+  const restore = async () => {active='123';return {authenticated:true};};
+  await verifyShineSession('123', undefined, {profile,sessionId,restore});
+  assert.equal(active,'123');
+  active='';
+  await assert.rejects(verifyShineSession('123',undefined,{profile,sessionId,restore:async()=>{
+    active='456';return {authenticated:true};
+  }}), /cuenta configurada/);
+});
+
+test('solo la lectura de candidaturas permite repetir un POST lento',async()=>{
+  for (const [step,count] of [['annualGala/vote/nominees',2],['annualGala/vote/submit',1],['tLottery/lottery',1]]) {
+    let calls=0;
+    const call=async (path,body,options)=>{
+      calls++;
+      if (calls===2) assert.equal(options.timeoutMs,30000);
+      return {ok:false,reason:'API_TIMEOUT'};
+    };
+    await assert.rejects(requestShine(step.startsWith('tLottery')?'GET':'POST','/api/rest/lottery/'+step,{}, {}, call),{code:'API_TIMEOUT'});
+    assert.equal(calls,count);
+  }
+});
+
+test('rechazo explícito del sorteo conserva los votos y el saldo y espera una acción manual', async()=>{
+  const f=campaign();
+  f.votes={};
+  f.tickets=1;
+  await f.run('enable');
+  f.rejectDraw=true;
+  await assert.rejects(f.run('creators'),/Saldo sin cambios/);
+  assert.equal(f.state.last.groups[0].used,8);
+  assert.equal(f.state.last.tickets,1);
+  assert.equal(f.state.last.pendingDraw,false);
+  f.rejectDraw=false;
+  await f.run('refresh');
+  await f.run('run');
+  assert.equal(f.draws,1);
+  await f.run('draw');
+  assert.equal(f.draws,2);
+  assert.equal(f.tickets,0);
+});
+
+test('1.0.86 recupera el saldo pendiente tras un rechazo sin volver a sortear automáticamente',async()=>{
+  const f=campaign();
+  await f.run('enable');
+  f.state.error='No se pudo confirmar lottery (API_ERROR).';
+  f.state.pendingDraw={before:2};
+  const result=await f.run('refresh');
+  assert.equal(result.pendingDraw,false);
+  assert.equal(result.tickets,2);
+  await f.run('run');
+  assert.equal(f.draws,0);
+});
+
+test('un fallo de candidaturas posterior a dos votos muestra el progreso real y saldo desconocido',async()=>{
+  const f=campaign();
+  f.votes={};
+  f.slowAward=id(1);
+  await assert.rejects(f.run('creators'),/timeout/);
+  assert.equal(f.state.last.groups[0].used,2);
+  assert.equal(f.state.last.tickets,null);
+  assert.equal(f.draws,0);
+  f.slowAward=null;
+  await f.run('creators');
+  assert.equal(f.submissions.length,8);
+  assert.equal(new Set(f.submissions).size,8);
+});
 
 test('sin votos iniciales elige 23 candidaturas distintas y las repite en otra ronda', async () => {
   const f = campaign();
