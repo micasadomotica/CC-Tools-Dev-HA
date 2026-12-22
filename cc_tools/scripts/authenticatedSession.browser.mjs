@@ -6,6 +6,8 @@ import { assertAuthenticatedSession } from '../src/browserManager.js';
 const authenticated = { code: 0, result: { profileUserInfo: { base: { userId: 'test-user' } } } };
 
 const cases = [
+  { name: 'check-in sin sesión con acceso visible en la cabecera', html: '<header><div>Sign in</div></header><main>Daily Check-in</main>', noResponse: true, code: 'LOGIN_REQUIRED' },
+  { name: 'acceso oculto en la cabecera', html: '<header hidden>Sign in</header>', payload: authenticated },
   { name: 'perfil positivo', payload: authenticated },
   { name: 'perfil positivo con todos los botones de login ocultos', payload: authenticated, html: '<button hidden>Log In</button><button hidden>Log In</button>' },
   { name: 'respuesta JSON inválida', raw: '<html>Error</html>', inconclusive: true },
@@ -20,7 +22,7 @@ for (const status of [200, 403, 429]) {
     raw: '<html><script>const token="PRIVATE_HTML_SENTINEL";</script>Un momento…</html>', code: 'SECURITY_CHALLENGE' });
 }
 for (const tag of ['span', 'button', 'a']) {
-  for (const label of ['Log In', 'Iniciar sesión']) {
+  for (const label of ['Log In', 'Iniciar sesión', 'Sign in']) {
     cases.push({ name: `segundo ${tag} visible: ${label}`, payload: authenticated,
       html: `<${tag} style="display:none">${label}</${tag}><${tag}>${label}</${tag}>`, code: 'LOGIN_REQUIRED' });
   }

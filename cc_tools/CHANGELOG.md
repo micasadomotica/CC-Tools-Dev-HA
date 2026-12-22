@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.85
+
+- **Sesión y check-in.** Detecta el acceso «Sign in», reserva el indicador verde para sesiones confirmadas y recupera la API antes de recurrir al navegador.
+- **Impresoras.** Abre programaciones existentes desde el selector y conserva los G-code seleccionados al actualizar. La búsqueda por API recupera los identificadores antiguos si el nombre es único en el inventario completo.
+- **Hecho para brillar.** Consulta tus votos y boletos de Made to Shine - Creality Cloud Awards. El indicador diario pasa de 0/2 a 2/2 y se ilumina en verde al completar las dos categorías. «Mis premios» consulta el historial del canal 7 sin gastar boletos. Al terminar la votación, la tarjeta se oculta si tienes activada la ocultación de módulos en Ajustes. Abre la rueda de configuración y pulsa «Activar votación automática» o utiliza el interruptor de la tarjeta. Si no hay votos de hoy (UTC+8) ni elecciones guardadas, el módulo elige al azar dos creadores o tres modelos por premio y guarda esa selección para las siguientes rondas. Si ya votaste, importa tus elecciones del día, aunque sean parciales. Cada 15 minutos se comprueban las elecciones disponibles y se usan los boletos del canal 7, incluidos los que ya tengas. Para cambiar tus elecciones, desactiva el módulo antes de la siguiente ronda, vota manualmente y vuelve a importarlas.
+
 ## 1.0.84
 
 - La recuperación automática de sesión conserva los metadatos de cada cuenta y actualiza el huso horario al renovar el acceso.

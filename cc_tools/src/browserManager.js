@@ -598,11 +598,12 @@ export async function assertAuthenticatedSession(context, preferredPage = null) 
   const page = preferredPage || context.pages()[0] || await context.newPage();
   const observer = observeCrealityPage(page, 'session-check');
   const profileResponsePromise = page.waitForResponse(
-    response => response.url().includes(SESSION_PROFILE_API_PATH),
+    response => response.url().includes(SESSION_PROFILE_API_PATH) && response.request?.().method() !== 'OPTIONS',
     { timeout: 6000 }
   ).then(response => ({ response, receivedAt: Date.now() })).catch(() => null);
   const throwDiagnostic = diagnostic => {
     if (!diagnostic || !['LOGIN_REQUIRED', 'SECURITY_CHALLENGE'].includes(diagnostic.code)) return;
+    if (diagnostic.code === 'LOGIN_REQUIRED' && context === activeContext) clearApiSession();
     throw Object.assign(new Error(diagnostic.message), { code: diagnostic.code, systemic: true, diagnostic });
   };
   try {

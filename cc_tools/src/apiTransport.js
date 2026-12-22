@@ -3,6 +3,13 @@ import crypto from 'node:crypto';
 import { isSecurityChallengeResponse, securityChallengeProvider } from './crealityDiagnostics.js';
 
 const ORIGINS = new Set(['https://api.crealitycloud.com', 'https://id.creality.com']);
+const webPaths = new Set([
+  '/api/cxy/v2/task/getLastCheckin', '/api/cxy/v2/task/checkinV2', '/api/cxy/v2/task/checkinV2History',
+  '/api/rest/lottery/annualGala/info', '/api/rest/lottery/annualGala/awards',
+  '/api/rest/lottery/annualGala/vote/myTodayVotes', '/api/rest/lottery/annualGala/vote/nominees',
+  '/api/rest/lottery/annualGala/vote/submit', '/api/rest/lottery/tLottery/getBoostLottery',
+  '/api/rest/lottery/tLottery/myPrize', '/api/rest/lottery/tLottery/getMyLotteryTimes', '/api/rest/lottery/tLottery/lottery'
+]);
 const MESSAGES = {
   SECURITY_CHALLENGE: 'Creality Cloud requiere una verificación de seguridad.',
   RATE_LIMITED: 'Creality Cloud ha limitado temporalmente las solicitudes.',
@@ -20,7 +27,8 @@ export async function requestCrealityJson(url, { method = 'POST', headers = {}, 
   timeoutMs = 15000, fetcher = globalThis.fetch } = {}) {
   let endpoint;
   try { endpoint = new URL(url); } catch { return { ok: false, reason: 'INVALID_ENDPOINT' }; }
-  if ((!ORIGINS.has(endpoint.origin) && !(endpoint.origin === 'https://www.crealitycloud.com' && /^\/api\/cxy\/v2\/task\/(getLastCheckin|checkinV2|checkinV2History)$/.test(endpoint.pathname))) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
+  const webAllowed = endpoint.origin === 'https://www.crealitycloud.com' && webPaths.has(endpoint.pathname);
+  if ((!ORIGINS.has(endpoint.origin) && !webAllowed) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {
     return { ok: false, reason: 'INVALID_ENDPOINT' };
   }
   const timeout = AbortSignal.timeout(timeoutMs);

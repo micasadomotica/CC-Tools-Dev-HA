@@ -59,3 +59,8 @@ test('limita los reintentos automáticos y conserva la preferencia al cambiar de
   resumeAfterAuthenticatedLogin(config, null, now);
   assert.equal(config.crealitySession.autoLoginEnabled, true);
 });
+
+test('un perfil guardado por sí solo no confirma la sesión', () => {
+  const state = crealitySessionState({ crealityProfile: { userId: '123' } });
+  assert.equal(state.authenticated, false);
+});

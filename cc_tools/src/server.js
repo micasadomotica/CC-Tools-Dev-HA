@@ -57,6 +57,7 @@ import {
   stopFinishPrintMonitor
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
+import { manageShine } from './madeToShine.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
 import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
@@ -530,13 +531,28 @@ app.post('/api/tasks/finish-print/discover-printers', async (req, res) => {
   }
 });
 
+app.post('/api/made-to-shine', async (req, res) => {
+  const action = req.body?.action;
+  if (!['status', 'refresh', 'enable', 'disable', 'prizes'].includes(action)) return res.status(400).json({ ok: false });
+  try {
+    res.json({ ok: true, ...await manageShine(action) });
+  } catch (error) {
+    res.status(409).json({ ok: false, message: error.message });
+  }
+});
+
 app.post('/api/tasks/finish-print/discover-files', async (req, res) => {
   try {
+    const printerName = String(req.body?.printerName || '').trim();
+    const profileId = String(req.body?.profileId || '').trim();
+    const config = await readConfig();
+    const profile = normalizeFinishPrintProfiles(config.tasks.finishPrint)
+      .find((item) => item.id === profileId && item.printerName === printerName);
     const files = await discoverGcodeFiles({
-      name: String(req.body?.printerName || '').trim(),
-      printerInterName: String(req.body?.printerInterName || '').trim(),
-      deviceName: String(req.body?.deviceName || '').trim(),
-      deviceType: req.body?.deviceType
+      name: printerName,
+      deviceName: String(req.body?.deviceName || '').trim() || profile?.printerDeviceName,
+      printerInterName: String(req.body?.printerInterName || '').trim() || profile?.printerInterName,
+      deviceType: req.body?.deviceType ?? profile?.printerDeviceType
     });
     res.json({ ok: true, files });
   } catch (error) {

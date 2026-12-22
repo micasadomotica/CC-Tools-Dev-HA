@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CC Tools Dev</title>
     <link rel="icon" type="image/png" href="/assets/app-icon.png">
-    <link rel="stylesheet" href="/assets/styles.css?v=1.0.84">
-    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.84">
+    <link rel="stylesheet" href="/assets/styles.css?v=1.0.85">
+    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.85">
   </head>
   <body>
     <aside id="security-challenge-banner" class="security-challenge-banner" role="status" hidden>
@@ -234,6 +234,23 @@
             <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z"/></svg>
           </button>
         </article>
+        <article id="shine-card" class="tool-card">
+          <div class="tool-card-content">
+            <h2 class="tool-title"><svg class="tool-title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v2h4v3a6 6 0 0 1-5.8 6A7 7 0 0 1 13 16v4h5v2H6v-2h5v-4a7 7 0 0 1-4.2-3A6 6 0 0 1 1 7V4h4zm0 4H3v1a4 4 0 0 0 2.5 3.7A9 9 0 0 1 5 8zm14 0v2q0 1.5-.5 2.7A4 4 0 0 0 21 7V6z"/></svg><span>Hecho para brillar</span></h2>
+            <p>Vota en Made to Shine - Creality Cloud Awards y participa en el sorteo diario.</p>
+            <p id="shine-progress">Consulta tus votos de hoy y los boletos del canal 7.</p>
+            <p id="shine-feedback" role="status"></p>
+            <p id="shine-alert" role="alert"></p>
+          </div>
+          <label class="switch tool-switch" title="Votación automática">
+            <input id="shine-enabled" type="checkbox" aria-label="Votación automática" disabled>
+            <span></span>
+          </label>
+          <button id="open-shine-config" class="corner-config" type="button" title="Configuración de Hecho para brillar" aria-label="Configuración de Hecho para brillar">
+            <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z"/></svg>
+          </button>
+          <span id="shine-mode" class="daily-badge" title="Categorías completadas hoy">0/2</span>
+        </article>
         <article id="uploads-card" class="tool-card">
           <div class="tool-card-content">
             <h2 class="tool-title"><svg class="tool-title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 15h2V7l3 3 1.4-1.4L12 3.2 6.6 8.6 8 10l3-3v8zM4 14H2v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6h-2v6H4v-6z"/></svg><span>Subir diseños</span></h2>
@@ -415,7 +432,7 @@
                 <input id="hide-unavailable-modules" type="checkbox" checked>
                 <span>
                   <strong>Ocultar módulos tras dos días sin tarea en CC</strong>
-                  <small>Desmarca esta opción para ver también los módulos deshabilitados. «Comprobar tareas ahora» actualiza su estado en el momento.</small>
+                  <small>«Hecho para brillar» se oculta al terminar la votación. Desmarca esta opción para ver también los módulos deshabilitados. «Comprobar tareas ahora» actualiza su estado en el momento.</small>
                 </span>
               </label>
               <div class="button-row">
@@ -1432,7 +1449,43 @@ SUBIR: Si</pre>
       </div>
     </div>
 
-    <script src="/assets/upload-designs.js?v=1.0.84" type="module"></script>
-    <script src="/assets/app.js?v=1.0.84" type="module"></script>
+    <dialog id="shine-config" class="modal-card" aria-labelledby="shine-title">
+      <div class="shine-heading">
+        <h2 id="shine-title">Hecho para brillar</h2>
+        <form method="dialog"><button class="secondary" aria-label="Cerrar">×</button></form>
+      </div>
+      <div id="shine-options">
+        <p>Made to Shine - Creality Cloud Awards</p>
+        <section>
+          <strong>Votación diaria</strong>
+          <p>Se repiten tus votos mientras las candidaturas sigan disponibles. Si no has votado hoy y no hay una selección guardada, se eligen candidaturas al azar y se guardan para las próximas rondas.</p>
+          <strong>Programación automática</strong>
+          <p>Comprobación cada 15 minutos. La ronda cambia a las 00:00 (UTC+8), las 17:00 en la España peninsular durante la campaña.</p>
+          <strong>Sorteo del canal 7</strong>
+          <p>Al activar la votación se usan automáticamente los boletos disponibles, incluidos los que ya tengas.</p>
+        </section>
+        <p id="shine-summary" role="status"></p>
+        <div class="shine-actions">
+          <button type="button" class="secondary" id="shine-refresh">Consultar</button>
+          <button type="button" class="secondary" id="shine-prizes">Mis premios</button>
+          <button type="button" id="shine-enable">Activar votación automática</button>
+          <button type="button" class="secondary" id="shine-disable" hidden>Desactivar</button>
+        </div>
+        <p><a href="https://www.crealitycloud.com/es/made-to-shine" target="_blank" rel="noopener noreferrer">Votar en Creality</a> ·
+          <a href="https://share.crealitycloud.com/boost-sign-in?activeChannel=7&amp;lang=7" target="_blank" rel="noopener noreferrer">Ver sorteo</a></p>
+      </div>
+      <div id="shine-history" hidden>
+        <p>Made to Shine - Creality Cloud Awards · Canal 7</p>
+        <section id="shine-list" aria-live="polite"></section>
+        <p>Los premios se entregan de forma progresiva. Revisa tu correo para ver los avisos de Creality.</p>
+        <div class="shine-actions">
+          <button type="button" id="shine-back" class="secondary">Volver a opciones</button>
+          <a id="shine-official" target="_blank" rel="noopener noreferrer" hidden>Ver detalles en Creality</a>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="/assets/upload-designs.js?v=1.0.85" type="module"></script>
+    <script src="/assets/app.js?v=1.0.85" type="module"></script>
   </body>
 </html>

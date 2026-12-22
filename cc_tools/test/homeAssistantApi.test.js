@@ -249,6 +249,7 @@ function fixtureConfig() {
   return {
     timezone: 'Europe/Madrid',
     setup: { assistantCompleted: true },
+    crealitySession: { authenticated: true },
     crealityProfile: { userId: '7963944884', name: 'Aguacatec', avatarUrl: '' },
     points: { total: 1000, earnedToday: 10, status: 'current', updatedAt: '' },
     shopOrders: {
