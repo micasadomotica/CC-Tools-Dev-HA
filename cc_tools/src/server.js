@@ -533,7 +533,7 @@ app.post('/api/tasks/finish-print/discover-printers', async (req, res) => {
 
 app.post('/api/made-to-shine', async (req, res) => {
   const action = req.body?.action;
-  if (!['status', 'refresh', 'enable', 'disable'].includes(action)) return res.status(400).json({ ok: false });
+  if (!['status', 'refresh', 'enable', 'disable', 'prizes'].includes(action)) return res.status(400).json({ ok: false });
   try {
     res.json({ ok: true, ...await manageShine(action) });
   } catch (error) {

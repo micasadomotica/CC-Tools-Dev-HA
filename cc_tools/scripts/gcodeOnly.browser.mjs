@@ -44,21 +44,47 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
         response.files = [{ id: 'g2', name: 'Otro.gcode' }];
       }
       if (url.pathname === '/api/made-to-shine') {
+        if (request.postDataJSON().action === 'prizes') return route.fulfill({ json: {
+          ok: true, id: 178, prizes: [{ name: '500 Points', time: new Date(2026, 11, 22, 18, 13).getTime() }]
+        } });
         response.enabled = request.postDataJSON().action === 'enable';
         response.next = Date.now() + 60000;
         response.last = { open: true, date: '2026-12-22', groups: [{ used: 8, total: 8 }, { used: 15, total: 15 }],
-          saved: 23, prizes: [], notices: [], tickets: 2 };
+          saved: 23, prizes: [], notices: [], tickets: 0 };
       }
       return route.fulfill({ json: response });
     });
     await page.goto('https://cc.test');
     await page.locator('#open-finish-print-config').waitFor();
-    await page.getByText(/Creadores 8\/8 · Modelos 15\/15/).waitFor();
+    await page.locator('#shine-card').getByText(/Creadores 8\/8 · Modelos 15\/15/).waitFor();
+    const gear = page.locator('#open-shine-config');
+    const toggle = page.locator('#shine-enabled');
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('#shine-card .tool-switch').click();
+    assert.equal(await toggle.isChecked(), false);
+    await gear.click({ position: { x: 48, y: 48 } });
     page.once('dialog', dialog => dialog.accept());
     await page.locator('#shine-enable').click();
     await page.locator('#shine-disable').waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    await page.keyboard.press('Escape');
+    await page.locator('#shine-config').waitFor({ state: 'hidden' });
+    if (process.env.SHINE_CAPTURE) {
+      await fs.mkdir('../../output', {recursive:true});
+      await page.locator('#shine-card').screenshot({path:'../../output/hecho-para-brillar.png'});
+    }
+    await gear.click({ position: { x: 48, y: 48 } });
+    if (process.env.SHINE_CAPTURE) await page.locator('#shine-config').screenshot({path:'../../output/opciones-brillar.png'});
+    await page.locator('#shine-prizes').click();
+    await page.locator('#shine-list time').waitFor();
+    assert.equal(await page.locator('#shine-list strong').textContent(), '500 Points');
+    assert.match(await page.locator('#shine-official').getAttribute('href'), /activeId=178/);
+    if (process.env.SHINE_CAPTURE) await page.locator('#shine-config').screenshot({path:'../../output/premios-brillar.png'});
+    await page.locator('#shine-back').click();
     await page.locator('#shine-disable').click();
     await page.locator('#shine-disable').waitFor({ state: 'hidden' });
+    assert.equal(await toggle.isChecked(), false);
+    await page.locator('#shine-config form button').click();
     assert.equal(await page.locator('#ratemake-card').isVisible(), false);
     await page.locator('#open-finish-print-config').click();
     await page.locator('#toggle-finish-print-setup').click();

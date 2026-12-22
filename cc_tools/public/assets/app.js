@@ -4328,6 +4328,7 @@ function renderDailyCounters() {
   fields.modelsDailyBadge.title = `Descargas recompensadas hoy. Objetivo programado: ${tasks.modelDownloads.dailyLimit}.`;
   fields.commentsDailyBadge.title = `Comentarios recompensados hoy. Objetivo programado: ${tasks.comments.dailyLimit}.`;
   fields.finishPrintDailyBadge.title = `Impresiones recompensadas hoy / objetivo total diario. Cupo de Creality Cloud: ${state.dailyLimits.finishPrint || 10}.`;
+  renderShineVisibility();
   const badges = { finishPrint: fields.finishPrintDailyBadge, modelDownloads: fields.modelsDailyBadge,
     comments: fields.commentsDailyBadge, modelBoosts: fields.boostsDailyBadge, modelLikes: fields.likesDailyBadge,
     modelCollections: fields.collectionsDailyBadge, makeNow: fields.makeNowDailyBadge,
@@ -4925,20 +4926,98 @@ function labelStatus(status) {
   })[status] || status || '-';
 }
 
+function renderShineVisibility() {
+  const card = document.querySelector('#shine-card');
+  if (card) card.hidden = state.shineEnded === true && state.config?.hideUnavailableModules !== false;
+}
+
 const shineCard = document.querySelector('#shine-card');
 if (shineCard) {
+  const dialog = $('#shine-config');
+  const toggle = $('#shine-enabled');
+  const progress = $('#shine-progress');
+  $('#open-shine-config').addEventListener('click', () => dialog.showModal());
+  const historyPanel = $('#shine-history');
+  const list = $('#shine-list');
+  const official = $('#shine-official');
+  let historyVersion = 0;
+  function showOptions() {
+    historyVersion++;
+    historyPanel.hidden = true;
+    $('#shine-options').hidden = false;
+    $('#shine-title').textContent = 'Hecho para brillar';
+    list.replaceChildren();
+    if (dialog.open) $('#shine-prizes').focus();
+  }
+  dialog.addEventListener('close', showOptions);
+  $('#shine-back').addEventListener('click', showOptions);
+  $('#shine-prizes').addEventListener('click', async () => {
+    const version = ++historyVersion;
+    $('#shine-title').textContent = 'Mis premios';
+    $('#shine-options').hidden = true;
+    historyPanel.hidden = false;
+    official.hidden = true;
+    list.textContent = 'Consultando premios…';
+    $('#shine-back').focus();
+    try {
+      const result = await api('/api/made-to-shine', { method: 'POST', body: { action: 'prizes' } });
+      if (version !== historyVersion) return;
+      if (!result.ok) throw new Error(result.message || 'No se pudo consultar el historial.');
+      official.href = 'https://share.crealitycloud.com/my-prize?channel=7&lang=7&activeId=' + encodeURIComponent(result.id);
+      official.hidden = false;
+      list.textContent = result.prizes.length ? '' : 'Todavía no tienes premios en este sorteo.';
+      for (const prize of result.prizes) {
+        const row = document.createElement('article');
+        const title = document.createElement('strong');
+        title.textContent = prize.name;
+        row.append(title);
+        if (prize.time) {
+          const value = Number(prize.time);
+          const date = new Date(value ? (value < 1e12 ? value * 1000 : value) : prize.time);
+          if (Number.isFinite(date.getTime())) {
+            const time = document.createElement('time');
+            time.dateTime = date.toISOString();
+            time.textContent = 'Ganado el ' + date.toLocaleString('es-ES', {dateStyle:'short', timeStyle:'short'});
+            row.append(time);
+          }
+        }
+        list.append(row);
+      }
+    } catch (error) {
+      if (version === historyVersion) list.textContent = error.message;
+    }
+  });
+  toggle.addEventListener('change', () => {
+    const action = toggle.checked ? 'enable' : 'disable';
+    toggle.checked = !toggle.checked;
+    updateShine(action);
+  });
   let loading = false;
   async function updateShine(action) {
     if (loading) return;
     if (action === 'enable' && !confirm('¿Activar los votos diarios y usar los boletos del canal 7, incluidos los disponibles ahora? Los votos de hoy sustituirán la selección guardada. Si no hay votos ni selección previa, se elegirán candidaturas al azar y se repetirán cada día. Los votos son definitivos.')) return;
     loading = true;
     const feedback = $('#shine-feedback');
-    const buttons = shineCard.querySelectorAll('button');
+    const buttons = dialog.querySelectorAll('#shine-options button');
+    toggle.disabled = true;
     buttons.forEach(button => { button.disabled = true; });
-    if (action !== 'status') feedback.textContent = 'Consultando…';
+    if (action !== 'status') $('#shine-summary').textContent = 'Consultando…';
     try {
       const result = await api('/api/made-to-shine', { method: 'POST', body: { action } });
       if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
+      state.shineEnded = result.ended === true;
+      renderShineVisibility();
+      if (shineCard.hidden && dialog.open) dialog.close();
+      toggle.checked = !!result.enabled && !state.shineEnded;
+      $('#shine-alert').textContent = result.error || '';
+      $('#shine-enable').hidden = state.shineEnded;
+      if (state.shineEnded) {
+        $('#shine-disable').hidden = true;
+        $('#shine-mode').textContent = 'Finalizada';
+        $('#shine-progress').textContent = 'La votación de Made to Shine 2026 ha terminado.';
+        feedback.textContent = '';
+        return;
+      }
       $('#shine-mode').textContent = result.enabled ? 'Automático' : 'Manual';
       $('#shine-disable').hidden = !result.enabled;
       $('#shine-enable').textContent = result.enabled ? 'Actualizar selección' : 'Activar votación automática';
@@ -4949,11 +5028,13 @@ if (shineCard) {
       } else {
         $('#shine-progress').textContent = last?.message || 'Consulta tus votos de hoy y los boletos del canal 7.';
       }
-      feedback.textContent = [result.error, ...(last?.prizes || []), ...(last?.notices || []),
+      feedback.textContent = [ ...(last?.prizes || []), ...(last?.notices || []),
         result.enabled && last?.autoSelect && !last.saved ? 'Selección automática pendiente.' : '',
-        result.enabled && last?.open ? `${last.saved} elecciones guardadas. Próxima comprobación: ${new Date(result.next).toLocaleTimeString('es-ES')}.` : ''].filter(Boolean).join(' · ');
-    } catch (error) { feedback.textContent = error.message; }
+        result.enabled && last?.open ? `${last.saved} elecciones guardadas. Próxima comprobación: ${new Date(result.next).toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'})}.` : ''].filter(Boolean).join(' · ');
+    } catch (error) { $('#shine-alert').textContent = error.message; }
     finally {
+      $('#shine-summary').textContent = [progress.textContent, feedback.textContent, $('#shine-alert').textContent].filter(Boolean).join(' · ');
+      toggle.disabled = !!state.shineEnded;
       loading = false;
       buttons.forEach(button => { button.disabled = false; });
     }
@@ -4962,12 +5043,12 @@ if (shineCard) {
     $('#shine-' + action).addEventListener('click', () => updateShine(action));
   }
   updateShine('status');
-  setInterval(() => { if (!document.hidden && shineCard.offsetParent) updateShine('status'); }, 60000);
+  setInterval(() => { if (!document.hidden) updateShine('status'); }, 60000);
 }
 
 function taskLabel(taskId) {
   return ({
-    madeToShine: 'Made to Shine',
+    madeToShine: 'Hecho para brillar',
     creality: 'Check-in diario',
     finishPrint: 'Enviar una impresión',
     modelDownloads: 'Descarga de diseños',

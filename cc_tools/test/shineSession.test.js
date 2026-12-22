@@ -34,6 +34,8 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
       awards: [{ id: award, name: 'Test', openVote: true, votesPerSubmit: 2, awardType: 1 }],
       myTodayVotes: { list: [{ awardId: award, nominationIds: ['b'.repeat(24), 'c'.repeat(24)] }] },
       getBoostLottery: { lotteryType: 7, annualGala: '2026', id: 178 },
+      myPrize: [{ lotteryId: 178, awardName: '500 Points', createTime: 1797960634242, volumeCode: 'private' },
+        { lotteryId: 100, awardName: 'Otro sorteo' }],
       getMyLotteryTimes: { myLotteryTimes: balance }
     }[endpoint];
     assert.ok(result);
@@ -43,6 +45,10 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   assert.equal(activated.enabled, true, activated.error);
   assert.equal(await shineDue(config), true);
   assert.equal((await readShine('456')).enabled, false);
+  assert.equal(draws, 0);
+  const before = await readShine('123');
+  assert.deepEqual(await manageShine('prizes'), { id: 178, prizes: [{ name: '500 Points', time: 1797960634242 }] });
+  assert.deepEqual(await readShine('123'), before);
   assert.equal(draws, 0);
   const completed = await manageShine('run');
   assert.equal(completed.error, '');

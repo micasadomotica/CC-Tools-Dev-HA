@@ -1,9 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { processShine } from '../src/madeToShine.js';
+import { processShine, shineEnded } from '../src/madeToShine.js';
 import { uniquePrinterByName } from '../src/finishPrintDiscovery.js';
 
 const id = n => String(n).padStart(24, '0');
+
+test('el cierre usa el calendario publicado y respeta una ampliación de Creality', () => {
+  const end = Date.parse('2027-01-07T15:59:59.236Z');
+  assert.equal(shineEnded({}, end - 1), false);
+  assert.equal(shineEnded({}, end), true);
+  assert.equal(shineEnded({ votingEnd: end + 60000 }, end), false);
+  assert.equal(shineEnded({ ended: true }, end - 1), true);
+});
+
+test('una pausa temporal mantiene el módulo, el cierre confirmado detiene la programación', async () => {
+  const state = { enabled: true };
+  const info = { year: 2026, currentStageCode: 3, voteOpen: false, serverTime: 1797960634242 };
+  const request = async () => info;
+  await processShine(state, 'run', { request });
+  assert.equal(state.enabled, true);
+  assert.equal(shineEnded(state, info.serverTime), false);
+  info.currentStageCode = 4;
+  await processShine(state, 'run', { request });
+  assert.equal(state.enabled, false);
+  assert.equal(shineEnded(state, info.serverTime), true);
+});
 
 function campaign() {
   const awards = Array.from({ length: 9 }, (_, i) => ({ id: id(i), name: 'Premio ' + i,

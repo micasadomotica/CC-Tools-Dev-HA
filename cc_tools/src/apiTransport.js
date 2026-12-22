@@ -8,7 +8,7 @@ const webPaths = new Set([
   '/api/rest/lottery/annualGala/info', '/api/rest/lottery/annualGala/awards',
   '/api/rest/lottery/annualGala/vote/myTodayVotes', '/api/rest/lottery/annualGala/vote/nominees',
   '/api/rest/lottery/annualGala/vote/submit', '/api/rest/lottery/tLottery/getBoostLottery',
-  '/api/rest/lottery/tLottery/getMyLotteryTimes', '/api/rest/lottery/tLottery/lottery'
+  '/api/rest/lottery/tLottery/myPrize', '/api/rest/lottery/tLottery/getMyLotteryTimes', '/api/rest/lottery/tLottery/lottery'
 ]);
 const MESSAGES = {
   SECURITY_CHALLENGE: 'Creality Cloud requiere una verificación de seguridad.',

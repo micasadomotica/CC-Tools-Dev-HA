@@ -417,6 +417,7 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     config.dailyProgress.catalog={userId:'catalog-test',entries:{comments:{limit:0,missingDays:2}}};
     await fs.writeFile(configPath,JSON.stringify(config));
     await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
+    await page.route('**/api/made-to-shine',route=>route.fulfill({json:{ok:true,ended:true,enabled:false}}));
     await page.route('**/api/progress/refresh*',route=>route.fulfill({json:{ok:true}}));
     await page.goto(baseUrl);
     const card=page.locator('.tool-card').filter({has:page.locator('#comments-daily-badge')});
@@ -427,9 +428,15 @@ test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al compr
     const checkbox=page.locator('#hide-unavailable-modules');
     assert.equal(await checkbox.isChecked(),true);
     const rating=page.locator('#ratemake-card');
+    await page.waitForFunction(()=>document.querySelector('#shine-card').hidden);
     assert.equal(await rating.evaluate(el=>el.hidden),true);
     await checkbox.uncheck();
     await page.waitForFunction(()=>!document.querySelector('#comments-daily-badge').closest('article').hidden);
+    assert.equal(await page.locator('#shine-card').evaluate(el=>el.hidden),false);
+    assert.equal(await page.locator('#shine-mode').textContent(),'Finalizada');
+    assert.equal(await page.locator('#shine-card h2').textContent(),'Hecho para brillar');
+    assert.match(await page.locator('#shine-card').textContent(),/Made to Shine - Creality Cloud Awards/);
+    assert.equal(await page.locator('#shine-enable').evaluate(el=>el.hidden),true);
     assert.match(await card.locator('.cc-task-unavailable').textContent(),/tarea no disponible/);
     const persisted=await (await fetch(baseUrl+'/api/status')).json();
     assert.equal(persisted.config.hideUnavailableModules,false);

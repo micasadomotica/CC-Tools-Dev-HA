@@ -7,14 +7,22 @@ import { apiSessionUserId } from './apiSession.js';
 import { readConfig, readShine, saveShine, appendRun } from './storage.js';
 
 const year = 2026;
+// Published end of stage 3, also available to accounts that never enabled the module.
+const publishedEnd = Date.parse('2027-01-07T15:59:59.236Z');
 const gala = '/api/rest/lottery/annualGala/';
 const lottery = '/api/rest/lottery/tLottery/';
 const day = time => new Date(time + 8 * 3600000).toISOString().slice(0, 10);
 const validId = id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
 let busy = false;
 
+export function shineEnded(state, now = Date.now()) {
+  return state.ended === true || now >= (state.votingEnd ?? publishedEnd);
+}
+
 function summary(state) {
-  return { enabled: !!state.enabled, last: state.last, error: state.error, next: state.enabled ? state.next : null };
+  const ended = shineEnded(state);
+  const enabled = !!state.enabled && !ended;
+  return { enabled, ended, last: state.last, error: state.error, next: enabled ? state.next : null };
 }
 
 export async function shineDue(config) {
@@ -60,10 +68,12 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000)) 
         ? await tryApiSession({ expectedUserId: userId, requireAutoLogin: true, signal }) : null;
       requireData(verified || (restored?.authenticated && apiSessionUserId() === userId),
         'Abre el inicio de sesión de Creality y confirma la cuenta para habilitar la API.');
+      if (action === 'prizes') return await shinePrizes(request);
       state.last = await processShine(state, action, { request, save });
       state.error = '';
       if (state.enabled) state.next = Date.now() + (action === 'enable' ? 0 : 15 * 60000);
     } catch (error) {
+      if (action === 'prizes') throw error;
       state.error = error.message;
       if (state.enabled) state.next = Date.now() + 15 * 60000;
     }
@@ -118,6 +128,24 @@ function firstSelection(row, list) {
   return choices;
 }
 
+async function shineLottery(get) {
+  const activity = await get(lottery + 'getBoostLottery', { lotteryType: 7 });
+  requireData(activity?.id && Number(activity.lotteryType) === 7 && Number(activity.annualGala) === year,
+    'No se pudo verificar el sorteo de Made to Shine del canal 7.');
+  return activity;
+}
+
+async function shinePrizes(request) {
+  const get = (path, params) => request('GET', path, params);
+  const { id } = await shineLottery(get);
+  const list = await get(lottery + 'myPrize', { id });
+  requireData(Array.isArray(list), 'No se pudo leer el historial de premios.');
+  const tagged = list.some(item => item.lotteryId != null);
+  const prizes = list.filter(item => !tagged || String(item.lotteryId) === String(id))
+    .map(item => ({ name: String(item.awardName || 'Premio'), time: item.createTime || null }));
+  return { id, prizes };
+}
+
 export async function processShine(state, action, { request, save, now = Date.now }) {
   const start = now();
   const get = (path, params) => request('GET', path, params);
@@ -125,10 +153,15 @@ export async function processShine(state, action, { request, save, now = Date.no
   const info = await get(gala + 'info', { year });
   requireData(info.year === year && Number.isFinite(info.serverTime));
   const date = day(info.serverTime);
+  const voting = info.stages?.find(stage => stage.stageCode === 3);
+  const end = voting?.endAt ?? (info.currentStageCode === 3 ? info.currentStageEndAt : null);
+  if (Number.isFinite(end) && end > 1e12) state.votingEnd = end;
+  state.ended = info.currentStageCode > 3 || voting?.finished === true
+    || info.serverTime >= (state.votingEnd ?? publishedEnd);
   const isOpen = info.voteOpen === true && info.currentStageCode === 3
     && info.serverTime >= info.currentStageStartAt && info.serverTime < info.currentStageEndAt;
-  if (!isOpen) {
-    if (info.currentStageCode > 3) state.enabled = false;
+  if (!isOpen || state.ended) {
+    if (state.ended) state.enabled = false;
     return { open: false, date, message: 'Creality tiene cerrada la votación de 2026.' };
   }
   const checkTime = () => {
@@ -202,9 +235,7 @@ export async function processShine(state, action, { request, save, now = Date.no
       total: items.reduce((sum, item) => sum + item.limit, 0) };
   });
   const earned = groups.filter(group => group.total > 0 && group.used === group.total).length;
-  const activity = await get(lottery + 'getBoostLottery', { lotteryType: 7 });
-  requireData(activity?.id && Number(activity.lotteryType) === 7 && Number(activity.annualGala) === year,
-    'No se pudo verificar el sorteo de Made to Shine del canal 7.');
+  const activity = await shineLottery(get);
   const balance = async () => {
     const count = (await get(lottery + 'getMyLotteryTimes', { lotteryId: activity.id })).myLotteryTimes;
     requireData(/^[0-2]$/.test(String(count)), 'Saldo de boletos sin confirmar.');
