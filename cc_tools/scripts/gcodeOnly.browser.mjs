@@ -49,7 +49,7 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
         } });
         response.enabled = request.postDataJSON().action === 'enable';
         response.next = Date.now() + 60000;
-        response.last = { open: true, date: '2026-12-22', groups: [{ used: 8, total: 8 }, { used: 15, total: 15 }],
+        response.last = { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), groups: [{ used: 8, total: 8 }, { used: 15, total: 15 }],
           saved: 23, prizes: [], notices: [], tickets: 0 };
       }
       return route.fulfill({ json: response });
@@ -57,6 +57,9 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
     await page.goto('https://cc.test');
     await page.locator('#open-finish-print-config').waitFor();
     await page.locator('#shine-card').getByText(/Creadores 8\/8 · Modelos 15\/15/).waitFor();
+    const badge = page.locator('#shine-mode');
+    assert.equal(await badge.textContent(), '2/2');
+    assert.equal(await badge.evaluate(el => el.classList.contains('is-complete')), true);
     const gear = page.locator('#open-shine-config');
     const toggle = page.locator('#shine-enabled');
     page.once('dialog', dialog => dialog.dismiss());
@@ -84,6 +87,15 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
     await page.locator('#shine-disable').click();
     await page.locator('#shine-disable').waitFor({ state: 'hidden' });
     assert.equal(await toggle.isChecked(), false);
+    for (const [used, expected] of [[8, '1/2'], [0, '0/2']]) {
+      await page.route('**/api/made-to-shine', route => route.fulfill({ json: {
+        ok: true, enabled: false, last: { open: true, date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+          groups: [{ used, total: 8 }, { used: 10, total: 15 }], tickets: 0 }
+      } }), { times: 1 });
+      await page.locator('#shine-refresh').click();
+      await page.waitForFunction(value => document.querySelector('#shine-mode').textContent === value, expected);
+      assert.equal(await badge.evaluate(el => el.classList.contains('is-complete')), false);
+    }
     await page.locator('#shine-config form button').click();
     assert.equal(await page.locator('#ratemake-card').isVisible(), false);
     await page.locator('#open-finish-print-config').click();

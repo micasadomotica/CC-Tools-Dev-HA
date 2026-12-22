@@ -5011,6 +5011,12 @@ if (shineCard) {
       toggle.checked = !!result.enabled && !state.shineEnded;
       $('#shine-alert').textContent = result.error || '';
       $('#shine-enable').hidden = state.shineEnded;
+      const badge = $('#shine-mode');
+      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+      const completed = result.last?.open && result.last.date === today
+        ? result.last.groups.filter(group => group.total > 0 && group.used === group.total).length : 0;
+      badge.classList.toggle('is-complete', !state.shineEnded && completed === 2);
+      badge.title = state.shineEnded ? 'Votación finalizada' : 'Categorías completadas hoy';
       if (state.shineEnded) {
         $('#shine-disable').hidden = true;
         $('#shine-mode').textContent = 'Finalizada';
@@ -5018,7 +5024,7 @@ if (shineCard) {
         feedback.textContent = '';
         return;
       }
-      $('#shine-mode').textContent = result.enabled ? 'Automático' : 'Manual';
+      badge.textContent = completed + '/2';
       $('#shine-disable').hidden = !result.enabled;
       $('#shine-enable').textContent = result.enabled ? 'Actualizar selección' : 'Activar votación automática';
       const last = result.last;
