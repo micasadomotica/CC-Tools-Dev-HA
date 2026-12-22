@@ -4930,7 +4930,7 @@ if (shineCard) {
   let loading = false;
   async function updateShine(action) {
     if (loading) return;
-    if (action === 'enable' && !confirm('¿Guardar los votos de hoy para repetirlos cada día y usar automáticamente los boletos del canal 7, incluidos los disponibles ahora? Se sustituirá la selección anterior. Los votos confirmados son definitivos.')) return;
+    if (action === 'enable' && !confirm('¿Activar los votos diarios y usar los boletos del canal 7, incluidos los disponibles ahora? Los votos de hoy sustituirán la selección guardada. Si no hay votos ni selección previa, se elegirán candidaturas al azar y se repetirán cada día. Los votos son definitivos.')) return;
     loading = true;
     const feedback = $('#shine-feedback');
     const buttons = shineCard.querySelectorAll('button');
@@ -4941,7 +4941,7 @@ if (shineCard) {
       if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
       $('#shine-mode').textContent = result.enabled ? 'Automático' : 'Manual';
       $('#shine-disable').hidden = !result.enabled;
-      $('#shine-enable').textContent = result.enabled ? 'Actualizar selección' : 'Importar votos y activar';
+      $('#shine-enable').textContent = result.enabled ? 'Actualizar selección' : 'Activar votación automática';
       const last = result.last;
       if (last?.open) {
         const [creators, models] = last.groups;
@@ -4950,6 +4950,7 @@ if (shineCard) {
         $('#shine-progress').textContent = last?.message || 'Consulta tus votos de hoy y los boletos del canal 7.';
       }
       feedback.textContent = [result.error, ...(last?.prizes || []), ...(last?.notices || []),
+        result.enabled && last?.autoSelect && !last.saved ? 'Selección automática pendiente.' : '',
         result.enabled && last?.open ? `${last.saved} elecciones guardadas. Próxima comprobación: ${new Date(result.next).toLocaleTimeString('es-ES')}.` : ''].filter(Boolean).join(' · ');
     } catch (error) { feedback.textContent = error.message; }
     finally {

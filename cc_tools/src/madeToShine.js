@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { apiReadGet, apiReadPost } from './apiRead.js';
 import { parseApiLotteryPrize } from './apiLottery.js';
 import { apiAccountMatches } from './apiDesignCommon.js';
@@ -100,6 +101,23 @@ export function votingProgress(awards, votes) {
   });
 }
 
+function firstSelection(row, list) {
+  const choices = [...row.ids];
+  const available = new Set();
+  for (const item of list) {
+    if (item?.awardId !== row.id || !validId(item.id) || choices.includes(item.id)) continue;
+    if (item.votedByMe === true) return [];
+    if (item.votedByMe === false) available.add(item.id);
+  }
+  const pool = [...available];
+  if (pool.length + choices.length < row.limit) return [];
+  while (choices.length < row.limit) {
+    const [id] = pool.splice(randomInt(pool.length), 1);
+    choices.push(id);
+  }
+  return choices;
+}
+
 export async function processShine(state, action, { request, save, now = Date.now }) {
   const start = now();
   const get = (path, params) => request('GET', path, params);
@@ -131,19 +149,35 @@ export async function processShine(state, action, { request, save, now = Date.no
   if (action === 'run' && state.enabled) {
     for (const award of awards.filter(a => a.openVote === true)) {
       const row = rows.find(item => item.id === award.id);
-      const saved = state.choices?.[row.id] || [];
-      if (!saved.length || row.ids.length >= row.limit) continue;
-      if (row.ids.some(id => !saved.includes(id))) {
+      let saved = state.choices?.[row.id] || [];
+      if (!saved.length && !state.autoSelect) continue;
+      if (!saved.length && row.ids.length === row.limit) {
+        state.choices[row.id] = [...row.ids];
+        await save(state);
+      }
+      if (row.ids.length >= row.limit) continue;
+      if (saved.length && row.ids.some(id => !saved.includes(id))) {
         notices.push(row.name + ' · Se respetan los votos manuales de hoy.');
         continue;
       }
       const nominees = await post(gala + 'vote/nominees', { year, awardId: row.id });
       const list = row.type === 1 ? nominees.creatorList : nominees.modelList;
       requireData(nominees.award?.id === row.id && Array.isArray(list));
+      if (!saved.length) {
+        saved = firstSelection(row, list);
+        if (!saved.length) {
+          notices.push(row.name + ' · No hay suficientes candidaturas verificadas. Se comprobará de nuevo.');
+          continue;
+        }
+        // Persist the entire ballot before sending its first vote, even across restarts.
+        checkTime();
+        state.choices[row.id] = saved;
+        await save(state);
+      }
       for (const id of saved) {
         const current = rows.find(item => item.id === row.id);
         if (current.ids.includes(id) || current.ids.length >= current.limit) continue;
-        const candidate = list.find(item => item.id === id && item.awardId === row.id);
+        const candidate = list.find(item => item?.id === id && item.awardId === row.id);
         if (!candidate || candidate.votedByMe !== false) {
           notices.push(row.name + ' · Candidatura no disponible o ya votada.');
           continue;
@@ -179,8 +213,13 @@ export async function processShine(state, action, { request, save, now = Date.no
   let tickets = await balance();
   if (action === 'enable') {
     checkTime();
-    requireData(rows.some(row => row.ids.length), 'Aún no hay votos de hoy para importar. Vota en Creality y vuelve a importarlos antes del reinicio diario.');
-    state.choices = Object.fromEntries(rows.filter(row => row.ids.length).map(row => [row.id, row.ids]));
+    if (rows.some(row => row.ids.length)) {
+      state.choices = Object.fromEntries(rows.filter(row => row.ids.length).map(row => [row.id, row.ids]));
+      state.autoSelect = false;
+    } else if (!Object.keys(state.choices || {}).length) {
+      state.choices = {};
+      state.autoSelect = true;
+    }
     state.enabled = true;
   }
   if (state.pendingDraw && tickets < state.pendingDraw.before) {
@@ -205,5 +244,5 @@ export async function processShine(state, action, { request, save, now = Date.no
   }
   if (state.pendingDraw) notices.push('Sorteo pendiente de confirmación.');
   return { open: true, date, groups, tickets, prizes: state.prizes, notices: [...new Set(notices)],
-    saved: Object.values(state.choices || {}).flat().length };
+    autoSelect: !!state.autoSelect, saved: Object.values(state.choices || {}).flat().length };
 }

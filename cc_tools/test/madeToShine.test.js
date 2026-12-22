@@ -48,6 +48,56 @@ function campaign() {
   return fixture;
 }
 
+test('sin votos iniciales elige 23 candidaturas distintas y las repite en otra ronda', async () => {
+  const f = campaign();
+  f.votes = {};
+  for (const [awardId, ids] of Object.entries(f.nominations)) {
+    ids.push(id(500 + Number(awardId)), ids[0]);
+  }
+  await f.run('enable');
+  assert.equal(f.submissions.length, 0);
+  const result = await f.run('run');
+  assert.equal(result.saved, 23);
+  assert.equal(new Set(f.submissions).size, 23);
+  assert.equal(f.draws, 2);
+  for (const [award, choices] of Object.entries(f.votes)) {
+    assert.equal(choices.length, Number(award) < 4 ? 2 : 3);
+    assert.ok(choices.every(choice => f.nominations[award].includes(choice)));
+  }
+  const first = structuredClone(f.votes);
+  await f.run('run');
+  assert.equal(f.submissions.length, 23);
+  f.votes = {};
+  f.time += 86400000;
+  await f.run('enable');
+  await f.run('run');
+  assert.deepEqual(f.votes, first);
+});
+
+test('espera si faltan candidatos y respeta votos manuales posteriores a la activación', async () => {
+  const f = campaign();
+  f.votes = {};
+  await f.run('enable');
+  f.votes[id(0)] = [id(100)];
+  f.nominations[id(1)] = [id(110), id(110)];
+  await f.run('run');
+  assert.deepEqual(f.votes[id(0)], [id(100), id(101)]);
+  assert.equal(f.submissions.includes(id(100)), false);
+  assert.equal(f.votes[id(1)], undefined);
+  f.nominations[id(1)].push(id(111));
+  await f.run('run');
+  assert.equal(f.votes[id(1)].length, 2);
+});
+
+test('una selección inicial manual parcial no se rellena al azar', async () => {
+  const f = campaign();
+  f.votes = { [id(0)]: [id(100)] };
+  await f.run('enable');
+  await f.run('run');
+  assert.deepEqual(f.submissions, []);
+  assert.deepEqual(f.state.choices, f.votes);
+});
+
 test('importa 23 votos manuales y utiliza dos boletos sin volver a votar', async () => {
   const f = campaign();
   assert.equal((await f.run('enable')).saved, 23);
