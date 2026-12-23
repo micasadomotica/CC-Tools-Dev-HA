@@ -9,7 +9,7 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cc-shine-'));
   process.env.CCTOOLS_DATA_DIR = dir;
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const { readConfig, writeConfig, readShine } = await import('../src/storage.js');
+  const { readConfig, writeConfig, readShine, readRuns } = await import('../src/storage.js');
   const { rememberApiSession } = await import('../src/apiSession.js');
   const { manageShine, shineDue, nextShineAction, shineSchedule } = await import('../src/madeToShine.js');
   const config = await readConfig();
@@ -82,6 +82,11 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   assert.equal(draws, 0);
   const completed = await manageShine('run');
   assert.equal(completed.error, '');
+  const batch = (await readRuns()).filter(r => r.source === 'schedule');
+  assert.deepEqual(batch.map(r=>[r.details.action,r.status]), [['draw','success'],['creators','skipped']]);
+  assert.equal((await shineSchedule(config,batch)).at(-1).status,'done');
+  batch[1].status = 'pending';
+  assert.equal((await shineSchedule(config,batch)).at(-1).status,'failed');
   assert.deepEqual(completed.last.prizes, ['100 puntos']);
   assert.equal(draws, 1);
   assert.ok(completed.next > Date.now());

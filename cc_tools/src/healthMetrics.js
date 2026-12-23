@@ -59,6 +59,10 @@ export function classifyLatestExecution(run, delayThresholdMs = 5 * 60 * 1000) {
     return { status: 'none', label: 'Sin datos', detail: '' };
   }
 
+  if (run.taskId === 'madeToShine' && run.status === 'pending') {
+    return { status: 'pending', label: 'Pendiente de confirmación', detail: run.finishedAt || run.createdAt || '' };
+  }
+
   if (['failed', 'error'].includes(run.status)) {
     return {
       status: 'failed',

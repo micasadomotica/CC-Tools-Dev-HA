@@ -4226,21 +4226,59 @@ function openRunDetailKeys() {
   return keys;
 }
 
+function logPresentation(run) {
+  let status = run.status;
+  const title = taskLabel(run.taskId);
+  if (run.taskId !== 'madeToShine') return { status, heading: title + ' · ' + labelStatus(status) };
+  const { action, progress, ballot, prizes, execution, trigger } = run.details || {};
+  const labels = { creators: 'Premios a los creadores del año', models: 'Premios a los modelos del año',
+    draw: 'Sorteo del canal 7', sync: 'Comprobación diaria', refresh: 'Consulta', run: 'Votación programada',
+    import: 'Importación', choices: 'Elecciones guardadas', enable: 'Activación' };
+  const indicators = [{ label: 'Canal', value: execution?.label || 'API', tone: '' }];
+  // Older failures could carry a snapshot from a previous round.
+  const groups = status === 'error' && !trigger ? null : progress?.groups;
+  const index = ['creators', 'models'].indexOf(action);
+  const count = (label, group) => {
+    if (group) indicators.push({ label, value: group.used + '/' + group.total,
+      tone: group.total && group.used === group.total ? 'is-positive' : 'is-pending' });
+  };
+  if (index >= 0) {
+    const group = groups?.[index];
+    if (status === 'success' && (!group?.total || group.used !== group.total))
+      status = /pendiente de confirmar/i.test(run.message) ? 'pending' : 'failed';
+    count('Votos', group);
+    if (ballot) {
+      indicators.push({label:'Intentos', value:String(ballot.attempted), tone:''},
+        {label:'Nuevos confirmados', value:String(ballot.confirmed), tone:''});
+    }
+  } else if (action === 'draw') {
+    if (prizes?.length) indicators.push({label:'Resultado', value:prizes.join(' · '), tone:''});
+    if (progress?.tickets != null) indicators.push({label:'Boletos disponibles', value:String(progress.tickets), tone:''});
+  } else {
+    count('Creadores', groups?.[0]);
+    count('Modelos', groups?.[1]);
+  }
+  const outcome = {pending:'Pendiente de confirmación', failed:'Incompleta',
+    skipped:index >= 0 ? 'Ya completada' : 'Sin sorteo', success:index >= 0 ? 'Completada' : 'Correcto'};
+  return { status, indicators, heading: [title, labels[action], outcome[status] || labelStatus(status)].filter(Boolean).join(' · ') };
+}
+
 function renderRuns() {
   const browserDiagnosticsOpen = fields.runs.querySelector('.browser-lifecycle-diagnostics')?.open === true;
   const openDetails = openRunDetailKeys();
   fields.runs.innerHTML = '';
   for (const run of state.logs.items) {
     const item = document.createElement('article');
-    item.className = `run run-${run.status}`;
+    const view = logPresentation(run);
+    item.className = `run run-${view.status}`;
     if (run.id) item.dataset.runId = run.id;
     item.innerHTML = `
       <div class="run-header"><div>
-        <strong>${taskLabel(run.taskId)} · ${labelStatus(run.status)}</strong>
+        <strong>${escapeHtml(view.heading)}</strong>
         <span>${formatDate(run.finishedAt || run.createdAt)} · ${escapeHtml(run.source || '')}</span>
       </div>
         <div class="run-indicators" role="group" aria-label="Indicadores de ejecución">
-          ${runIndicators(run).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
+          ${(view.indicators || runIndicators(run)).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
         </div>
       </div>
       <p>${escapeHtml(run.message || '')}</p>
@@ -4294,9 +4332,10 @@ function downloadVisibleLogs() {
 
   for (const run of state.logs.items) {
     lines.push('='.repeat(72));
-    lines.push(`${taskLabel(run.taskId)} · ${labelStatus(run.status)}`);
+    const view = logPresentation(run);
+    lines.push(view.heading);
     lines.push(`Fecha: ${formatDate(run.finishedAt || run.createdAt)} · Origen: ${run.source || '-'}`);
-    lines.push(runIndicators(run).map(({ label, value }) => `${label}: ${value}`).join(' · '));
+    lines.push((view.indicators || runIndicators(run)).map(({ label, value }) => `${label}: ${value}`).join(' · '));
     if (run.scheduledFor) lines.push(`Programada para: ${formatDate(run.scheduledFor)}`);
     if (run.message) lines.push('', run.message);
     if (run.details && Object.keys(run.details).length) {
@@ -5123,6 +5162,8 @@ if (shineCard) {
       creators: '¿Ejecutar ahora la votación de creadores? Los votos son definitivos.' + randomChoice + draw,
       draw: '¿Usar ahora los boletos disponibles del canal 7?'
     };
+    const recheck = ['models', 'creators'].includes(action);
+    if (recheck) confirmText[action] += ' Si hay envíos anteriores pendientes, se reintentarán solo si Creality indica que faltan en dos consultas y la candidatura figura sin votar.';
     if (confirmText[action] && !confirm(confirmText[action])) return;
     loading = true;
     toggle.disabled = true;
@@ -5131,7 +5172,7 @@ if (shineCard) {
     if (action !== 'status') feedback.textContent = 'Consultando…';
     try {
       const result = await api('/api/made-to-shine', { method: 'POST', body: {
-        action, date: consulted, ...(action === 'settings' ? { settings: settings() } : {})
+        action, date: consulted, recheck, ...(action === 'settings' ? { settings: settings() } : {})
       } });
       if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
       if (action === 'settings') dirty = false;

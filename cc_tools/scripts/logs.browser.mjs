@@ -33,6 +33,11 @@ before(async () => {
     24: { taskId: 'modelDownloads', details: { execution: { channel: 'mixed' }, downloaded: [{ rewardStatus: 'credited' }] } },
     25: { details: { checkin: { status: 'already_done' } } },
     26: { taskId: 'modelBoosts', details: { execution: { channel: 'api' }, acted: [{ rewardStatus: 'credited' }], rewardVerification: { status: 'lottery_completed' } } },
+    28: { taskId:'madeToShine', message:'Voto pendiente de confirmar.', details:{action:'creators',
+      progress:{groups:[{used:0,total:8},{used:15,total:15}]}} },
+    29: { taskId:'madeToShine', details:{action:'models', ballot:{attempted:15,confirmed:15},
+      progress:{groups:[{used:0,total:8},{used:15,total:15}]}} },
+    30: { taskId:'madeToShine', details:{action:'draw', prizes:['Weekly Membership'],progress:{tickets:0}} },
     27: { taskId: 'modelLikes', details: { execution: { channel: 'api' }, acted: [{}], rewardVerification: { status: 'credited' } } }
   };
   await fs.writeFile(path.join(dataDir, 'runs.json'), JSON.stringify(Array.from({ length: 45 }, (_, index) => ({
@@ -152,6 +157,10 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     await page.waitForFunction(() => document.querySelector('#logs-page').textContent === 'Página 2 de 3');
     assert.match(await page.locator('#runs').innerText(), /Registro 20/);
     const indicators = id => page.locator(`[data-run-id="log-${id}"] .run-indicators span`).allTextContents();
+    assert.deepEqual(await indicators(28), ['Canal: API', 'Votos: 0/8']);
+    assert.match(await page.locator('[data-run-id="log-28"] strong').first().innerText(), /creadores del año · Pendiente de confirmación/);
+    assert.deepEqual(await indicators(29), ['Canal: API', 'Votos: 15/15', 'Intentos: 15', 'Nuevos confirmados: 15']);
+    assert.deepEqual(await indicators(30), ['Canal: API', 'Resultado: Weekly Membership', 'Boletos disponibles: 0']);
     assert.deepEqual(await indicators(20), ['Canal: Desconocido', 'Ejecutada: No confirmado', 'Puntos: No verificado']);
     assert.deepEqual(await indicators(21), ['Canal: Desconocido', 'Ejecutada: No', 'Puntos: No verificado']);
     assert.deepEqual(await indicators(22), ['Canal: API', 'Ejecutada: Sí', 'Puntos: No verificado']);
@@ -172,6 +181,9 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     await page.locator('#download-visible-logs').click();
     const download = await downloaded;
     const content = await fs.readFile(await download.path(), 'utf8');
+    assert.match(content, /Premios a los modelos del año · Completada/);
+    assert.match(content, /Premios a los creadores del año · Pendiente de confirmación/);
+    assert.match(content, /Sorteo del canal 7 · Correcto/);
     assert.match(content, /Página: 2 de 3/); assert.match(content, /Registro 20/);
     assert.match(content, /Canal: API · Ejecutada: Sí · Puntos: No verificado\s+Registro 22/);
     assert.doesNotMatch(content, /Registro 0\n/);

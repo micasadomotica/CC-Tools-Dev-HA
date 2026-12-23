@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { processShine, shineEnded, verifyShineSession, requestShine } from '../src/madeToShine.js';
+import { shineEvents, processShine, shineEnded, verifyShineSession, requestShine } from '../src/madeToShine.js';
 import { uniquePrinterByName } from '../src/finishPrintDiscovery.js';
 
 const id = n => String(n).padStart(24, '0');
@@ -43,13 +43,14 @@ function campaign() {
       case 'nominees': {
         if (body.awardId === fixture.slowAward) throw new Error('timeout');
         const award = awards.find(item => item.id === body.awardId);
-        const list = nominations[award.id].map(value => ({ id: value, awardId: award.id, votedByMe: false }));
+        const list = nominations[award.id].map(value => ({ id: value, awardId: award.id, votedByMe: value === fixture.conflict }));
         return { award, creatorList: list, modelList: list };
       }
       case 'submit':
         assert.equal(method, 'POST');
         assert.equal(body.nominationIds.length, 1);
         fixture.submissions.push(body.nominationIds[0]);
+        if (fixture.ignoreVote) return {};
         if (fixture.loseVote) throw new Error('timeout');
         (fixture.votes[body.awardId] ||= []).push(body.nominationIds[0]);
         return {};
@@ -67,9 +68,63 @@ function campaign() {
       default: assert.fail(path);
     }
   }
-  fixture.run = action => processShine(state, action, { request, save: async () => {} });
+  fixture.run = (action, options = {}) => processShine(state, action, { request, save: async () => {}, ...options });
   return fixture;
 }
+
+test('creadores 0/8 con modelos 15/15 distingue pendientes y solo reintenta con confirmación manual', async () => {
+  const f = campaign();
+  await f.run('enable');
+  for (let i=0; i<4; i++) {
+    for (const candidate of f.votes[id(i)]) f.state.sent[candidate] = true;
+    delete f.votes[id(i)];
+  }
+  let trace = {};
+  await f.run('creators', {trace});
+  assert.equal(f.draws,0);
+  assert.equal(f.submissions.length,0);
+  const [event] = shineEvents('creators', f.state, trace, []);
+  assert.equal(event.status,'pending');
+  assert.match(event.message,/0\/8/);
+  assert.equal(event.details.ballot.pending,4);
+  f.conflict = f.nominations[id(0)][0];
+  trace = {};
+  await f.run('creators',{trace,recheck:true});
+  assert.equal(f.submissions.length,6);
+  assert.match(trace.creators.reasons[0],/historial/);
+  f.conflict = null;
+  trace = {};
+  await f.run('creators',{trace,recheck:true});
+  assert.equal(new Set(f.submissions).size,8);
+  assert.equal(f.submissions.length,8);
+  assert.equal(shineEvents('creators', f.state, trace, [])[0].status,'success');
+});
+
+test('una respuesta sin voto en el historial no permite repetirlo inmediatamente', async () => {
+  const f = campaign();
+  await f.run('enable');
+  delete f.votes[id(0)];
+  f.ignoreVote = true;
+  const trace = {};
+  await assert.rejects(f.run('creators', {trace}), /sin confirmar/);
+  f.state.error = 'Voto enviado sin confirmar';
+  assert.equal(shineEvents('creators', f.state, trace, [])[0].status,'pending');
+  await f.run('creators',{recheck:true});
+  assert.equal(f.submissions.length,1);
+});
+
+test('la programación separa los dos recuentos del error del sorteo', async () => {
+  const f = campaign();
+  await f.run('enable');
+  f.votes = {};
+  f.rejectDraw = true;
+  const trace = {};
+  await assert.rejects(f.run('run',{trace}), /rechazado/);
+  f.state.error = 'rechazado';
+  const events = shineEvents('run',f.state,trace,[]);
+  assert.deepEqual(events.map(e=>[e.details.action,e.status,e.details.ballot?.confirmed]),
+    [['creators','success',8],['models','success',15],['draw','error',undefined]]);
+});
 
 test('recupera la sesión existente de Chromium y vuelve a comprobar la identidad sin cambiar de cuenta',async()=>{
   let active = '';

@@ -3792,6 +3792,10 @@ textarea {
   border-left-color: var(--ok);
 }
 
+.run-pending {
+  border-left-color: var(--warn, #d99a29);
+}
+
 .run-failed,
 .run-error {
   border-left-color: var(--bad);
