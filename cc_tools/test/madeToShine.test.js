@@ -68,6 +68,7 @@ function campaign() {
       default: assert.fail(path);
     }
   }
+  fixture.request = request;
   fixture.run = (action, options = {}) => processShine(state, action, { request, save: async () => {}, ...options });
   return fixture;
 }
@@ -167,8 +168,8 @@ test('si cambia la sesión solo reintenta lecturas de la misma cuenta', async ()
   } finally {clearApiSession();}
 });
 
-test('solo la lectura de candidaturas permite repetir un POST lento',async()=>{
-  for (const [step,count] of [['annualGala/vote/nominees',2],['annualGala/vote/submit',1],['tLottery/lottery',1]]) {
+test('solo las lecturas de candidaturas e historial permiten repetir un POST lento',async()=>{
+  for (const [step,count] of [['annualGala/vote/myTodayVotes',2],['annualGala/vote/nominees',2],['annualGala/vote/submit',1],['tLottery/lottery',1]]) {
     let calls=0;
     const call=async (path,body,options)=>{
       calls++;
@@ -312,6 +313,39 @@ test('evita repetir un envío incierto y bloquea un sorteo de otro canal', async
   await assert.rejects(f.run('run'), /canal 7/);
   assert.equal(f.submissions.filter(n => n === id(100)).length, 1);
   assert.equal(f.draws, 0);
+});
+
+test('si caduca la lectura tras el cuarto voto recupera el recuento y termina sin reenviar', async () => {
+  const f = campaign();
+  await f.run('enable');
+  for (let i=0;i<4;i++) delete f.votes[id(i)];
+  let reads = 0;
+  const request = (method,path,body) => requestShine(method,path,body,{},async () => {
+    if (path.endsWith('/myTodayVotes') && f.submissions.length === 4 && ++reads === 1)
+      return {ok:false,reason:'API_TIMEOUT'};
+    return {ok:true,result:await f.request(method,path,body)};
+  });
+  const result = await f.run('creators',{request});
+  assert.equal(reads,2);
+  assert.equal(result.groups[0].used,8);
+  assert.equal(f.submissions.length,8);
+  assert.equal(new Set(f.submissions).size,8);
+});
+
+test('el saldo real permite usar un boleto aunque ya haya dos premios guardados', async () => {
+  for (const action of ['draw','creators','run']) {
+    const f = campaign();
+    await f.run('enable');
+    f.state.prizes = ['Premio anterior','Weekly Membership'];
+    f.tickets = 1;
+    const trace = {};
+    const result = await f.run(action,{trace});
+    assert.equal(result.tickets,0);
+    assert.equal(trace.draws,1);
+    assert.equal(result.prizes.at(-1),'100 puntos');
+    await f.run('draw');
+    assert.equal(f.draws,1);
+  }
 });
 
 test('si se pierde la respuesta del sorteo se consulta el saldo antes de continuar', async () => {

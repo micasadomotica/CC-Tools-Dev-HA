@@ -91,6 +91,9 @@ test('la importación queda vinculada a la cuenta y la consulta no consume bolet
   assert.equal(draws, 1);
   assert.ok(completed.next > Date.now());
   assert.equal(await shineDue(config), false);
+  const empty = await manageShine('draw', undefined, {date:completed.last.date});
+  assert.equal(empty.lastPrize,'100 puntos');
+  assert.deepEqual(empty.drawResult,{prizes:[], attempts:0});
   const refreshed = await manageShine('refresh');
   assert.equal(refreshed.next, completed.next);
   assert.equal(refreshed.lastRun, completed.lastRun);
