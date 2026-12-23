@@ -3792,6 +3792,10 @@ textarea {
   border-left-color: var(--ok);
 }
 
+.run-pending {
+  border-left-color: var(--warn, #d99a29);
+}
+
 .run-failed,
 .run-error {
   border-left-color: var(--bad);
@@ -5029,6 +5033,7 @@ textarea {
 }
 
 .schedule-makeNow { border-right-color: #53b8a3; }
+.schedule-madeToShine { border-right-color: #e6ac37; }
 /* Visible above task dialogs so a waiting task can always be opened or cancelled. */
 .security-challenge-banner {
   position: fixed;

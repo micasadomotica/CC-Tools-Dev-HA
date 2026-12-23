@@ -1551,6 +1551,7 @@ $('#check-daily-modules').addEventListener('click', async event => {
   status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
   try {
     const result = await api('/api/progress/check-modules', { method: 'POST' });
+    if (!result.busy && $('#shine-enabled')?.checked) await state.refreshShine?.();
     if (result.ok) await refresh();
     status.textContent = result.busy ? 'Hay una operación en curso. Vuelve a comprobar cuando termine.'
       : result.message || 'No se pudo completar la comprobación.';
@@ -3110,7 +3111,7 @@ function renderScheduleItems() {
         <span>${escapeHtml(item.detail || '')}</span>
       </div>
       <div class="schedule-time">
-        <strong>${formatTime(item.runAt)}</strong>
+        <strong>${item.timezone ? new Date(item.runAt).toLocaleTimeString('es-ES', {timeZone:item.timezone,hour:'2-digit',minute:'2-digit'}) : formatTime(item.runAt)}</strong>
         <span class="schedule-badge schedule-badge-${item.status || 'pending'}">${scheduleStatusText(item.status)}</span>
       </div>
     `;
@@ -3132,6 +3133,7 @@ function scheduleTaskTypeText(taskId, fallback = 'Tarea') {
     comments: 'Comentarios',
     modelBoosts: 'Impulsar diseños',
     modelLikes: 'Dar me gusta',
+    madeToShine: 'Hecho para brillar',
     rewardSync: 'Sincronización de recompensas',
     uploadDesigns: 'Subir diseños',
     makeNow: 'Crear un proyecto',
@@ -4224,21 +4226,59 @@ function openRunDetailKeys() {
   return keys;
 }
 
+function logPresentation(run) {
+  let status = run.status;
+  const title = taskLabel(run.taskId);
+  if (run.taskId !== 'madeToShine') return { status, heading: title + ' · ' + labelStatus(status) };
+  const { action, progress, ballot, prizes, execution, trigger } = run.details || {};
+  const labels = { creators: 'Premios a los creadores del año', models: 'Premios a los modelos del año',
+    draw: 'Sorteo del canal 7', sync: 'Comprobación diaria', refresh: 'Consulta', run: 'Votación programada',
+    import: 'Importación', choices: 'Elecciones guardadas', enable: 'Activación' };
+  const indicators = [{ label: 'Canal', value: execution?.label || 'API', tone: '' }];
+  // Older failures could carry a snapshot from a previous round.
+  const groups = status === 'error' && !trigger ? null : progress?.groups;
+  const index = ['creators', 'models'].indexOf(action);
+  const count = (label, group) => {
+    if (group) indicators.push({ label, value: group.used + '/' + group.total,
+      tone: group.total && group.used === group.total ? 'is-positive' : 'is-pending' });
+  };
+  if (index >= 0) {
+    const group = groups?.[index];
+    if (status === 'success' && (!group?.total || group.used !== group.total))
+      status = /pendiente de confirmar/i.test(run.message) ? 'pending' : 'failed';
+    count('Votos', group);
+    if (ballot) {
+      indicators.push({label:'Intentos', value:String(ballot.attempted), tone:''},
+        {label:'Nuevos confirmados', value:String(ballot.confirmed), tone:''});
+    }
+  } else if (action === 'draw') {
+    if (prizes?.length) indicators.push({label:'Resultado', value:prizes.join(' · '), tone:''});
+    if (progress?.tickets != null) indicators.push({label:'Boletos disponibles', value:String(progress.tickets), tone:''});
+  } else {
+    count('Creadores', groups?.[0]);
+    count('Modelos', groups?.[1]);
+  }
+  const outcome = {pending:'Pendiente de confirmación', failed:'Incompleta',
+    skipped:index >= 0 ? 'Ya completada' : 'Sin sorteo', success:index >= 0 ? 'Completada' : 'Correcto'};
+  return { status, indicators, heading: [title, labels[action], outcome[status] || labelStatus(status)].filter(Boolean).join(' · ') };
+}
+
 function renderRuns() {
   const browserDiagnosticsOpen = fields.runs.querySelector('.browser-lifecycle-diagnostics')?.open === true;
   const openDetails = openRunDetailKeys();
   fields.runs.innerHTML = '';
   for (const run of state.logs.items) {
     const item = document.createElement('article');
-    item.className = `run run-${run.status}`;
+    const view = logPresentation(run);
+    item.className = `run run-${view.status}`;
     if (run.id) item.dataset.runId = run.id;
     item.innerHTML = `
       <div class="run-header"><div>
-        <strong>${taskLabel(run.taskId)} · ${labelStatus(run.status)}</strong>
+        <strong>${escapeHtml(view.heading)}</strong>
         <span>${formatDate(run.finishedAt || run.createdAt)} · ${escapeHtml(run.source || '')}</span>
       </div>
         <div class="run-indicators" role="group" aria-label="Indicadores de ejecución">
-          ${runIndicators(run).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
+          ${(view.indicators || runIndicators(run)).map(({ label, value, tone }) => `<span class="${tone}">${label}: ${escapeHtml(value)}</span>`).join('')}
         </div>
       </div>
       <p>${escapeHtml(run.message || '')}</p>
@@ -4292,9 +4332,10 @@ function downloadVisibleLogs() {
 
   for (const run of state.logs.items) {
     lines.push('='.repeat(72));
-    lines.push(`${taskLabel(run.taskId)} · ${labelStatus(run.status)}`);
+    const view = logPresentation(run);
+    lines.push(view.heading);
     lines.push(`Fecha: ${formatDate(run.finishedAt || run.createdAt)} · Origen: ${run.source || '-'}`);
-    lines.push(runIndicators(run).map(({ label, value }) => `${label}: ${value}`).join(' · '));
+    lines.push((view.indicators || runIndicators(run)).map(({ label, value }) => `${label}: ${value}`).join(' · '));
     if (run.scheduledFor) lines.push(`Programada para: ${formatDate(run.scheduledFor)}`);
     if (run.message) lines.push('', run.message);
     if (run.details && Object.keys(run.details).length) {
@@ -5044,14 +5085,18 @@ if (shineCard) {
     const groups = fresh ? last.groups : [];
     const completed = groups.filter(group => group.total > 0 && group.used === group.total).length;
     badge.classList.toggle('is-complete', completed === 2);
-    badge.title = state.shineEnded ? 'Votación finalizada' : 'Categorías completadas hoy';
     badge.textContent = state.shineEnded ? 'Finalizada' : completed + '/2';
     $('#shine-last').textContent = localTime(result.lastRun);
+    badge.title = state.shineEnded ? 'Votación finalizada' : 'Última comprobación: ' + localTime(result.checkedAt);
     $('#shine-next').textContent = localTime(result.next);
     const [creators, models] = groups;
     progress.textContent = state.shineEnded ? 'La votación de Made to Shine 2026 ha terminado.'
       : fresh ? 'Creadores ' + creators.used + '/' + creators.total + ' · Modelos ' + models.used + '/' + models.total +
         ' · Boletos: ' + (last.tickets ?? '—') : last?.message || 'Consulta los votos de esta ronda en la configuración.';
+    if (fresh && (result.error || (result.enabled && result.currentCheck === false))) {
+      progress.textContent += ' · Últimos datos guardados';
+      badge.classList.remove('is-complete');
+    }
     if (!dirty && result.settings) {
       for (const key of windows) control(key).value = result.settings[key];
       for (const key of keys) control(key).checked = result.settings[key];
@@ -5059,6 +5104,8 @@ if (shineCard) {
     const zone = result.timezone || state.config?.timezone || 'Europe/Madrid';
     const end = new Date(today() + 'T16:00:00Z').getTime();
     const minutes = Math.max(0, Math.ceil((end - Date.now()) / 60000));
+    $('#shine-checked').textContent = 'Última comprobación: ' + localTime(result.checkedAt) +
+      (result.currentCheck === false && result.enabled ? ' · Pendiente de actualizar' : '');
     $('#shine-schedule').textContent = 'Una vez por ronda · ' + zone + ' · Próxima ejecución: ' + localTime(result.next);
     $('#shine-summary').textContent = fresh ? 'Ronda ' + last.date + ' · Quedan ' +
       Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min' : progress.textContent;
@@ -5115,6 +5162,8 @@ if (shineCard) {
       creators: '¿Ejecutar ahora la votación de creadores? Los votos son definitivos.' + randomChoice + draw,
       draw: '¿Usar ahora los boletos disponibles del canal 7?'
     };
+    const recheck = ['models', 'creators'].includes(action);
+    if (recheck) confirmText[action] += ' Si hay envíos anteriores pendientes, se reintentarán solo si Creality indica que faltan en dos consultas y la candidatura figura sin votar.';
     if (confirmText[action] && !confirm(confirmText[action])) return;
     loading = true;
     toggle.disabled = true;
@@ -5123,7 +5172,7 @@ if (shineCard) {
     if (action !== 'status') feedback.textContent = 'Consultando…';
     try {
       const result = await api('/api/made-to-shine', { method: 'POST', body: {
-        action, date: consulted, ...(action === 'settings' ? { settings: settings() } : {})
+        action, date: consulted, recheck, ...(action === 'settings' ? { settings: settings() } : {})
       } });
       if (!result.ok) throw new Error(result.message || 'No se pudo consultar la campaña.');
       if (action === 'settings') dirty = false;
@@ -5145,6 +5194,7 @@ if (shineCard) {
   for (const action of ['enable', 'disable', 'refresh', 'settings', 'choices', 'import', 'models', 'creators', 'draw']) {
     $('#shine-' + action).addEventListener('click', () => updateShine(action));
   }
+  state.refreshShine = () => updateShine('refresh');
   updateShine('status');
   setInterval(() => { if (!document.hidden) updateShine('status'); }, 60000);
 }

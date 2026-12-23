@@ -66,6 +66,20 @@ test('rate limit, forbidden, malformed and server errors do not invalidate authe
   assert.equal(apiSessionUserId(), '123');
 });
 
+test('Chromium puede volver a confirmar la misma sesión durante una consulta', async () => {
+  login();
+  const result = await apiPost('/api/read', {}, { fetcher: async () => {
+    login();
+    return json({ code: 0, result: { valid: true } });
+  } });
+  assert.equal(result.ok, true);
+  const rotated = await apiPost('/api/read', {}, { fetcher: async () => {
+    rememberApiSession({ __cxy_uid_: '123', __cxy_token_: 'new' });
+    return json({ code: 0, result: {} });
+  } });
+  assert.equal(rotated.reason, 'SESSION_CHANGED');
+});
+
 test('expired tokens are cleared, but a stale response cannot invalidate a newer session', async () => {
   login();
   assert.equal((await apiPost('/api/read', {}, { fetcher: async () => json({ code: 4 }) })).reason, 'LOGIN_REQUIRED');

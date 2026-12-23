@@ -57,7 +57,7 @@ import {
   stopFinishPrintMonitor
 } from './finishPrintMonitor.js';
 import { readCrealityProfile } from './crealityProfile.js';
-import { manageShine } from './madeToShine.js';
+import { manageShine, shineSchedule } from './madeToShine.js';
 import { startDesignMetadataRepair, stopDesignMetadataRepair } from './designMetadataRepair.js';
 import { RATE_PROFILE_ENABLED } from './retiredFeatures.js';
 import { checkDesignPrintProfiles, designsNeedingProfileCheck } from './designPrintProfileCheck.js';
@@ -169,7 +169,7 @@ app.get('/api/status', async (req, res) => {
     favoriteProfilesRefreshRunning: favoriteProfilesRefreshRunning(),
     favoriteFollowing: favoriteFollowing.state(),
     config: sanitizeConfig(config),
-    nextExecutions: buildNextExecutions(config, runs),
+    nextExecutions: buildNextExecutions(config, runs, await shineSchedule(config, runs)),
     dailyCounters: buildDailyCounters(config, runs),
     dailyLimits: dailyProgress(config, runs).limits,
     healthMetrics: buildHealthMetrics(config, runs.filter(run => !run.logClearedAt)),
@@ -901,7 +901,7 @@ app.get('/api/schedule/preview', async (req, res) => {
   }
   res.json({
     ok: true,
-    items: buildSchedulePreview(config, runs)
+    items: buildSchedulePreview(config, runs, await shineSchedule(config, runs))
   });
 });
 
@@ -1205,7 +1205,7 @@ app.patch('/api/config', async (req, res) => {
   res.json({
     ok: true,
     config: sanitizeConfig(config),
-    nextExecutions: buildNextExecutions(config, runs),
+    nextExecutions: buildNextExecutions(config, runs, await shineSchedule(config, runs)),
     finishPrintRemaining: dailyProgress(config, runs).remaining.finishPrint
   });
 });
@@ -1628,7 +1628,8 @@ function sanitizeConfig(config) {
 async function homeAssistantState() {
   const config = await readConfig();
   const runs = await readRuns();
-  const schedule = buildSchedulePreview(config, runs);
+  const campaign = await shineSchedule(config, runs);
+  const schedule = buildSchedulePreview(config, runs, campaign);
   return buildHomeAssistantState({
     config,
     runs,
@@ -1636,7 +1637,7 @@ async function homeAssistantState() {
     browser: browserManagerState(),
     dailyCounters: buildDailyCounters(config, runs),
     dailyLimits: dailyProgress(config, runs).limits,
-    nextExecutions: buildNextExecutions(config, runs),
+    nextExecutions: buildNextExecutions(config, runs, campaign),
     schedule,
     health: buildHealthMetrics(config, runs.filter(run => !run.logClearedAt))
   });
@@ -1720,7 +1721,7 @@ function buildDailyCounters(config, runs) {
   return dailyProgress(config, runs).counters;
 }
 
-function buildSchedulePreview(config, runs = []) {
+function buildSchedulePreview(config, runs = [], campaign = []) {
   config = structuredClone(config);
   reconcileDailyPlans(config, runs);
   const progress = dailyProgress(config, runs);
@@ -1799,9 +1800,11 @@ function buildSchedulePreview(config, runs = []) {
     items.push({ taskId, label: taskId === 'comments' ? 'Comentarios' : ({ modelDownloads: 'Descarga de diseños', finishPrint: 'Enviar una impresión', creality: 'Check-in diario', modelLikes: 'Dar me gusta', modelCollections: 'Añadir a la colección', makeNow: 'Crear un proyecto', uploadDesigns: 'Subir diseños' })[taskId] || 'Impulsar diseños',
       detail: 'Progreso de Creality Cloud: ' + done + '/' + progress.limits[taskId], runAt: observation.checkedAt, status: 'done' });
   }
-  return applyPreviewAutomationGap(items
+  const planned = applyPreviewAutomationGap(items
     .filter((item) => item.runAt && !(item.status === 'pending' && progress.catalog?.[item.taskId]?.missingDays))
     .sort((left, right) => new Date(left.runAt).getTime() - new Date(right.runAt).getTime()));
+  // This campaign is timed independently of the gap between standard tasks.
+  return planned.concat(campaign).sort((a, b) => Date.parse(a.runAt) - Date.parse(b.runAt));
 }
 
 function addSingleScheduleItem(items, taskConfig, taskId, label, runs = [], counter = () => 0) {
@@ -1844,11 +1847,11 @@ function countActedDesigns(run) {
   return Array.isArray(run.details?.acted) ? run.details.acted.length : 0;
 }
 
-function buildNextExecutions(config, runs = []) {
+function buildNextExecutions(config, runs = [], campaign = []) {
   config = structuredClone(config);
   reconcileDailyPlans(config, runs);
   const next = {};
-  for (const item of buildSchedulePreview(config, runs)) {
+  for (const item of buildSchedulePreview(config, runs, campaign)) {
     if (item.status !== 'pending' || next[item.taskId]) continue;
     next[item.taskId] = item.runAt;
   }

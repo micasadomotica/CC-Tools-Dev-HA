@@ -23,10 +23,50 @@ function summary(state, timezone) {
   const ended = shineEnded(state);
   const enabled = !!state.enabled && !ended;
   return { enabled, ended, last: state.last, error: state.error, next: enabled ? state.next : null,
+    checkedAt: state.checkedAt, currentCheck: state.checkedKey === checkKey(timezone),
     lastRun: state.lastRun, settings: state.settings || shineDefaults, timezone, lastPrize: state.lastPrize };
 }
 
+export function shineCheckDue(state, timezone, now = Date.now()) {
+  if (!state.enabled || shineEnded(state, now)) return false;
+  const key = checkKey(timezone, now);
+  if (state.checkedKey === key) return false;
+  return state.checkAttemptKey !== key ||
+    (state.checkAttempts < 4 && now >= state.checkAttemptAt + 10 * 60000);
+}
+
+function checkKey(timezone, now = Date.now()) {
+  return day(now) + '/' + new Intl.DateTimeFormat('sv-SE', { timeZone: timezone || 'Europe/Madrid' }).format(now);
+}
+
+export async function shineSchedule(config, runs, now = Date.now()) {
+  const id = config.crealityProfile?.userId;
+  if (!id) return [];
+  const state = await readShine(id);
+  if (!state.enabled || shineEnded(state, now)) return [];
+  const zone = config.timezone || 'Europe/Madrid';
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: zone });
+  const base = { taskId: 'madeToShine', label: 'Hecho para brillar', timezone: zone };
+  const items = [];
+  if (state.next) {
+    const next = new Date(state.next);
+    const detail = date.format(next) === date.format(now) ? 'Próxima ejecución'
+      : 'Próxima ejecución · ' + next.toLocaleDateString('es-ES', {timeZone: zone});
+    items.push({ ...base, status: 'pending', runAt: next.toISOString(), detail });
+  }
+  const batch = runs.filter(r => r.taskId === 'madeToShine' && r.source === 'schedule' &&
+    r.startedAt === (state.lastScheduledRun || state.lastRun) && Number.isFinite(Date.parse(r.startedAt)) &&
+    date.format(new Date(r.startedAt)) === date.format(now));
+  if (batch.length) items.push({ ...base, status: batch.every(r => ['success', 'skipped'].includes(r.status)) ? 'done' : 'failed',
+    runAt: batch[0].startedAt, detail: 'Última ejecución programada' });
+  return items;
+}
+
 export async function shineDue(config) {
+  return (await nextShineAction(config)) === 'run';
+}
+
+export async function nextShineAction(config, { readOnly = false } = {}) {
   const id = config.crealityProfile?.userId;
   if (!id || !config.setup?.assistantCompleted || busy) return false;
   busy = true;
@@ -36,7 +76,8 @@ export async function shineDue(config) {
     const previous = state.next;
     const due = planShine(state, config.timezone);
     if (previous !== state.next) await saveShine(id, state);
-    return due;
+    if (due && !readOnly) return 'run';
+    return shineCheckDue(state, config.timezone) ? 'sync' : null;
   } finally { busy = false; }
 }
 
@@ -67,7 +108,8 @@ export function shineNotification(state, action, telegram, prizes) {
 export async function verifyShineSession(userId, signal, {
   profile = apiReadPost, sessionId = apiSessionUserId, restore = verifyPersistedSession
 } = {}) {
-  const check = () => profile('/api/cxy/v3/user/getInfo', {}, { signal, expectedUserId: userId });
+  const check = () => retryShineRead(() => profile('/api/cxy/v3/user/getInfo', {}, { signal, expectedUserId: userId }),
+    userId, sessionId, signal);
   let response = await check();
   if (['NO_SESSION', 'LOGIN_REQUIRED'].includes(response.reason)) {
     signal?.throwIfAborted();
@@ -83,15 +125,31 @@ export async function verifyShineSession(userId, signal, {
     'La cuenta de Creality no coincide con la configurada.');
 }
 
+// A fresh token may arrive from the open browser. Never replay a vote or a draw.
+async function retryShineRead(read, userId, sessionId, signal) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error.code !== 'SESSION_CHANGED' || !userId || sessionId() !== userId) throw error;
+    signal?.throwIfAborted();
+    return read();
+  }
+}
+
 export async function requestShine(method, path, body, options, call = method === 'POST' ? apiReadPost : apiReadGet) {
   const nominees = path === gala + 'vote/nominees';
   const draw = path === lottery + 'lottery';
   const params = { ...options, annualGala: !draw, ...(draw ? { shineDraw: true } : {}) };
-  let response = await call(path, body, params);
+  const readOnly = [gala + 'info', gala + 'awards', gala + 'vote/myTodayVotes', gala + 'vote/nominees',
+    lottery + 'getBoostLottery', lottery + 'getMyLotteryTimes', lottery + 'myPrize'].includes(path);
+  const send = optionsForCall => readOnly
+    ? retryShineRead(() => call(path, body, optionsForCall), options.expectedUserId, apiSessionUserId, options.signal)
+    : call(path, body, optionsForCall);
+  let response = await send(params);
   // Reading nominees is a POST, but changes nothing. A draw is a GET and must never be replayed.
   if (nominees && response.reason === 'API_TIMEOUT') {
     options.signal?.throwIfAborted();
-    response = await call(path, body, { ...params, timeoutMs: 30000 });
+    response = await send({ ...params, timeoutMs: 30000 });
   }
   if (!response.ok) {
     const error = apiResultError(response);
@@ -103,6 +161,51 @@ export async function requestShine(method, path, body, options, call = method ==
     throw error;
   }
   return response.result;
+}
+
+// A single scheduled run can produce two independent ballots and a draw.
+// Only use observations from this execution, never a cached success after an API error.
+export function shineEvents(action, state, trace, prizes, diagnostic) {
+  const events = [];
+  const last = trace.initial ? state.last : null;
+  const progress = last?.open ? { date: last.date, groups: last.groups, tickets: last.tickets,
+    pendingDraw: !!state.pendingDraw, drawRejected: !!state.drawRejected } : undefined;
+  const add = (step, status, message, extra = {}) => events.push({
+    status, message, details: { execution: {channel:'api', label:'API'}, action:step, trigger:action,
+      progress, ...extra, ...(status === 'error' && diagnostic ? { diagnostic } : {}) }
+  });
+  const voting = ['models', 'creators', 'run'].includes(action);
+  if (voting) {
+    for (const [i, step] of ['creators', 'models'].entries()) {
+      if (action === 'run' ? !(state.settings || shineDefaults)[step] : action !== step) continue;
+      const group = progress?.groups[i];
+      if (action === 'run' && group?.total === 0) continue;
+      const ballot = trace[step];
+      const complete = group?.total > 0 && group.used === group.total;
+      const issue = state.error && !trace.lottery && (!trace.initial || trace.active === step);
+      const status = issue ? (ballot?.awaitingHistory ? 'pending' : 'error') : complete ? (ballot?.confirmed ? 'success' : 'skipped')
+        : ballot?.pending ? 'pending' : 'failed';
+      const text = group ? 'Votos confirmados ' + group.used + '/' + group.total : 'Sin recuento confirmado';
+      const reason = issue ? state.error : !state.last?.open ? state.last?.message : !ballot ? 'No se llegó a ejecutar esta categoría.'
+        : complete ? (ballot.confirmed ? 'Nuevos votos: ' + ballot.confirmed : 'Ya estaba completada.')
+        : ballot.reasons.join(' · ') || 'Votación incompleta.';
+      add(step, status, text + ' · ' + reason, { ballot: ballot || { attempted:0, confirmed:0 } });
+    }
+  }
+  if (action === 'draw' || trace.draws || (voting && trace.lottery && (state.error || state.pendingDraw)) || prizes.length) {
+    const status = state.error && (trace.lottery || action === 'draw') ? 'error'
+      : state.pendingDraw ? 'pending' : prizes.length ? 'success' : 'skipped';
+    const balance = progress?.tickets ?? 'sin confirmar';
+    const message = [status === 'error' ? state.error : '', ...prizes,
+      status === 'pending' ? 'Sorteo pendiente de confirmación.' : '',
+      'Boletos disponibles: ' + balance].filter(Boolean).join(' · ');
+    add('draw', status, message, { prizes, attempts: trace.draws || 0 });
+  }
+  if ((!voting && action !== 'draw') || !events.length) {
+    const summary = progress?.groups.map((g,i) => (i ? 'Modelos ' : 'Creadores ') + g.used + '/' + g.total).join(' · ');
+    add(action, state.error ? 'error' : 'success', state.error || summary || state.last?.message || 'Consulta completada.');
+  }
+  return events;
 }
 
 export async function manageShine(action, signal = AbortSignal.timeout(120000), input = {}) {
@@ -128,12 +231,21 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
       requireData(input.date && state.last?.open && input.date === state.last.date,
         'Pulsa Consultar para comprobar la ronda antes de ejecutar.');
     }
+    if (input.userId && input.userId !== userId) return view(state);
+    if (action === 'sync' && !shineCheckDue(state, config.timezone)) return view(state);
     if (action === 'run' && !planShine(state, config.timezone)) return view(state);
     requireData(!config.migrationReview?.required && config.automationHealth?.state !== 'paused',
       'Revisa la pausa de automatizaciones antes de continuar.');
     const startedAt = new Date().toISOString();
+    if (action === 'sync') {
+      const key = checkKey(config.timezone);
+      state.checkAttempts = state.checkAttemptKey === key ? state.checkAttempts + 1 : 1;
+      state.checkAttemptKey = key;
+      state.checkAttemptAt = Date.now();
+    }
     const request = (method, path, body) => requestShine(method, path, body, { signal, expectedUserId: userId });
     let diagnostic;
+    const trace = {};
     const before = state.prizes?.length || 0;
     const priorDate = state.date;
     const executing = actions.includes(action);
@@ -145,32 +257,32 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
     try {
       await verifyShineSession(userId, signal);
       if (action === 'prizes') return await shinePrizes(request, state.lotteryId);
-      state.last = await processShine(state, action, { request, save, expectedDate: input.date });
+      state.last = await processShine(state, action, { request, save, expectedDate: input.date, trace, recheck: input.recheck === true });
+      state.checkedAt = Date.now();
+      state.checkedKey = checkKey(config.timezone, state.checkedAt);
       state.error = '';
     } catch (error) {
       if (action === 'prizes') throw error;
-      state.error = error.message;
+      state.error = error.code === 'SESSION_CHANGED'
+        ? 'La sesión cambió durante la operación. Pulsa Consultar para comprobar el progreso.' : error.message;
       if (error.diagnostic) diagnostic = summarizeApiResponse({diagnostic: error.diagnostic, reason: error.code});
 
     }
     if (executing) state.lastRun = startedAt;
+    if (action === 'run') state.lastScheduledRun = startedAt;
     const retry = action === 'run' && !state.pendingDraw && !state.drawRejected && (!!state.error || !state.last?.open);
     if (action === 'run' && !retry) state.doneDay = state.attemptDay;
     planShine(state, config.timezone, Date.now(), retry);
     const prizes = (state.prizes || []).slice(priorDate === state.date ? before : 0);
     if (prizes.length) state.lastPrize = prizes.at(-1);
     await save(state);
-    if (executing || state.error) {
-      const last = state.last;
-      await appendRun({ taskId: 'madeToShine', source: action === 'run' ? 'schedule' : 'manual',
-        startedAt, finishedAt: new Date().toISOString(), status: state.error ? 'error' : 'success', screenshots: [],
-        message: state.error || last.message || [
-          'Votos ' + last.groups.map(group => group.used + '/' + group.total).join(' · '),
-          'Boletos disponibles ' + last.tickets, ...prizes, ...last.notices
-        ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, action, diagnostic,
-          progress: last?.open ? { date: last.date, groups: last.groups, tickets: last.tickets,
-            pendingDraw: !!state.pendingDraw, drawRejected: !!state.drawRejected } : undefined } });
-      if (config.telegram?.enabled) {
+    if (executing || state.error || action === 'sync') {
+      const source = action === 'run' ? 'schedule' : action === 'sync' ? 'sync' : 'manual';
+      const finishedAt = new Date().toISOString();
+      for (const event of shineEvents(action, state, trace, prizes, diagnostic)) {
+        await appendRun({ taskId: 'madeToShine', source, startedAt, finishedAt, screenshots: [], ...event });
+      }
+      if (executing && config.telegram?.enabled) {
         const text = shineNotification(state, action, config.telegram, prizes);
         if (text) await sendTelegram(config, text).catch(error => console.error('[telegram]', error.message));
       }
@@ -234,7 +346,7 @@ async function shinePrizes(request, knownId) {
   return { id, prizes };
 }
 
-export async function processShine(state, action, { request, save, now = Date.now, expectedDate }) {
+export async function processShine(state, action, { request, save, now = Date.now, expectedDate, trace = {}, recheck = false }) {
   const start = now();
   const get = (path, params) => request('GET', path, params);
   const post = (path, body) => request('POST', path, body);
@@ -294,11 +406,22 @@ export async function processShine(state, action, { request, save, now = Date.no
     await save(state);
   };
   state.last = snapshot();
+  trace.initial = true;
   for (const original of rows) {
     const row = rows.find(item => item.id === original.id);
     const type = row.type === 1 ? 'creators' : 'models';
     const vote = scheduled ? settings[type] : action === type;
+    if (vote) {
+      trace.active = type;
+      trace[type] ||= { attempted: 0, confirmed: 0, pending: 0, reasons: [] };
+    }
+    const warn = text => {
+      const message = row.name + ' · ' + text;
+      notices.push(text);
+      trace[type].reasons.push(message);
+    };
     const saved = state.choices[row.id] || [];
+
     if (['enable', 'import'].includes(action) && row.ids.length) {
       state.choices[row.id] = [...new Set([...row.ids, ...saved])].slice(0, row.limit);
     }
@@ -319,10 +442,30 @@ export async function processShine(state, action, { request, save, now = Date.no
       }
     };
     if (!vote) { remember(saved); continue; }
-    if (saved.some(id => state.sent[id] && !row.ids.includes(id)) ||
-        list.some(item => item?.votedByMe === true && !row.ids.includes(item.id))) {
-      notices.push(row.name + ' · Voto pendiente de confirmar.');
+    const unresolved = saved.filter(id => state.sent[id] && !row.ids.includes(id));
+    const conflict = list.some(item => item?.votedByMe === true && !row.ids.includes(item.id));
+    if (conflict) {
+      trace[type].pending++;
+      warn('Creality marca un voto que no figura en el historial. No se repite.');
       continue;
+    }
+    if (unresolved.length) {
+      const retryable = manual && recheck && unresolved.every(id => find(id)?.votedByMe === false &&
+        (state.sent[id] === true || now() - state.sent[id] >= 60000));
+      if (!retryable) {
+        trace[type].pending++;
+        warn('Envío anterior sin confirmar. Consulta la ronda antes de reintentar.');
+        continue;
+      }
+      checkTime();
+      rows = await readVotes();
+      const verified = rows.find(item => item.id === row.id);
+      if (!verified || verified.ids.length !== row.ids.length || verified.ids.some(id => !row.ids.includes(id))) {
+        trace[type].pending++;
+        warn('El recuento cambió durante la comprobación. Actualiza la ronda.');
+        continue;
+      }
+      // Keep the guard until each individual retry is actually sent.
     }
     const prior = settings.repeat ? saved.filter(id => !row.ids.includes(id)) : [];
     const available = prior.filter(id => find(id)?.votedByMe === false);
@@ -334,9 +477,9 @@ export async function processShine(state, action, { request, save, now = Date.no
     if (limit > choices.length) {
       const selected = firstSelection({ ...row, ids: choices, limit }, list);
       if (selected.length) choices.splice(0, choices.length, ...selected);
-      else notices.push(row.name + ' · No hay suficientes candidaturas verificadas.');
+      else warn('No hay suficientes candidaturas verificadas.');
     }
-    if (missing && !settings.replace) notices.push(row.name + ' · Hay candidaturas no disponibles.');
+    if (missing && !settings.replace) warn('Hay candidaturas no disponibles.');
     // Never forget prior choices just because automatic completion was turned off.
     if (!choices.length) continue;
     state.choices[row.id] = [...new Set([...choices, ...saved])].slice(0, row.limit);
@@ -345,19 +488,28 @@ export async function processShine(state, action, { request, save, now = Date.no
     for (const id of choices) {
       const current = rows.find(item => item.id === row.id);
       if (current.ids.includes(id) || current.ids.length >= row.limit) continue;
-      if (state.sent[id] || find(id)?.votedByMe !== false) continue;
+      if ((state.sent[id] && !unresolved.includes(id)) || find(id)?.votedByMe !== false) continue;
       checkTime();
-      state.sent[id] = true;
+      state.sent[id] = now();
       await save(state);
+      trace[type].attempted++;
       await post(gala + 'vote/submit', { year, awardId: row.id, nominationIds: [id] });
       rows = await readVotes();
+      if (rows.find(item => item.id === row.id)?.ids.includes(id)) {
+        trace[type].confirmed++;
+      } else {
+        trace[type].awaitingHistory = true;
+        trace[type].pending++;
+      }
       await checkpoint();
       requireData(rows.find(item => item.id === row.id).ids.includes(id),
         'Voto enviado sin confirmar. Se comprobará después sin repetirlo.');
     }
   }
   await checkpoint();
-  const earned = state.last.groups.filter(group => group.total > 0 && group.used === group.total).length;
+  const earned = state.last.groups.some((group, i) => (scheduled || action === (i ? 'models' : 'creators')) &&
+    group.total > 0 && group.used === group.total);
+  trace.lottery = true;
   const activity = await shineLottery(get);
   state.lotteryId = activity.id;
   const balance = async () => {
@@ -391,6 +543,7 @@ export async function processShine(state, action, { request, save, now = Date.no
       await checkpoint();
       let draw;
       try {
+        trace.draws = (trace.draws || 0) + 1;
         draw = await get(lottery + 'lottery', { id: activity.id });
       } catch (error) {
         state.pendingDraw.rejected = error.code === 'API_ERROR';

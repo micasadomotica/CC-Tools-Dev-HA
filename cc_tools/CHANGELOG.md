@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.88
+
+- **Registros de Hecho para brillar.** Modelos, creadores y sorteo del canal 7 tienen resultados separados. La pantalla y la descarga muestran votos confirmados y distinguen los envíos pendientes de las discrepancias con el historial. Solo la ejecución manual permite reintentar un envío anterior tras verificar que sigue sin votar.
+
+- **Hecho para brillar.** Con el módulo activo, se consultan los votos y el saldo al cambiar la fecha local o la ronda de Creality. La consulta no vota, no utiliza boletos y no cuenta como ejecución. La tarjeta avisa si muestra datos guardados y la rueda indica la última comprobación.
+- **Programación.** Las configuraciones nuevas usan la ventana de 08:00 a 17:00 en la zona horaria elegida. Se mantienen los horarios guardados. La próxima ejecución aparece en Planificación y se puede filtrar por «Hecho para brillar».
+- **Sesión.** Volver a detectar la misma sesión de Chromium ya no invalida las consultas en curso. Si la sesión se renueva para la misma cuenta, se permite un segundo intento de lectura. Los votos y sorteos no se reenvían por este motivo.
+
 ## 1.0.87
 
 - **Sesión de Hecho para brillar.** Si falta la sesión de la API, el módulo comprueba el perfil de Chromium y verifica que pertenece a la cuenta configurada antes de votar.

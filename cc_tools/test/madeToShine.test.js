@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { processShine, shineEnded, verifyShineSession, requestShine } from '../src/madeToShine.js';
+import { shineEvents, processShine, shineEnded, verifyShineSession, requestShine } from '../src/madeToShine.js';
 import { uniquePrinterByName } from '../src/finishPrintDiscovery.js';
 
 const id = n => String(n).padStart(24, '0');
@@ -43,13 +43,14 @@ function campaign() {
       case 'nominees': {
         if (body.awardId === fixture.slowAward) throw new Error('timeout');
         const award = awards.find(item => item.id === body.awardId);
-        const list = nominations[award.id].map(value => ({ id: value, awardId: award.id, votedByMe: false }));
+        const list = nominations[award.id].map(value => ({ id: value, awardId: award.id, votedByMe: value === fixture.conflict }));
         return { award, creatorList: list, modelList: list };
       }
       case 'submit':
         assert.equal(method, 'POST');
         assert.equal(body.nominationIds.length, 1);
         fixture.submissions.push(body.nominationIds[0]);
+        if (fixture.ignoreVote) return {};
         if (fixture.loseVote) throw new Error('timeout');
         (fixture.votes[body.awardId] ||= []).push(body.nominationIds[0]);
         return {};
@@ -67,9 +68,63 @@ function campaign() {
       default: assert.fail(path);
     }
   }
-  fixture.run = action => processShine(state, action, { request, save: async () => {} });
+  fixture.run = (action, options = {}) => processShine(state, action, { request, save: async () => {}, ...options });
   return fixture;
 }
+
+test('creadores 0/8 con modelos 15/15 distingue pendientes y solo reintenta con confirmación manual', async () => {
+  const f = campaign();
+  await f.run('enable');
+  for (let i=0; i<4; i++) {
+    for (const candidate of f.votes[id(i)]) f.state.sent[candidate] = true;
+    delete f.votes[id(i)];
+  }
+  let trace = {};
+  await f.run('creators', {trace});
+  assert.equal(f.draws,0);
+  assert.equal(f.submissions.length,0);
+  const [event] = shineEvents('creators', f.state, trace, []);
+  assert.equal(event.status,'pending');
+  assert.match(event.message,/0\/8/);
+  assert.equal(event.details.ballot.pending,4);
+  f.conflict = f.nominations[id(0)][0];
+  trace = {};
+  await f.run('creators',{trace,recheck:true});
+  assert.equal(f.submissions.length,6);
+  assert.match(trace.creators.reasons[0],/historial/);
+  f.conflict = null;
+  trace = {};
+  await f.run('creators',{trace,recheck:true});
+  assert.equal(new Set(f.submissions).size,8);
+  assert.equal(f.submissions.length,8);
+  assert.equal(shineEvents('creators', f.state, trace, [])[0].status,'success');
+});
+
+test('una respuesta sin voto en el historial no permite repetirlo inmediatamente', async () => {
+  const f = campaign();
+  await f.run('enable');
+  delete f.votes[id(0)];
+  f.ignoreVote = true;
+  const trace = {};
+  await assert.rejects(f.run('creators', {trace}), /sin confirmar/);
+  f.state.error = 'Voto enviado sin confirmar';
+  assert.equal(shineEvents('creators', f.state, trace, [])[0].status,'pending');
+  await f.run('creators',{recheck:true});
+  assert.equal(f.submissions.length,1);
+});
+
+test('la programación separa los dos recuentos del error del sorteo', async () => {
+  const f = campaign();
+  await f.run('enable');
+  f.votes = {};
+  f.rejectDraw = true;
+  const trace = {};
+  await assert.rejects(f.run('run',{trace}), /rechazado/);
+  f.state.error = 'rechazado';
+  const events = shineEvents('run',f.state,trace,[]);
+  assert.deepEqual(events.map(e=>[e.details.action,e.status,e.details.ballot?.confirmed]),
+    [['creators','success',8],['models','success',15],['draw','error',undefined]]);
+});
 
 test('recupera la sesión existente de Chromium y vuelve a comprobar la identidad sin cambiar de cuenta',async()=>{
   let active = '';
@@ -82,6 +137,34 @@ test('recupera la sesión existente de Chromium y vuelve a comprobar la identida
   await assert.rejects(verifyShineSession('123',undefined,{profile,sessionId,restore:async()=>{
     active='456';return {authenticated:true};
   }}), /cuenta configurada/);
+});
+
+test('si cambia la sesión solo reintenta lecturas de la misma cuenta', async () => {
+  const {rememberApiSession, clearApiSession} = await import('../src/apiSession.js');
+  const changed = () => Object.assign(new Error('changed'), {code:'SESSION_CHANGED'});
+  rememberApiSession({__cxy_uid_:'123', __cxy_token_:'test'});
+  try {
+    for (const [step, repeat] of [['annualGala/vote/myTodayVotes',true],['annualGala/vote/submit',false],['tLottery/lottery',false]]) {
+      let count = 0;
+      const response = requestShine(step.startsWith('tLottery') ? 'GET' : 'POST',
+        '/api/rest/lottery/' + step, {}, {expectedUserId:'123'}, async () => {
+          if (++count === 1) throw changed();
+          return {ok:true,result:'ok'};
+        });
+      if (repeat) assert.equal(await response,'ok');
+      else await assert.rejects(response,{code:'SESSION_CHANGED'});
+      assert.equal(count, repeat ? 2 : 1);
+    }
+    let checks = 0;
+    await verifyShineSession('123', undefined, {profile:async()=>{
+      if (++checks === 1) throw changed();
+      return {ok:true,result:{profileUserInfo:{base:{userId:'123'}}}};
+    }});
+    assert.equal(checks,2);
+    checks=0;
+    await assert.rejects(verifyShineSession('456',undefined,{profile:async()=>{checks++;throw changed();}}),{code:'SESSION_CHANGED'});
+    assert.equal(checks,1);
+  } finally {clearApiSession();}
 });
 
 test('solo la lectura de candidaturas permite repetir un POST lento',async()=>{
@@ -306,9 +389,9 @@ test('la programación respeta las categorías desactivadas y la sustitución op
 test('hora aleatoria persistente, reinicio y una ejecución por ronda', () => {
   const state = { enabled: true };
   const zone = 'Europe/Madrid';
-  const start = Date.parse('2026-12-22T17:00:00Z');
+  const start = Date.parse('2026-12-22T07:00:00Z');
   assert.equal(planShine(state, zone, start - 60000), false);
-  assert.ok(state.next >= start && state.next < start + 4 * 3600000);
+  assert.ok(state.next >= start && state.next < start + 9 * 3600000);
   const clone = structuredClone(state);
   assert.equal(planShine(clone, zone, state.next + 30000), true);
   assert.equal(clone.next, state.next);
@@ -331,7 +414,7 @@ test('la ventana nocturna permite recuperar una ejecución, sin reintentos fuera
 });
 
 test('tres reintentos como máximo, separados diez minutos', () => {
-  const start = Date.parse('2026-12-22T17:00:00Z');
+  const start = Date.parse('2026-12-22T07:00:00Z');
   const state = {enabled:true, attemptDay:roundDay(start)};
   planShine(state, 'Europe/Madrid', start);
   for (let attempts=1; attempts<=4; attempts++) {
