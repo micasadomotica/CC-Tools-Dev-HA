@@ -4234,7 +4234,7 @@ function logPresentation(run) {
   const labels = { creators: 'Premios a los creadores del año', models: 'Premios a los modelos del año',
     draw: 'Sorteo del canal 7', sync: 'Comprobación diaria', refresh: 'Consulta', run: 'Votación programada',
     import: 'Importación', choices: 'Elecciones guardadas', enable: 'Activación' };
-  const indicators = [{ label: 'Canal', value: execution?.label || 'API', tone: '' }];
+  const indicators = [{ label: 'Canal', value: execution?.label || 'API', tone: execution?.channel === 'api' ? 'is-positive' : '' }];
   // Older failures could carry a snapshot from a previous round.
   const groups = status === 'error' && !trigger ? null : progress?.groups;
   const index = ['creators', 'models'].indexOf(action);
@@ -5141,7 +5141,9 @@ if (shineCard) {
     } else if (action !== 'status') $('#shine-names').hidden = true;
     if (action !== 'status') {
       const updated = { settings: 'Programación guardada', enable: 'Programación activada',
-        disable: 'Programación desactivada', import: 'Selección actualizada', draw: result.lastPrize };
+        disable: 'Programación desactivada', import: 'Selección actualizada',
+        draw: result.drawResult?.prizes?.join(' · ') || (last?.tickets === 0
+          ? 'No hay boletos disponibles.' : 'No se ha realizado el sorteo. Pulsa Consultar para revisar el saldo.') };
       feedback.textContent = result.error || (last?.notices || []).join(' · ') || updated[action] || 'Datos actualizados';
     }
   }

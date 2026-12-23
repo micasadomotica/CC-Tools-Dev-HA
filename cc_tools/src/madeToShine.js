@@ -138,6 +138,7 @@ async function retryShineRead(read, userId, sessionId, signal) {
 
 export async function requestShine(method, path, body, options, call = method === 'POST' ? apiReadPost : apiReadGet) {
   const nominees = path === gala + 'vote/nominees';
+  const history = path === gala + 'vote/myTodayVotes';
   const draw = path === lottery + 'lottery';
   const params = { ...options, annualGala: !draw, ...(draw ? { shineDraw: true } : {}) };
   const readOnly = [gala + 'info', gala + 'awards', gala + 'vote/myTodayVotes', gala + 'vote/nominees',
@@ -146,15 +147,15 @@ export async function requestShine(method, path, body, options, call = method ==
     ? retryShineRead(() => call(path, body, optionsForCall), options.expectedUserId, apiSessionUserId, options.signal)
     : call(path, body, optionsForCall);
   let response = await send(params);
-  // Reading nominees is a POST, but changes nothing. A draw is a GET and must never be replayed.
-  if (nominees && response.reason === 'API_TIMEOUT') {
+  // Both POSTs are read-only. Never replay a vote or a draw on timeout.
+  if ((nominees || history) && response.reason === 'API_TIMEOUT') {
     options.signal?.throwIfAborted();
     response = await send({ ...params, timeoutMs: 30000 });
   }
   if (!response.ok) {
     const error = apiResultError(response);
     error.diagnostic = summarizeApiResponse(response, path, method);
-    const step = nominees ? 'Consulta de candidaturas' : draw ? 'Sorteo del canal 7' :
+    const step = history ? 'Consulta del historial de votos' : nominees ? 'Consulta de candidaturas' : draw ? 'Sorteo del canal 7' :
       path.endsWith('/submit') ? 'Envío del voto' : 'Consulta de ' + path.split('/').pop();
     error.message = step + ' · ' + (response.reason === 'API_TIMEOUT' ? 'Creality no respondió a tiempo.' :
       error.diagnostic.serverMessage || error.message) + ' (' + (error.diagnostic.responseCode ?? response.reason) + ')';
@@ -172,7 +173,7 @@ export function shineEvents(action, state, trace, prizes, diagnostic) {
     pendingDraw: !!state.pendingDraw, drawRejected: !!state.drawRejected } : undefined;
   const add = (step, status, message, extra = {}) => events.push({
     status, message, details: { execution: {channel:'api', label:'API'}, action:step, trigger:action,
-      progress, ...extra, ...(status === 'error' && diagnostic ? { diagnostic } : {}) }
+      progress, ...extra, ...((status === 'error' || extra.ballot?.awaitingHistory) && diagnostic ? { diagnostic } : {}) }
   });
   const voting = ['models', 'creators', 'run'].includes(action);
   if (voting) {
@@ -186,7 +187,7 @@ export function shineEvents(action, state, trace, prizes, diagnostic) {
       const status = issue ? (ballot?.awaitingHistory ? 'pending' : 'error') : complete ? (ballot?.confirmed ? 'success' : 'skipped')
         : ballot?.pending ? 'pending' : 'failed';
       const text = group ? 'Votos confirmados ' + group.used + '/' + group.total : 'Sin recuento confirmado';
-      const reason = issue ? state.error : !state.last?.open ? state.last?.message : !ballot ? 'No se llegó a ejecutar esta categoría.'
+      const reason = issue ? state.error + (ballot?.awaitingHistory ? ' Pulsa Consultar para verificar el último voto.' : '') : !state.last?.open ? state.last?.message : !ballot ? 'No se llegó a ejecutar esta categoría.'
         : complete ? (ballot.confirmed ? 'Nuevos votos: ' + ballot.confirmed : 'Ya estaba completada.')
         : ballot.reasons.join(' · ') || 'Votación incompleta.';
       add(step, status, text + ' · ' + reason, { ballot: ballot || { attempted:0, confirmed:0 } });
@@ -287,7 +288,7 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
         if (text) await sendTelegram(config, text).catch(error => console.error('[telegram]', error.message));
       }
     }
-    return view(state);
+    return action === 'draw' ? { ...view(state), drawResult: { prizes, attempts: trace.draws || 0 } } : view(state);
   } finally { busy = false; }
 }
 
@@ -494,11 +495,12 @@ export async function processShine(state, action, { request, save, now = Date.no
       await save(state);
       trace[type].attempted++;
       await post(gala + 'vote/submit', { year, awardId: row.id, nominationIds: [id] });
+      trace[type].awaitingHistory = true;
       rows = await readVotes();
       if (rows.find(item => item.id === row.id)?.ids.includes(id)) {
+        trace[type].awaitingHistory = false;
         trace[type].confirmed++;
       } else {
-        trace[type].awaitingHistory = true;
         trace[type].pending++;
       }
       await checkpoint();
@@ -537,7 +539,10 @@ export async function processShine(state, action, { request, save, now = Date.no
   await checkpoint();
   const automatic = (scheduled || manual) && settings.autoDraw && earned && !state.drawRejected;
   if ((action === 'draw' || automatic) && !state.pendingDraw) {
-    while (tickets > 0 && state.prizes.length < 2) {
+    // Prize history can span more than one allocation. Only spend the verified
+    // opening balance and require a one-ticket decrease after every draw.
+    const openingBalance = tickets;
+    for (let used = 0; used < openingBalance && tickets > 0; used++) {
       checkTime();
       state.pendingDraw = { before: tickets };
       await checkpoint();

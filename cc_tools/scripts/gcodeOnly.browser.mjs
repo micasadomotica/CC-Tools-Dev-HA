@@ -56,7 +56,11 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
         if (action === 'disable') enabled = false;
         if (action === 'settings') preferences = settings;
         if (action === 'creators') { creators = 8; tickets = preferences.autoDraw ? 0 : 1; }
-        if (action === 'draw') tickets = 0;
+        if (action === 'draw') {
+          tickets = 0;
+          response.lastPrize = 'Weekly Membership';
+          response.drawResult = {prizes:[], attempts:0};
+        }
         response.enabled = enabled;
         response.settings = preferences;
         response.next = enabled ? Date.now() + 1800000 : null;
@@ -121,6 +125,8 @@ test('G-code selectors remain usable; rating and its notifications stay hidden',
     page.once('dialog', d=>d.accept());
     await page.locator('#shine-draw').click();
     await page.waitForFunction(()=>document.querySelector('#shine-balance').textContent.includes('disponibles: 0'));
+    assert.equal(await page.locator('#shine-feedback').textContent(),'No hay boletos disponibles.');
+    assert.match(await page.locator('#shine-balance').textContent(),/Último premio: Weekly Membership/);
     assert.deepEqual(actions.slice(-5), ['refresh','settings','choices','creators','draw']);
     await page.locator('#shine-prizes').click();
     await page.locator('#shine-list time').waitFor();

@@ -33,7 +33,7 @@ before(async () => {
     24: { taskId: 'modelDownloads', details: { execution: { channel: 'mixed' }, downloaded: [{ rewardStatus: 'credited' }] } },
     25: { details: { checkin: { status: 'already_done' } } },
     26: { taskId: 'modelBoosts', details: { execution: { channel: 'api' }, acted: [{ rewardStatus: 'credited' }], rewardVerification: { status: 'lottery_completed' } } },
-    28: { taskId:'madeToShine', message:'Voto pendiente de confirmar.', details:{action:'creators',
+    28: { taskId:'madeToShine', message:'Voto pendiente de confirmar.', details:{action:'creators',execution:{channel:'api'},
       progress:{groups:[{used:0,total:8},{used:15,total:15}]}} },
     29: { taskId:'madeToShine', details:{action:'models', ballot:{attempted:15,confirmed:15},
       progress:{groups:[{used:0,total:8},{used:15,total:15}]}} },
@@ -157,6 +157,7 @@ test('Logs pagina, conserva la página al refrescar y descarga solo los registro
     await page.waitForFunction(() => document.querySelector('#logs-page').textContent === 'Página 2 de 3');
     assert.match(await page.locator('#runs').innerText(), /Registro 20/);
     const indicators = id => page.locator(`[data-run-id="log-${id}"] .run-indicators span`).allTextContents();
+    assert.equal(await page.locator('[data-run-id="log-28"] .run-indicators .is-positive').innerText(),'Canal: API');
     assert.deepEqual(await indicators(28), ['Canal: API', 'Votos: 0/8']);
     assert.match(await page.locator('[data-run-id="log-28"] strong').first().innerText(), /creadores del año · Pendiente de confirmación/);
     assert.deepEqual(await indicators(29), ['Canal: API', 'Votos: 15/15', 'Intentos: 15', 'Nuevos confirmados: 15']);
