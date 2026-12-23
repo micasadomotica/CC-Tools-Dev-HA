@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.89
+
+- **Sorteo del canal 7.** Hecho para brillar usa el saldo que confirma Creality aunque ya haya dos premios guardados. Comprueba que se descuenta un boleto tras cada sorteo y evita mostrar un premio anterior como resultado nuevo.
+- **Votación.** Si Creality tarda demasiado en devolver el historial, el módulo repite la consulta una vez con 30 segundos de espera. Si confirma el voto, continúa con los que faltan sin reenviarlo.
+- **Registros.** La etiqueta «Canal: API» aparece en verde cuando se usa la API. El estado de la ejecución indica si se completó.
+
 ## 1.0.88
 
 - **Registros de Hecho para brillar.** Modelos, creadores y sorteo del canal 7 tienen resultados separados. La pantalla y la descarga muestran votos confirmados y distinguen los envíos pendientes de las discrepancias con el historial. Solo la ejecución manual permite reintentar un envío anterior tras verificar que sigue sin votar.

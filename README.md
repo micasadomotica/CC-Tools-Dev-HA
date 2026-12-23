@@ -2,7 +2,13 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.88**. Compatible con Creality Cloud Dev HA 1.0.8.
+**Versión 1.0.89**. Compatible con Creality Cloud Dev HA 1.0.8.
+
+### Novedades de 1.0.89
+
+- **Sorteo del canal 7.** Hecho para brillar usa el saldo que confirma Creality aunque ya haya dos premios guardados. Comprueba que se descuenta un boleto tras cada sorteo y evita mostrar un premio anterior como resultado nuevo.
+- **Votación.** Si Creality tarda demasiado en devolver el historial, el módulo repite la consulta una vez con 30 segundos de espera. Si confirma el voto, continúa con los que faltan sin reenviarlo.
+- **Registros.** La etiqueta «Canal: API» aparece en verde cuando se usa la API. El estado de la ejecución indica si se completó.
 
 ### Novedades de 1.0.88
 
