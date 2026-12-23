@@ -17,8 +17,11 @@ export function rememberApiSession(requestHeaders = {}, expectedUserId = '') {
     .map(([key, value]) => [key.toLowerCase(), String(value)]));
   if (!selected.__cxy_token_ || !selected.__cxy_uid_
     || (expectedUserId && selected.__cxy_uid_ !== String(expectedUserId))) return false;
-  headers = { ...selected, ...completeApiClientMetadata(selected) };
-  revision++;
+  // Chromium can report the same authenticated profile while an API request is in flight.
+  const sameSession = headers && ['__cxy_uid_', '__cxy_token_', '__cxy_session_']
+    .every(key => headers[key] === selected[key]);
+  headers = { ...selected, ...completeApiClientMetadata(selected, {duid: sameSession ? headers.__cxy_duid_ : undefined}) };
+  if (!sameSession) revision++;
   return true;
 }
 

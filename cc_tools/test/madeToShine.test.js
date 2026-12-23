@@ -84,6 +84,34 @@ test('recupera la sesión existente de Chromium y vuelve a comprobar la identida
   }}), /cuenta configurada/);
 });
 
+test('si cambia la sesión solo reintenta lecturas de la misma cuenta', async () => {
+  const {rememberApiSession, clearApiSession} = await import('../src/apiSession.js');
+  const changed = () => Object.assign(new Error('changed'), {code:'SESSION_CHANGED'});
+  rememberApiSession({__cxy_uid_:'123', __cxy_token_:'test'});
+  try {
+    for (const [step, repeat] of [['annualGala/vote/myTodayVotes',true],['annualGala/vote/submit',false],['tLottery/lottery',false]]) {
+      let count = 0;
+      const response = requestShine(step.startsWith('tLottery') ? 'GET' : 'POST',
+        '/api/rest/lottery/' + step, {}, {expectedUserId:'123'}, async () => {
+          if (++count === 1) throw changed();
+          return {ok:true,result:'ok'};
+        });
+      if (repeat) assert.equal(await response,'ok');
+      else await assert.rejects(response,{code:'SESSION_CHANGED'});
+      assert.equal(count, repeat ? 2 : 1);
+    }
+    let checks = 0;
+    await verifyShineSession('123', undefined, {profile:async()=>{
+      if (++checks === 1) throw changed();
+      return {ok:true,result:{profileUserInfo:{base:{userId:'123'}}}};
+    }});
+    assert.equal(checks,2);
+    checks=0;
+    await assert.rejects(verifyShineSession('456',undefined,{profile:async()=>{checks++;throw changed();}}),{code:'SESSION_CHANGED'});
+    assert.equal(checks,1);
+  } finally {clearApiSession();}
+});
+
 test('solo la lectura de candidaturas permite repetir un POST lento',async()=>{
   for (const [step,count] of [['annualGala/vote/nominees',2],['annualGala/vote/submit',1],['tLottery/lottery',1]]) {
     let calls=0;
@@ -306,9 +334,9 @@ test('la programación respeta las categorías desactivadas y la sustitución op
 test('hora aleatoria persistente, reinicio y una ejecución por ronda', () => {
   const state = { enabled: true };
   const zone = 'Europe/Madrid';
-  const start = Date.parse('2026-12-22T17:00:00Z');
+  const start = Date.parse('2026-12-22T07:00:00Z');
   assert.equal(planShine(state, zone, start - 60000), false);
-  assert.ok(state.next >= start && state.next < start + 4 * 3600000);
+  assert.ok(state.next >= start && state.next < start + 9 * 3600000);
   const clone = structuredClone(state);
   assert.equal(planShine(clone, zone, state.next + 30000), true);
   assert.equal(clone.next, state.next);
@@ -331,7 +359,7 @@ test('la ventana nocturna permite recuperar una ejecución, sin reintentos fuera
 });
 
 test('tres reintentos como máximo, separados diez minutos', () => {
-  const start = Date.parse('2026-12-22T17:00:00Z');
+  const start = Date.parse('2026-12-22T07:00:00Z');
   const state = {enabled:true, attemptDay:roundDay(start)};
   planShine(state, 'Europe/Madrid', start);
   for (let attempts=1; attempts<=4; attempts++) {

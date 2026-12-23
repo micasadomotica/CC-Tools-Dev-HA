@@ -12,7 +12,7 @@ import { MAKENOW_HOME } from './makeNowProjects.js';
 import { appendRun, cleanupOldScreenshots, excludeCompletedDesigns, readConfig, readRuns, writeConfig } from './storage.js';
 import { designCleanupPredicate, withDesignCleanupLock } from './designCompletion.js';
 import { runCrealityCheckin } from './crealityTask.js';
-import { manageShine, shineDue } from './madeToShine.js';
+import { manageShine, nextShineAction } from './madeToShine.js';
 import { runModelDownloads } from './modelDownloadTask.js';
 import { actionInfo, runModelAction } from './modelActionTask.js';
 import { sendTelegram } from './telegram.js';
@@ -583,17 +583,22 @@ async function tick() {
   let config = await readConfig();
   if (config.migrationReview?.required) return;
   if (await holdForAutomationHealth(config)) return;
+  let interactive = false;
   if (config.setup?.assistantCompleted && (config.crealityProfile?.userId || TASK_IDS.some(id => config.tasks[id]?.enabled))) {
     const sync = await synchronizeDailyProgress();
-    if (sync.busy) return;
+    interactive = sync.busy && sync.error === 'BROWSER_BUSY' && browserManagerState().mode === 'interactive';
+    if (sync.busy && !interactive) return;
     config = await readConfig();
   }
   if (running) return;
-  if (await refreshScheduledShopOrders(config)) return;
-  if (await shineDue(config) && !running && !stopping) {
-    const token = beginSchedulerRun('madeToShine', 'schedule', 125000, new Date());
+  if (!interactive && await refreshScheduledShopOrders(config)) return;
+  const shineAction = await nextShineAction(config, { readOnly: interactive });
+  if (interactive && shineAction !== 'sync') return;
+  if (shineAction && !running && !stopping) {
+    const token = beginSchedulerRun('madeToShine', shineAction === 'sync' ? 'sync' : 'schedule', 125000, new Date());
     try {
-      await manageShine('run', AbortSignal.any([runningAbortController.signal, AbortSignal.timeout(120000)]));
+      await manageShine(shineAction, AbortSignal.any([runningAbortController.signal, AbortSignal.timeout(120000)]),
+        { userId: String(config.crealityProfile.userId) });
     } finally { releaseSchedulerRun(token); }
     return;
   }

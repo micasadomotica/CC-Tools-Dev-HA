@@ -23,10 +23,50 @@ function summary(state, timezone) {
   const ended = shineEnded(state);
   const enabled = !!state.enabled && !ended;
   return { enabled, ended, last: state.last, error: state.error, next: enabled ? state.next : null,
+    checkedAt: state.checkedAt, currentCheck: state.checkedKey === checkKey(timezone),
     lastRun: state.lastRun, settings: state.settings || shineDefaults, timezone, lastPrize: state.lastPrize };
 }
 
+export function shineCheckDue(state, timezone, now = Date.now()) {
+  if (!state.enabled || shineEnded(state, now)) return false;
+  const key = checkKey(timezone, now);
+  if (state.checkedKey === key) return false;
+  return state.checkAttemptKey !== key ||
+    (state.checkAttempts < 4 && now >= state.checkAttemptAt + 10 * 60000);
+}
+
+function checkKey(timezone, now = Date.now()) {
+  return day(now) + '/' + new Intl.DateTimeFormat('sv-SE', { timeZone: timezone || 'Europe/Madrid' }).format(now);
+}
+
+export async function shineSchedule(config, runs, now = Date.now()) {
+  const id = config.crealityProfile?.userId;
+  if (!id) return [];
+  const state = await readShine(id);
+  if (!state.enabled || shineEnded(state, now)) return [];
+  const zone = config.timezone || 'Europe/Madrid';
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: zone });
+  const base = { taskId: 'madeToShine', label: 'Hecho para brillar', timezone: zone };
+  const items = [];
+  if (state.next) {
+    const next = new Date(state.next);
+    const detail = date.format(next) === date.format(now) ? 'Próxima ejecución'
+      : 'Próxima ejecución · ' + next.toLocaleDateString('es-ES', {timeZone: zone});
+    items.push({ ...base, status: 'pending', runAt: next.toISOString(), detail });
+  }
+  const last = runs.find(r => r.taskId === 'madeToShine' && r.source === 'schedule' &&
+    r.startedAt === (state.lastScheduledRun || state.lastRun) && Number.isFinite(Date.parse(r.startedAt)) &&
+    date.format(new Date(r.startedAt)) === date.format(now));
+  if (last) items.push({ ...base, status: last.status === 'success' ? 'done' : 'failed',
+    runAt: last.startedAt, detail: 'Última ejecución programada' });
+  return items;
+}
+
 export async function shineDue(config) {
+  return (await nextShineAction(config)) === 'run';
+}
+
+export async function nextShineAction(config, { readOnly = false } = {}) {
   const id = config.crealityProfile?.userId;
   if (!id || !config.setup?.assistantCompleted || busy) return false;
   busy = true;
@@ -36,7 +76,8 @@ export async function shineDue(config) {
     const previous = state.next;
     const due = planShine(state, config.timezone);
     if (previous !== state.next) await saveShine(id, state);
-    return due;
+    if (due && !readOnly) return 'run';
+    return shineCheckDue(state, config.timezone) ? 'sync' : null;
   } finally { busy = false; }
 }
 
@@ -67,7 +108,8 @@ export function shineNotification(state, action, telegram, prizes) {
 export async function verifyShineSession(userId, signal, {
   profile = apiReadPost, sessionId = apiSessionUserId, restore = verifyPersistedSession
 } = {}) {
-  const check = () => profile('/api/cxy/v3/user/getInfo', {}, { signal, expectedUserId: userId });
+  const check = () => retryShineRead(() => profile('/api/cxy/v3/user/getInfo', {}, { signal, expectedUserId: userId }),
+    userId, sessionId, signal);
   let response = await check();
   if (['NO_SESSION', 'LOGIN_REQUIRED'].includes(response.reason)) {
     signal?.throwIfAborted();
@@ -83,15 +125,31 @@ export async function verifyShineSession(userId, signal, {
     'La cuenta de Creality no coincide con la configurada.');
 }
 
+// A fresh token may arrive from the open browser. Never replay a vote or a draw.
+async function retryShineRead(read, userId, sessionId, signal) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error.code !== 'SESSION_CHANGED' || !userId || sessionId() !== userId) throw error;
+    signal?.throwIfAborted();
+    return read();
+  }
+}
+
 export async function requestShine(method, path, body, options, call = method === 'POST' ? apiReadPost : apiReadGet) {
   const nominees = path === gala + 'vote/nominees';
   const draw = path === lottery + 'lottery';
   const params = { ...options, annualGala: !draw, ...(draw ? { shineDraw: true } : {}) };
-  let response = await call(path, body, params);
+  const readOnly = [gala + 'info', gala + 'awards', gala + 'vote/myTodayVotes', gala + 'vote/nominees',
+    lottery + 'getBoostLottery', lottery + 'getMyLotteryTimes', lottery + 'myPrize'].includes(path);
+  const send = optionsForCall => readOnly
+    ? retryShineRead(() => call(path, body, optionsForCall), options.expectedUserId, apiSessionUserId, options.signal)
+    : call(path, body, optionsForCall);
+  let response = await send(params);
   // Reading nominees is a POST, but changes nothing. A draw is a GET and must never be replayed.
   if (nominees && response.reason === 'API_TIMEOUT') {
     options.signal?.throwIfAborted();
-    response = await call(path, body, { ...params, timeoutMs: 30000 });
+    response = await send({ ...params, timeoutMs: 30000 });
   }
   if (!response.ok) {
     const error = apiResultError(response);
@@ -128,10 +186,18 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
       requireData(input.date && state.last?.open && input.date === state.last.date,
         'Pulsa Consultar para comprobar la ronda antes de ejecutar.');
     }
+    if (input.userId && input.userId !== userId) return view(state);
+    if (action === 'sync' && !shineCheckDue(state, config.timezone)) return view(state);
     if (action === 'run' && !planShine(state, config.timezone)) return view(state);
     requireData(!config.migrationReview?.required && config.automationHealth?.state !== 'paused',
       'Revisa la pausa de automatizaciones antes de continuar.');
     const startedAt = new Date().toISOString();
+    if (action === 'sync') {
+      const key = checkKey(config.timezone);
+      state.checkAttempts = state.checkAttemptKey === key ? state.checkAttempts + 1 : 1;
+      state.checkAttemptKey = key;
+      state.checkAttemptAt = Date.now();
+    }
     const request = (method, path, body) => requestShine(method, path, body, { signal, expectedUserId: userId });
     let diagnostic;
     const before = state.prizes?.length || 0;
@@ -146,31 +212,35 @@ export async function manageShine(action, signal = AbortSignal.timeout(120000), 
       await verifyShineSession(userId, signal);
       if (action === 'prizes') return await shinePrizes(request, state.lotteryId);
       state.last = await processShine(state, action, { request, save, expectedDate: input.date });
+      state.checkedAt = Date.now();
+      state.checkedKey = checkKey(config.timezone, state.checkedAt);
       state.error = '';
     } catch (error) {
       if (action === 'prizes') throw error;
-      state.error = error.message;
+      state.error = error.code === 'SESSION_CHANGED'
+        ? 'La sesión cambió durante la operación. Pulsa Consultar para comprobar el progreso.' : error.message;
       if (error.diagnostic) diagnostic = summarizeApiResponse({diagnostic: error.diagnostic, reason: error.code});
 
     }
     if (executing) state.lastRun = startedAt;
+    if (action === 'run') state.lastScheduledRun = startedAt;
     const retry = action === 'run' && !state.pendingDraw && !state.drawRejected && (!!state.error || !state.last?.open);
     if (action === 'run' && !retry) state.doneDay = state.attemptDay;
     planShine(state, config.timezone, Date.now(), retry);
     const prizes = (state.prizes || []).slice(priorDate === state.date ? before : 0);
     if (prizes.length) state.lastPrize = prizes.at(-1);
     await save(state);
-    if (executing || state.error) {
+    if (executing || state.error || action === 'sync') {
       const last = state.last;
-      await appendRun({ taskId: 'madeToShine', source: action === 'run' ? 'schedule' : 'manual',
+      await appendRun({ taskId: 'madeToShine', source: action === 'run' ? 'schedule' : action === 'sync' ? 'sync' : 'manual',
         startedAt, finishedAt: new Date().toISOString(), status: state.error ? 'error' : 'success', screenshots: [],
         message: state.error || last.message || [
-          'Votos ' + last.groups.map(group => group.used + '/' + group.total).join(' · '),
+          (action === 'sync' ? 'Comprobación diaria · Votos ' : 'Votos ') + last.groups.map(group => group.used + '/' + group.total).join(' · '),
           'Boletos disponibles ' + last.tickets, ...prizes, ...last.notices
         ].join(' · '), details: { execution: { channel: 'api', label: 'API' }, action, diagnostic,
           progress: last?.open ? { date: last.date, groups: last.groups, tickets: last.tickets,
             pendingDraw: !!state.pendingDraw, drawRejected: !!state.drawRejected } : undefined } });
-      if (config.telegram?.enabled) {
+      if (executing && config.telegram?.enabled) {
         const text = shineNotification(state, action, config.telegram, prizes);
         if (text) await sendTelegram(config, text).catch(error => console.error('[telegram]', error.message));
       }

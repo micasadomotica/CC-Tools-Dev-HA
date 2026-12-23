@@ -405,6 +405,43 @@ test('la tarjeta de comentarios refresca la última ejecución al llegar el 1/1 
   } finally { release(); await page.close(); }
 });
 
+test('Planificación filtra Hecho para brillar con la hora de la tarjeta', async () => {
+  const {createHash} = await import('node:crypto');
+  const configPath = path.join(dataDir,'config.json');
+  const original = await fs.readFile(configPath,'utf8');
+  const page = await browser.newPage();
+  try {
+    const config = JSON.parse(original);
+    config.setup.assistantCompleted = true;
+    config.crealityProfile.userId = 'shine-plan-test';
+    config.timezone = 'Europe/Madrid';
+    const dir = path.join(dataDir,'made-to-shine');
+    await fs.mkdir(dir,{recursive:true});
+    const key = createHash('sha256').update(config.crealityProfile.userId).digest('hex');
+    const next = Date.now() + 3600000;
+    await fs.writeFile(path.join(dir,key+'.json'),JSON.stringify({
+      enabled:true, next, votingEnd:next+86400000
+    }));
+    await fs.writeFile(configPath,JSON.stringify(config));
+    await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
+    await page.route('**/api/progress/refresh*',route=>route.fulfill({json:{ok:true}}));
+    await page.goto(baseUrl);
+    await page.locator('#nav-schedule').click();
+    await page.locator('#schedule-task-filter').selectOption('madeToShine');
+    const row=page.locator('.schedule-item.schedule-madeToShine.schedule-pending');
+    await row.waitFor();
+    assert.match(await row.textContent(), /Hecho para brillar/);
+    const time=await row.locator('.schedule-time strong').textContent();
+    assert.ok((await page.locator('#shine-next').textContent()).includes(time));
+    assert.equal(await page.locator('.schedule-item').count(),1);
+    const status=await (await fetch(baseUrl+'/api/status')).json();
+    assert.equal(Date.parse(status.nextExecutions.madeToShine),next);
+  } finally {
+    await page.close();
+    await fs.writeFile(configPath,original);
+  }
+});
+
 test('Ajustes de módulos guarda la visibilidad y refresca las tarjetas al comprobar ahora', async()=>{
   const configPath = path.join(dataDir,'config.json');
   const original = await fs.readFile(configPath,'utf8');

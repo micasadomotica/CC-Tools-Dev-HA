@@ -1551,6 +1551,7 @@ $('#check-daily-modules').addEventListener('click', async event => {
   status.textContent = 'Consultando las tareas diarias de Creality Cloud…';
   try {
     const result = await api('/api/progress/check-modules', { method: 'POST' });
+    if (!result.busy && $('#shine-enabled')?.checked) await state.refreshShine?.();
     if (result.ok) await refresh();
     status.textContent = result.busy ? 'Hay una operación en curso. Vuelve a comprobar cuando termine.'
       : result.message || 'No se pudo completar la comprobación.';
@@ -3110,7 +3111,7 @@ function renderScheduleItems() {
         <span>${escapeHtml(item.detail || '')}</span>
       </div>
       <div class="schedule-time">
-        <strong>${formatTime(item.runAt)}</strong>
+        <strong>${item.timezone ? new Date(item.runAt).toLocaleTimeString('es-ES', {timeZone:item.timezone,hour:'2-digit',minute:'2-digit'}) : formatTime(item.runAt)}</strong>
         <span class="schedule-badge schedule-badge-${item.status || 'pending'}">${scheduleStatusText(item.status)}</span>
       </div>
     `;
@@ -3132,6 +3133,7 @@ function scheduleTaskTypeText(taskId, fallback = 'Tarea') {
     comments: 'Comentarios',
     modelBoosts: 'Impulsar diseños',
     modelLikes: 'Dar me gusta',
+    madeToShine: 'Hecho para brillar',
     rewardSync: 'Sincronización de recompensas',
     uploadDesigns: 'Subir diseños',
     makeNow: 'Crear un proyecto',
@@ -5044,14 +5046,18 @@ if (shineCard) {
     const groups = fresh ? last.groups : [];
     const completed = groups.filter(group => group.total > 0 && group.used === group.total).length;
     badge.classList.toggle('is-complete', completed === 2);
-    badge.title = state.shineEnded ? 'Votación finalizada' : 'Categorías completadas hoy';
     badge.textContent = state.shineEnded ? 'Finalizada' : completed + '/2';
     $('#shine-last').textContent = localTime(result.lastRun);
+    badge.title = state.shineEnded ? 'Votación finalizada' : 'Última comprobación: ' + localTime(result.checkedAt);
     $('#shine-next').textContent = localTime(result.next);
     const [creators, models] = groups;
     progress.textContent = state.shineEnded ? 'La votación de Made to Shine 2026 ha terminado.'
       : fresh ? 'Creadores ' + creators.used + '/' + creators.total + ' · Modelos ' + models.used + '/' + models.total +
         ' · Boletos: ' + (last.tickets ?? '—') : last?.message || 'Consulta los votos de esta ronda en la configuración.';
+    if (fresh && (result.error || (result.enabled && result.currentCheck === false))) {
+      progress.textContent += ' · Últimos datos guardados';
+      badge.classList.remove('is-complete');
+    }
     if (!dirty && result.settings) {
       for (const key of windows) control(key).value = result.settings[key];
       for (const key of keys) control(key).checked = result.settings[key];
@@ -5059,6 +5065,8 @@ if (shineCard) {
     const zone = result.timezone || state.config?.timezone || 'Europe/Madrid';
     const end = new Date(today() + 'T16:00:00Z').getTime();
     const minutes = Math.max(0, Math.ceil((end - Date.now()) / 60000));
+    $('#shine-checked').textContent = 'Última comprobación: ' + localTime(result.checkedAt) +
+      (result.currentCheck === false && result.enabled ? ' · Pendiente de actualizar' : '');
     $('#shine-schedule').textContent = 'Una vez por ronda · ' + zone + ' · Próxima ejecución: ' + localTime(result.next);
     $('#shine-summary').textContent = fresh ? 'Ronda ' + last.date + ' · Quedan ' +
       Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min' : progress.textContent;
@@ -5145,6 +5153,7 @@ if (shineCard) {
   for (const action of ['enable', 'disable', 'refresh', 'settings', 'choices', 'import', 'models', 'creators', 'draw']) {
     $('#shine-' + action).addEventListener('click', () => updateShine(action));
   }
+  state.refreshShine = () => updateShine('refresh');
   updateShine('status');
   setInterval(() => { if (!document.hidden) updateShine('status'); }, 60000);
 }

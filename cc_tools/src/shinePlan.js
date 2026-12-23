@@ -4,7 +4,7 @@ import { randomInt } from 'node:crypto';
 export const publishedEnd = Date.parse('2027-01-07T15:59:59.236Z');
 
 export const shineDefaults = {
-  windowStart: '18:00', windowEnd: '22:00', creators: true, models: true,
+  windowStart: '08:00', windowEnd: '17:00', creators: true, models: true,
   repeat: true, fill: true, replace: true, autoDraw: true
 };
 
