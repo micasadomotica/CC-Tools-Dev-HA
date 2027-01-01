@@ -48,7 +48,7 @@ export async function runModelComment(taskConfig = {}, options = {}) {
 
   const api = await tryApiComment(prioritizedCommentCandidates(designs, allDesigns, taskConfig.prioritizeFavorites !== false), entry, kind, options.ownUserId, {
     excluded, signal: options.signal, markCommented: markDesignCommented, findExisting: findUserCommentInFeed,
-    imageDirectory: commentImagesDir(),
+    imageDirectory: commentImagesDir(), timezone:taskConfig.timezone || 'Europe/Madrid',
     canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns())
   });
   if (api) return api;

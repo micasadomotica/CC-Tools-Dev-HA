@@ -1,3 +1,4 @@
+import { captureSessionProfileResponse } from './sessionProfileResponse.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { chromium } from 'playwright';
@@ -597,10 +598,7 @@ async function closeActiveContext({ keepLease = false, reason = 'abort_requested
 export async function assertAuthenticatedSession(context, preferredPage = null) {
   const page = preferredPage || context.pages()[0] || await context.newPage();
   const observer = observeCrealityPage(page, 'session-check');
-  const profileResponsePromise = page.waitForResponse(
-    response => response.url().includes(SESSION_PROFILE_API_PATH) && response.request?.().method() !== 'OPTIONS',
-    { timeout: 6000 }
-  ).then(response => ({ response, receivedAt: Date.now() })).catch(() => null);
+  const capture = captureSessionProfileResponse(page, { endpoint: SESSION_PROFILE_API_PATH });
   const throwDiagnostic = diagnostic => {
     if (!diagnostic || !['LOGIN_REQUIRED', 'SECURITY_CHALLENGE'].includes(diagnostic.code)) return;
     if (diagnostic.code === 'LOGIN_REQUIRED' && context === activeContext) clearApiSession();
@@ -609,10 +607,10 @@ export async function assertAuthenticatedSession(context, preferredPage = null) 
   try {
     await navigateToCrealityPage(page, SESSION_CHECK_URL, { timeout: 30000, attempts: 2 });
     await page.waitForTimeout(750);
-    const captured = await profileResponsePromise;
+    const captured = await capture.wait(challengeResolvedAt(page));
     // Inspect API challenges before interpreting 401/403 or an invalid JSON profile.
     throwDiagnostic(await inspectCrealityPage(page, observer));
-    const profileResponse = captured && captured.receivedAt >= challengeResolvedAt(page) ? captured.response : null;
+    const profileResponse = captured;
     let profileState = 'unknown', userId = '';
     if (profileResponse) {
       const payload = await profileResponse.json().catch(() => null);
@@ -639,14 +637,14 @@ export async function assertAuthenticatedSession(context, preferredPage = null) 
     }
     return { ...sessionCheckOutcome(profileState), userId };
   } catch (error) {
-    // Never start another intervention after cancellation or the 15-minute deadline.
+    error.profileTiming = capture.diagnostic();
     if (['SECURITY_CHALLENGE_CANCELLED', 'SECURITY_CHALLENGE_TIMEOUT', 'APP_STOPPING', 'BROWSER_BUSY'].includes(error?.code)) throw error;
     throwDiagnostic(await inspectCrealityPage(page, observer, { handleChallenge: false }).catch(() => null));
     if (isNavigationTimeout(error) || error?.code === 'NAVIGATION_TARGET_MISMATCH') {
       throw sessionCheckUnavailableError(error, page.url());
     }
     throw error;
-  } finally { observer.stop(); }
+  } finally { capture.stop(); observer.stop(); }
 }
 
 export function sessionCheckOutcome(profileState = 'unknown') {

@@ -7,6 +7,7 @@ import { activateFinishPrintProfile, normalizeFinishPrintProfiles } from './fini
 import { normalizeShopOrdersState } from './shopOrdersState.js';
 import { mergePointTransactions } from './pointsCounter.js';
 
+import { normalizePrintCancellations } from './printCancellation.js';
 import { createHash } from 'node:crypto';
 const DATA_DIR = process.env.CCTOOLS_DATA_DIR || path.resolve('data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
@@ -49,6 +50,7 @@ const DEFAULT_CONFIG = {
   },
   crealityFavorites: DEFAULT_FAVORITE_PROFILES.map(profile => ({ ...profile })),
   crealityFavoriteFollowing: {},
+  priorityAuthors: [],
   designCleanup: { enabled: true, scope: 'all' },
   automationHealth: {
     state: 'active',
@@ -332,7 +334,9 @@ export async function readRuns() {
   try {
     const raw = await fs.readFile(LOGS_PATH, 'utf8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(withoutCookieDiagnostics) : [];
+    const runs = Array.isArray(parsed) ? parsed.map(withoutCookieDiagnostics) : [];
+    normalizePrintCancellations(runs);
+    return runs;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return [];
@@ -410,7 +414,39 @@ export async function reconcileDownloadRewardHistory() {
 }
 
 export async function readDesigns() {
-  return enqueue('designs', () => readDesignsInternal(true));
+  const designs = await enqueue('designs', () => readDesignsInternal(true));
+  const priority = new Set((await readConfig()).priorityAuthors || []);
+  for (const design of designs) {
+    if (design.favoriteActive && priority.has(boostAuthor(design))) design.localPriority = true;
+  }
+  return designs;
+}
+
+function boostAuthor(design) {
+  return String(design.ownerUserId || design.favoriteProfileId || '');
+}
+
+async function boostLedger(userId, designs) {
+  const file = path.join(DATA_DIR, 'boost-authors-' + createHash('sha256').update(String(userId)).digest('hex') + '.json');
+  let ledger;
+  try { ledger = await readJsonObject(file); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    ledger = { authors: {} };
+    for (const design of designs) {
+      const id = boostAuthor(design);
+      if (!/^\d+$/.test(id) || !design.boostCount) continue;
+      const item = ledger.authors[id] ||= { count: 0, last: '' };
+      item.count += Number(design.boostCount);
+      if (design.boostLastAt > item.last) item.last = design.boostLastAt;
+    }
+    await writeJsonAtomic(file, ledger);
+  }
+  return { file, ledger };
+}
+
+export function boostTotals(userId) {
+  return enqueue('designs', async () => (await boostLedger(userId, await readDesignsInternal(false))).ledger.authors);
 }
 
 export async function readExcludedDesigns() {
@@ -714,7 +750,7 @@ export async function markDesignCommentUnavailable(designId) {
   });
 }
 
-export async function markDesignBoosted(designId, { previouslyApplied = false } = {}) {
+export async function markDesignBoosted(designId, { previouslyApplied = false, accountId = '' } = {}) {
   return enqueue('designs', async () => {
     const designs = await readDesignsInternal(false);
     const design = designs.find((item) => item.id === designId);
@@ -724,6 +760,14 @@ export async function markDesignBoosted(designId, { previouslyApplied = false } 
     const count = Math.max(0, Number(design.boostCount) || 0);
     // A remote observation confirms at least one past boost, not a new action today.
     if (previouslyApplied && count >= 1) return design;
+    const author = boostAuthor(design);
+    if (accountId && !previouslyApplied && /^\d+$/.test(author)) {
+      const {file, ledger} = await boostLedger(accountId, designs);
+      const item = ledger.authors[author] ||= {count:0, last:''};
+      item.count++;
+      item.last = now;
+      await writeJsonAtomic(file, ledger);
+    }
     design.boostCount = previouslyApplied ? Math.max(1, count) : count + 1;
     if (!previouslyApplied) {
       design.boostLastAt = now;

@@ -13,7 +13,7 @@ import {
 } from './crealityDiagnostics.js';
 import { forwardAuthenticationHeaders } from './finishPrintDiscovery.js';
 import { readPointsSummary } from './pointsCounter.js';
-import { markDesignBoosted, readDesigns, readExcludedDesigns, readRuns, updateDesignOwnership } from './storage.js';
+import { boostTotals, markDesignBoosted, readDesigns, readExcludedDesigns, readRuns, updateDesignOwnership } from './storage.js';
 import { isOwnModel, readModelOwnership } from './modelOwnership.js';
 import { readIncentiveProgressBatch } from './incentiveTasks.js';
 import { excludeUnavailableModel, isUnavailableModel } from './unavailableModel.js';
@@ -31,10 +31,11 @@ const REPEAT_BOOST_TEXT = /^(Impulsar\s+de\s*nuevo|Impulsar\s+nuevamente|Volver\
 export async function runModelBoost(taskConfig = {}) {
   const excluded = await readExcludedDesigns();
   const allDesigns = await readDesigns();
+  const totals = taskConfig.ownUserId ? await boostTotals(taskConfig.ownUserId) : {};
   const designs = selectBoostCandidates(
     allDesigns,
     taskConfig.ownUserId,
-    taskConfig.favoriteOnly !== false
+    taskConfig.favoriteOnly !== false, totals
   );
   if (!designs.length) return skipped('No hay modelos descargados aptos para impulsar.');
 
@@ -53,7 +54,7 @@ export async function runModelBoost(taskConfig = {}) {
   const trace = {};
   const api = await tryApiBoost(candidates, taskConfig.ownUserId, { trace, excluded, signal: taskConfig.signal,
     canUse: async design => !excludedApiDesign({ id: design.modelGroupId, url: design.url }, await readExcludedDesigns()),
-    markBoosted: markDesignBoosted, verify: verifyBoostLottery,
+    markBoosted: id => markDesignBoosted(id, {accountId:taskConfig.ownUserId}), verify: verifyBoostLottery,
     raffle: async () => {
       const lottery = await runApiLottery(5, { userId: taskConfig.ownUserId, signal: taskConfig.signal });
       if (lottery) return lottery;
@@ -209,7 +210,7 @@ export async function runModelBoost(taskConfig = {}) {
       const boost = await postJson(page, BOOST_URL, { modelId: modelGroupId }, authenticationHeaders);
       ensureAccepted(boost, 'BOOST_REJECTED', 'Creality Cloud rechazó el boleto boost.');
       consumed = true;
-      const updatedDesign = await markDesignBoosted(design.id);
+      const updatedDesign = await markDesignBoosted(design.id, {accountId:taskConfig.ownUserId});
 
       const comment = await postJson(page, COMMENT_URL, {
         item: {
@@ -244,7 +245,7 @@ export async function runModelBoost(taskConfig = {}) {
           success: false,
           message: 'Boost aplicado, pero no se pudo confirmar la lotería.',
           details: {
-            boostConsumed: true,
+            boostConsumed: true, selectionReason: design.selectionReason,
             boosted,
             acted: boosted,
             ticketsAvailable,
@@ -263,7 +264,7 @@ export async function runModelBoost(taskConfig = {}) {
         success: true,
         message: `Boost aplicado a ${design.title}. Lotería ejecutada.`,
         details: {
-          boostConsumed: true,
+          boostConsumed: true, selectionReason: design.selectionReason,
           boosted,
           acted: boosted,
           ticketsAvailable,
@@ -324,10 +325,11 @@ export async function checkModelBoostAvailability(taskConfig = {}) {
   if (api.ok && count !== null && count !== undefined && Number.isInteger(Number(count)) && Number(count) >= 0) {
     return { ticketsAvailable: Number(count), checkedAt: new Date().toISOString(), channel: 'api' };
   }
+  const totals = taskConfig.ownUserId ? await boostTotals(taskConfig.ownUserId) : {};
   const designs = selectBoostCandidates(
     await readDesigns(),
     taskConfig.ownUserId,
-    taskConfig.favoriteOnly !== false
+    taskConfig.favoriteOnly !== false, totals
   );
   if (!designs.length) {
     return { ticketsAvailable: 0, checkedAt: new Date().toISOString(), reason: 'no_designs' };
@@ -372,20 +374,34 @@ async function readBoostAvailability(page, authenticationHeaders) {
   };
 }
 
-export function selectBoostCandidates(designs = [], ownUserId = '', favoriteOnly = true) {
-  return designs
-    .filter((design) => design?.indexedOnly !== true
-      && (favoriteOnly === false || (design?.favoriteActive === true
-        && design.favoriteAvailability !== 'unavailable'))
-      && design.url
-      && !isOwnModel(design, ownUserId))
-    .sort((left, right) => {
-      const downloadedDifference = Number(left.indexedOnly === true) - Number(right.indexedOnly === true);
-      if (downloadedDifference) return downloadedDifference;
-      const countDifference = (Number(left.boostCount) || 0) - (Number(right.boostCount) || 0);
-      if (countDifference) return countDifference;
-      return Date.parse(left.downloadedAt || 0) - Date.parse(right.downloadedAt || 0);
-    });
+export function selectBoostCandidates(designs = [], ownUserId = '', favoriteOnly = true, totals = {}) {
+  const groups = new Map();
+  for (const design of designs) {
+    if (design?.indexedOnly || !design?.url || isOwnModel(design, ownUserId)
+      || (favoriteOnly && (!design.favoriteActive || design.favoriteAvailability === 'unavailable'))) continue;
+    const id = String(design.ownerUserId || design.favoriteProfileId || '');
+    const key = id || 'unknown';
+    const group = groups.get(key) || { rows: [], count: totals[id]?.count || 0, last: totals[id]?.last || '', priority: false };
+    if (!totals[id]) {
+      group.count += Number(design.boostCount) || 0;
+      if (design.boostLastAt > group.last) group.last = design.boostLastAt;
+    }
+    group.priority ||= Boolean(design.localPriority);
+    group.rows.push(design);
+    groups.set(key, group);
+  }
+  const authors = [...groups.values()].sort((a,b) => a.count-b.count || Number(b.priority)-Number(a.priority) || a.last.localeCompare(b.last));
+  for (const group of authors) group.rows.sort((a,b) => (Number(a.boostCount)||0)-(Number(b.boostCount)||0)
+    || (Date.parse(a.boostLastAt)||0)-(Date.parse(b.boostLastAt)||0) || Date.parse(a.downloadedAt)-Date.parse(b.downloadedAt));
+  const output = [];
+  for (let i=0; authors.some(group => group.rows.length > i); i++) {
+    for (const group of authors) {
+      const row = group.rows[i];
+      if (!row) continue;
+      output.push({ ...row, selectionReason: 'Turno de autor · ' + group.count + ' impulsos previos' + (group.priority ? ' · prioridad local' : '') });
+    }
+  }
+  return output;
 }
 
 export function boostConsumedToday(runs = [], timezone = 'Europe/Madrid', now = new Date()) {

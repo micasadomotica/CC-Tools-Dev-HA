@@ -3,6 +3,33 @@ import crypto from 'node:crypto';
 import { isSecurityChallengeResponse, securityChallengeProvider } from './crealityDiagnostics.js';
 
 const ORIGINS = new Set(['https://api.crealitycloud.com', 'https://id.creality.com']);
+// Explicit web POST operations used by FlowSlicer, Make and individual follows.
+const webPrintPaths = new Set([
+  '/api/cxy/account/v2/getAliyunInfo',
+  '/api/cxy/comment/modelFeedList',
+  '/api/cxy/comment/postComment',
+  '/api/cxy/v2/common/getOssInfo',
+  '/api/cxy/v2/gcodev2/detail',
+  '/api/cxy/v2/slice/profile/official/printer/defaultConfig',
+  '/api/cxy/v2/task/taskResponse',
+  '/api/cxy/v2/user/getOtherInfo',
+  '/api/cxy/v3/model/3mfDetail',
+  '/api/cxy/v3/model/3mfDownload',
+  '/api/cxy/v3/model/flowSlicerConfig',
+  '/api/cxy/v3/model/generalSlice',
+  '/api/cxy/v3/model/generalSliceDetail',
+  '/api/cxy/v3/model/listSharePage',
+  '/api/cxy/v3/model/listTrend',
+  '/api/cxy/v3/model/modelGroupDetail',
+  '/api/cxy/v3/print/record/detail',
+  '/api/cxy/v3/user/getInfo',
+  '/api/rest/print/cluster/ctl/createConvenientPrint',
+  '/api/rest/print/cluster/ctl/queryPrintTask',
+  '/api/rest/print/cluster/devices/getDeviceDetail',
+  '/api/rest/print/cluster/devices/getDevices',
+  '/api/rest/print/cluster/devices/getLimitDeviceList',
+  '/api/user/follow'
+]);
 const webPaths = new Set([
   '/api/cxy/v2/task/getLastCheckin', '/api/cxy/v2/task/checkinV2', '/api/cxy/v2/task/checkinV2History',
   '/api/rest/lottery/annualGala/info', '/api/rest/lottery/annualGala/awards',
@@ -24,10 +51,11 @@ const MESSAGES = {
 
 // One request only. Callers must reconcile an uncertain mutation before retrying it.
 export async function requestCrealityJson(url, { method = 'POST', headers = {}, body, signal,
-  timeoutMs = 15000, fetcher = globalThis.fetch } = {}) {
+  web = false, timeoutMs = 15000, fetcher = globalThis.fetch } = {}) {
   let endpoint;
   try { endpoint = new URL(url); } catch { return { ok: false, reason: 'INVALID_ENDPOINT' }; }
-  const webAllowed = endpoint.origin === 'https://www.crealitycloud.com' && webPaths.has(endpoint.pathname);
+  const webAllowed = endpoint.origin === 'https://www.crealitycloud.com' && (webPaths.has(endpoint.pathname)
+    || (web && method === 'POST' && webPrintPaths.has(endpoint.pathname)));
   const shareDraw = endpoint.origin === 'https://share.crealitycloud.com' &&
     method === 'GET' && endpoint.pathname === '/api/rest/lottery/tLottery/lottery';
   if ((!ORIGINS.has(endpoint.origin) && !webAllowed && !shareDraw) || endpoint.username || endpoint.password || !endpoint.pathname.startsWith('/api/')) {

@@ -8,7 +8,7 @@ import { securitySessionPaused } from './apiSessionBridge.js';
 // fall back; mutation callers must persist an intent and never retry uncertainty.
 export async function apiRead(path, body, { method = 'POST', signal, expectedUserId, post = apiPost,
   get = apiGet, loadConfig = readConfig, sessionUser = apiSessionUserId,
-  challengeState = browserChallengeState, annualGala = false, shineDraw = false, timeoutMs } = {}) {
+  challengeState = browserChallengeState, web = false, annualGala = false, shineDraw = false, timeoutMs } = {}) {
   signal?.throwIfAborted();
   const userId = sessionUser();
   if (!userId) return { ok: false, reason: 'NO_SESSION' };
@@ -22,7 +22,7 @@ export async function apiRead(path, body, { method = 'POST', signal, expectedUse
     throw apiResultError({ reason: 'SECURITY_CHALLENGE' });
   }
   const request = method === 'GET' ? get : post;
-  const result = await request(path, body, { signal, ...(annualGala && { annualGala }), ...(shineDraw && { shineDraw }), ...(timeoutMs && { timeoutMs }) });
+  const result = await request(path, body, { signal, ...(web && {web}), ...(annualGala && { annualGala }), ...(shineDraw && { shineDraw }), ...(timeoutMs && { timeoutMs }) });
   if (['SECURITY_CHALLENGE', 'RATE_LIMITED', 'REQUEST_ABORTED', 'SESSION_CHANGED'].includes(result.reason)) {
     throw apiResultError(result);
   }

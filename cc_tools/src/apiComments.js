@@ -1,3 +1,5 @@
+import { readApiPointsSummary } from './pointsCounter.js';
+import { summarizeApiResponse } from './apiDiagnostics.js';
 import { apiReadPost } from './apiRead.js';
 import { apiAccountMatches, apiExecution, apiProgress, apiRewardAfter, excludedApiDesign, matchesDesign, criticalApiError } from './apiDesignCommon.js';
 import { pendingDesignIntent, reserveDesignIntent, completeDesignIntent, pendingDesignResult } from './apiDesignIntents.js';
@@ -101,7 +103,7 @@ export async function reconcileCommentIntent(designs, userId, {
 }
 
 export async function tryApiComment(candidates, entry, kind, ownUserId, {
-  excluded = [], canUse = async () => true, markCommented, findExisting, imageDirectory,
+  excluded = [], canUse = async () => true, markCommented, findExisting, imageDirectory, timezone,
   post = apiReadPost, signal, pending = pendingDesignIntent, reserve = reserveDesignIntent,
   complete = completeDesignIntent, reward = apiRewardAfter, uploadImage = uploadCommentImage
 } = {}) {
@@ -153,6 +155,20 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
     }
     signal?.throwIfAborted();
     if (!await canUse(design)) continue;
+    const movements = async () => {
+      if (!timezone) return null;
+      try {
+        const deadline = AbortSignal.timeout(8000);
+        const limit = signal ? AbortSignal.any([signal, deadline]) : deadline;
+        const summary = await readApiPointsSummary({timezone,signal:limit},
+          (endpoint,body) => post(endpoint,body,{signal:limit,expectedUserId:ownUserId}));
+        if (!summary?.transactions) return null;
+        return {day:summary.date, count:summary.transactions.filter(item => item.date === summary.date &&
+          item.amount > 0 && item.type === 'Comentarios').length};
+      } catch (error) { if (criticalApiError(error) && error.code !== 'REQUEST_ABORTED') throw error; return null; }
+    };
+    const prior = await movements();
+    signal?.throwIfAborted();
     const intent = await reserve(ownUserId, lane, model.id, undefined, { id: design.id, channel: 'api' });
     if (!intent) return pendingDesignResult(lane);
     let published = false;
@@ -163,6 +179,10 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
       }
       const sent = await request('/api/cxy/comment/postComment', { item: { targetId: model.id, content: entry.text, atUserIds: [], type: 1, pictures, parentId: '', replyId: '' } });
       if (!sent.ok && ['API_ERROR', 'NO_SESSION', 'ACCOUNT_UNVERIFIED', 'LOGIN_REQUIRED'].includes(sent.reason)) {
+        const api = summarizeApiResponse(sent, '/api/cxy/comment/postComment');
+        details.incident = { code:'COMMENT_API_REJECTED', category:'action', systemic:false,
+          message: 'Creality rechazó la publicación.', technical: { ...api,
+            serverMessage: api.serverMessage.replaceAll(entry.text || '\\u0000','[redactado]') } };
         await markCommented(design.id, { kind, actionState: 'rejected' });
         await complete(intent);
         return result(false, 'La API rechazó el comentario. No se ha repetido mediante Chromium.');
@@ -176,6 +196,15 @@ export async function tryApiComment(candidates, entry, kind, ownUserId, {
       await complete(intent);
       const verification = await reward(title, before, { post: request, signal });
       details.rewardVerification = verification;
+      if (verification.status !== 'credited') {
+        const after = verification.after;
+        const current = await movements();
+        const complete = Boolean(current && prior && current.day === prior.day && current.count >= prior.count);
+        const added = complete ? current.count-prior.count : null;
+        details.incident = {code:'COMMENT_REWARD_UNVERIFIED', category:'reward', systemic:false,
+          message: complete ? (added ? 'Hay movimientos de comentarios sin atribución confirmada.' : 'No se observan movimientos nuevos de comentarios.') : 'Comprobación de puntos incompleta. La publicación está confirmada.',
+          technical: {before:before.done, after:after?.done ?? null, dailyHistoryAvailable:complete,newCommentMovements:added} };
+      }
       details.commented[0].rewardVerification = verification;
       if (verification.status === 'credited') {
         details.acted = details.commented;

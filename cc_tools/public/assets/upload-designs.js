@@ -8,7 +8,7 @@ const date = value => value ? new Date(value).toLocaleString('es-ES', {
   ...(library?.timezone ? { timeZone: library.timezone } : {})
 }) : '-';
 async function api(route = '', method = 'GET', body) {
-  const response = await fetch('/api/upload-designs' + route, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const response = await fetch('api/upload-designs' + route, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const result = await response.json();
   if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo acceder a la biblioteca.');
   return result;
@@ -88,7 +88,7 @@ function render() {
   $('uploads-list').innerHTML = items.length ? items.map(item => {
     const status = item.delivery?.status;
     const label = status === 'submitted' ? `Entregado${deliveryDateMarkup(item.delivery)}` : ['submitting','uncertain'].includes(status) ? 'Pendiente de comprobar' : item.valid ? 'Disponible' : 'Revisar';
-    return `<article class="upload-model">${check(item,'manual')}${item.coverFile ? `<img class="upload-cover" loading="lazy" src="/api/upload-designs/cover/${item.id}?v=${encodeURIComponent(library.scannedAt)}" alt="Portada de ${escape(item.name)}">` : '<div class="upload-cover upload-cover-empty">Sin portada</div>'}<div class="upload-model-body"><div class="upload-model-heading"><strong>${escape(item.name)}</strong><span class="upload-status ${item.available ? 'is-valid' : 'is-invalid'}">${label}</span></div><small class="muted">${escape(item.folder)}</small>${item.errors.map(error=>`<p class="upload-error">${escape(error)}</p>`).join('')}${item.tags ? `<details><summary>Ver información del diseño</summary><p class="upload-category">Categoría: ${escape(item.category?.category)} / ${escape(item.category?.subcategory)} <small class="muted">(${item.categoryOverride ? 'info.txt' : 'predeterminada'})</small></p><p class="upload-project">Subir a Proyectos: ${projectLabel(item)}</p>${projectDelivery(item.delivery?.project)}<p class="upload-tags">${item.tags.map(escape).join(' · ')}</p><p class="upload-description">${escape(item.description)}</p>${(item.warnings||[]).map(w=>`<p class="muted">${escape(w)}</p>`).join('')}</details>`:''}${['submitting','uncertain'].includes(status) ? '<p>Comprueba el Banco de trabajo de Creality antes de volver a enviar este diseño.</p>' : ''}</div></article>`;
+    return `<article class="upload-model">${check(item,'manual')}${item.coverFile ? `<img class="upload-cover" loading="lazy" src="api/upload-designs/cover/${item.id}?v=${encodeURIComponent(library.scannedAt)}" alt="Portada de ${escape(item.name)}">` : '<div class="upload-cover upload-cover-empty">Sin portada</div>'}<div class="upload-model-body"><div class="upload-model-heading"><strong>${escape(item.name)}</strong><span class="upload-status ${item.available ? 'is-valid' : 'is-invalid'}">${label}</span></div><small class="muted">${escape(item.folder)}</small>${item.errors.map(error=>`<p class="upload-error">${escape(error)}</p>`).join('')}${item.tags ? `<details><summary>Ver información del diseño</summary><p class="upload-category">Categoría: ${escape(item.category?.category)} / ${escape(item.category?.subcategory)} <small class="muted">(${item.categoryOverride ? 'info.txt' : 'predeterminada'})</small></p><p class="upload-project">Subir a Proyectos: ${projectLabel(item)}</p>${projectDelivery(item.delivery?.project)}<p class="upload-tags">${item.tags.map(escape).join(' · ')}</p><p class="upload-description">${escape(item.description)}</p>${(item.warnings||[]).map(w=>`<p class="muted">${escape(w)}</p>`).join('')}</details>`:''}${['submitting','uncertain'].includes(status) ? '<p>Comprueba el Banco de trabajo de Creality antes de volver a enviar este diseño.</p>' : ''}</div></article>`;
   }).join('') : '<div class="upload-empty">No hay diseños en la biblioteca. Pulsa el botón de carpeta para añadir un diseño.</div>';
   $('uploads-plan-list').innerHTML = items.filter(item=>item.available).map(item=>`<label class="upload-plan-option">${check(item,'schedule')}<span>${escape(item.name)}</span></label>`).join('') || '<p class="muted">No hay nuevos diseños disponibles.</p>';
   controls();
@@ -209,7 +209,7 @@ $('uploads-files').addEventListener('change',()=>work(async()=>{
   try {
     message('Copiando archivos a la carpeta media de Home Assistant…');token=(await api('/imports','POST')).token;
     for(const [kind,file] of uploads){
-      const response=await fetch('/api/upload-designs/imports/'+token+'/'+kind,{method:'PUT',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)},body:file});
+      const response=await fetch('api/upload-designs/imports/'+token+'/'+kind,{method:'PUT',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)},body:file});
       const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'No se pudo copiar el archivo.');
     }
     accept(await api('/imports/'+token+'/finish','POST'));message('Diseño añadido y validado. Ya puedes seleccionarlo.');

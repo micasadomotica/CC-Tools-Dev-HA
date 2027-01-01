@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export CCTOOLS_INGRESS_PORT=8099
 set -euo pipefail
 
 OPTIONS_FILE="/data/options.json"

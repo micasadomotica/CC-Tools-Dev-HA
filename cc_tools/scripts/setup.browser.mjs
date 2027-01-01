@@ -78,7 +78,13 @@ test('el aviso de verificación abre la ventana existente sin iniciar login ni c
     if (process.env.CCTOOLS_QA_DIR) await page.screenshot({ path: path.join(process.env.CCTOOLS_QA_DIR, 'verification-banner.png') });
     const popup = page.waitForEvent('popup');
     await page.locator('#security-challenge-open').click();
-    await (await popup).waitForURL('**/novnc/test-viewer');
+    const viewer = await popup;
+    await viewer.waitForURL(url => url.origin === new URL(baseUrl).origin && url.pathname === '/novnc/test-viewer');
+    const params = new URL(viewer.url()).searchParams;
+    assert.equal(params.get('path'), 'novnc/websockify');
+    assert.equal(params.get('autoconnect'), '1');
+    assert.equal(params.get('reconnect'), '1');
+    assert.equal(params.get('resize'), 'remote');
     assert.equal(views, 1);
     assert.equal(logins, 0);
     assert.equal(cancels, 0);

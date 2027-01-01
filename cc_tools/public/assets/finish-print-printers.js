@@ -1,3 +1,4 @@
+import {resolvePrinter, syncPrinterProfile} from './printerIdentity.js';
 // Printer helpers shared by the "Programar impresiones" UI and its tests.
 //
 // cxy-gen2 detection: Creality Cloud only creates rateable print records
@@ -35,20 +36,9 @@ export function isCxyGen2Printer(printer = {}) {
 // values and "Buscar GCODE" keeps asking for the old model.
 export function refreshProfilesFromPrinters(profiles = [], printers = []) {
   return profiles.map((profile) => {
-    const byDeviceId = Boolean(profile.printerDeviceId);
-    const printer = printers.find((candidate) => byDeviceId
-      ? String(candidate.deviceId || '') === String(profile.printerDeviceId)
-      : candidate.name === profile.printerName);
-    if (!printer) return profile;
-    return {
-      ...profile,
-      printerName: (byDeviceId && printer.name) || profile.printerName,
-      printerDeviceName: printer.deviceName || profile.printerDeviceName || '',
-      printerTelemetryId: printer.telemetryId || profile.printerTelemetryId || '',
-      printerInterName: printer.printerInterName || profile.printerInterName || '',
-      printerModel: printer.model || profile.printerModel || '',
-      printerDeviceType: printer.deviceType ?? profile.printerDeviceType ?? null,
-      printerImageUrl: printer.imageUrl || profile.printerImageUrl || ''
-    };
+    const match = resolvePrinter(profile, printers);
+    if (!match) return profile;
+    const printer = printers.find(p => match.deviceId ? p.deviceId === match.deviceId : match.deviceName ? p.deviceName === match.deviceName : (p.name || p.printerName) === match.name);
+    return { ...syncPrinterProfile(profile, printers), printerModel: printer?.model || profile.printerModel || '' };
   });
 }

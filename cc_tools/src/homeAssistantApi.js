@@ -210,7 +210,7 @@ function buildPrinterStates(task, runs, timezone, printTaskAvailable) {
 }
 
 function homeAssistantEvent(run) {
-  if (!run?.id) return null;
+  if (!run?.id || run.status === 'cancelled') return null;
   const details = run.details || {};
   const goal = run.taskId === 'rewardSync' && details.commentGoal;
   const recovery = run.taskId === 'modelDownloads' && details.recovery;

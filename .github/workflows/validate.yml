@@ -62,6 +62,8 @@ jobs:
         run: npm test
       - name: Test G-code selectors and suspended rating controls
         run: npm run test:gcode:browser
+      - name: Test experimental FlowSlicer controls behind Ingress
+        run: npm run test:flow:browser
       - name: Test migration with the real Docker archive API
         run: node scripts/migrationDocker.integration.mjs
       - name: Test authenticated session confirmation in browser

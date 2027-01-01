@@ -1,3 +1,4 @@
+import { printCompletionDiagnostic } from './printLifecycle.js';
 import { finishPrintIntent } from './apiPrintIntents.js';
 import { verifyVirtualPrint } from './finishPrintExecution.js';
 import { applyRewardResult } from './dailyProgress.js';
@@ -162,7 +163,7 @@ export async function checkPendingFinishPrint() {
         file,
         printerProfileId: current.printerProfileId || '',
         printerName: current.printerName || '',
-        printRecord: result.printRecord,
+        printRecord: result.printRecord, incident: printCompletionDiagnostic(result.printRecord),
         rewardVerification: result.rewardVerification,
         removedFromAutomaticSelection: false
       }
@@ -266,14 +267,16 @@ async function finalizeFailedPrint(config, pending, result) {
   const state = result.printRecord?.stateLabel || `estado ${result.printRecord?.printState ?? 'desconocido'}`;
   config.tasks.finishPrint.pendingVerification = null;
   config.tasks.finishPrint.lastRunAt = finishedAt;
-  config.tasks.finishPrint.lastStatus = 'failed';
-  config.tasks.finishPrint.lastMessage = `La impresión ${file.name || 'G-code'} terminó en ${state.toLowerCase()}; se liberó el bloqueo.`;
+  const cancelled = Boolean(pending.manualStopAt && [1, 0].includes(result.printRecord?.printError)
+    && !result.printRecord?.printErrorDetail && result.printRecord?.printState === 4);
+  config.tasks.finishPrint.lastStatus = cancelled ? 'cancelled' : 'failed';
+  config.tasks.finishPrint.lastMessage = cancelled ? 'Parada manual confirmada.' : `Impresión ${file.name || 'G-code'} · ${state}.`;
   await writeConfig(config);
   await settleFinishedIntent(config, pending, result.printRecord);
   await appendRun({
     taskId: 'finishPrint',
     source: pending.source || 'schedule',
-    status: 'failed',
+    status: cancelled ? 'cancelled' : 'failed',
     message: config.tasks.finishPrint.lastMessage,
     finishedAt,
     details: {
@@ -281,7 +284,7 @@ async function finalizeFailedPrint(config, pending, result) {
       printerProfileId: pending.printerProfileId || '',
       printerName: pending.printerName || '',
       printId: pending.printId || '',
-      printRecord: result.printRecord,
+      printRecord: result.printRecord, incident: printCompletionDiagnostic(result.printRecord), rewardVerification: result.rewardVerification, execution: result.execution,
       pendingDiagnostics: buildPendingDiagnostics(pending)
     }
   });
@@ -346,7 +349,7 @@ async function finalizeCompletedWithoutVerifiedReward(config, pending, result) {
       file,
       printerProfileId: pending.printerProfileId || '',
       printerName: pending.printerName || '',
-      printRecord: result.printRecord,
+      printRecord: result.printRecord, incident: printCompletionDiagnostic(result.printRecord),
       rewardVerification,
       verificationAttempts: Math.max(0, Number(pending.verificationAttempts) || 0)
     }
