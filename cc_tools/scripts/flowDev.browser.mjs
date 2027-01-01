@@ -23,7 +23,8 @@ test('Ingress en móvil conserva el prefijo, el consentimiento y la reserva de F
   config.setup.assistantCompleted=true;
   config.crealityProfile={userId:'100',name:'Prueba'};
   const prefix='/api/hassio_ingress/test-AA_23/';
-  let settings = {enabled:false, scheduled:false, windowStart:'09:00', windowEnd:'18:00', interval:120, dailyLimit:1,rating:0};
+  const {flowSettings} = await import('../src/flowService.js');
+  let settings = flowSettings(config);
   let pending=null, sends=0;
   const errors=[];
   page.on('pageerror', e=>errors.push(e.message));
@@ -66,7 +67,12 @@ test('Ingress en móvil conserva el prefijo, el consentimiento y la reserva de F
   assert.equal(ws.searchParams.get('path'),prefix.slice(1)+'novnc/websockify');
   await page.locator('#open-finish-print-config').click();
   await page.locator('#flow-dev summary').click();
-  await page.locator('#flow-enabled').check();
+  await page.locator('#flow-devices').waitFor();
+  assert.equal(await page.locator('#flow-enabled').isChecked(),true);
+  assert.equal(await page.locator('#flow-scheduled').isChecked(),false);
+  assert.equal(await page.locator('#flow-rating').inputValue(),'0');
+  assert.equal(await page.locator('#flow-load').isVisible(),false);
+  assert.equal(sends,0);
   await page.locator('#flow-devices').click();
   await page.locator('#flow-device').selectOption('dn-1');
   await page.locator('#flow-save').click();

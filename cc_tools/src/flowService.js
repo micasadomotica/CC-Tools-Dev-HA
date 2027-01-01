@@ -19,9 +19,9 @@ import { flowSliceRetry } from './flowSliceRetry.js';
 
 const fail = (code, message) => { throw flowError(code, message); };
 const account = config => String(config.crealityProfile?.userId || '');
-const defaults = { enabled:false, scheduled:false, deviceName:'', windowStart:'09:00', windowEnd:'18:00',
+const defaults = { enabled:true, scheduled:false, deviceName:'', windowStart:'09:00', windowEnd:'18:00',
   dailyLimit:1, interval:120, rating:0, general:false };
-export const flowSettings = config => config.flow?.accountId && config.flow.accountId === account(config)
+export const flowSettings = config => config.flow?.accountId === account(config)
   ? { ...defaults, ...config.flow } : { ...defaults };
 
 function localClock(date, timezone) {
@@ -43,7 +43,7 @@ export function makeDue(config, now = new Date()) {
 
 export function changeFlowSettings(config, input) {
   const current = flowSettings(config);
-  if (input.enabled === false) return {...current, enabled:false, scheduled:false, rating:0, revision:(current.revision||0)+1};
+  if (input.enabled === false) return {...current, accountId:account(config), enabled:false, scheduled:false, general:false, rating:0, revision:(current.revision||0)+1};
   if (!/^\d+$/.test(account(config)) || config.migrationReview?.required) fail('LOGIN_REQUIRED','Comprueba tu cuenta antes de activar FlowSlicer.');
   const validTime = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   if (input.enabled !== true || input.consent !== true || !input.deviceName || typeof input.deviceName !== 'string'
@@ -258,6 +258,7 @@ export async function flowAction(input, exclusive) {
     return {printers:parsePrinterResponse({code:0,result:response.result}).filter(p => p.deviceName)};
   }
   if (!settings.enabled) fail('FLOW_OFF','Activa primero FlowSlicer.');
+  if (!settings.deviceName || !settings.revision) fail('FLOW_SETUP','Selecciona y guarda una impresora antes de continuar.');
   if (input.action === 'catalog') {
     const post = await connection(config,signal);
     return readFavoritePrintCatalog(settings.deviceName,{config,post,page:input.page,sort:input.sort,

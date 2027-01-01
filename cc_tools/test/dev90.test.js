@@ -26,13 +26,21 @@ const {rememberApiSession,clearApiSession}=await import('../src/apiSession.js');
 const account={userId:'123'};
 const plan={enabled:true,scheduled:true,deviceName:'dn',consent:true,dailyLimit:1,rating:0,interval:90,windowStart:'09:00',windowEnd:'18:00'};
 
-test('la actualización no reactiva 3MF ni la valoración y conserva las rotaciones G-code',async()=>{
+test('la actualización activa FlowSlicer manual sin heredar la impresora, las valoraciones ni la programación G-code',async()=>{
   const config=await storage.readConfig();
   config.crealityProfile=account;
   config.tasks.finishPrint.printerProfiles=[{id:'p',printerDeviceName:'dn',printerName:'Taller',cloudFiles:['pieza.gcode'],printMode:'ordered',windowStart:'11:00',windowEnd:'15:00'}];
   await storage.writeConfig(config);
   const loaded=await storage.readConfig();
-  assert.equal(flowSettings(loaded).enabled,false);
+  assert.equal(flowSettings(loaded).enabled,true);
+  assert.equal(flowSettings(loaded).deviceName,'');
+  assert.equal(flowSettings(loaded).scheduled,false);
+  assert.equal(flowSettings(loaded).general,false);
+  for (const action of ['catalog','print']) {
+    await assert.rejects(flowAction({action,confirm:true,row:{},deviceName:''},()=>assert.fail('envío prematuro')), {code:'FLOW_SETUP'});
+  }
+  const disabled = changeFlowSettings(loaded,{enabled:false});
+  assert.equal(flowSettings({...loaded,flow:disabled}).enabled,false);
   assert.equal(flowSettings(loaded).rating,0);
   assert.equal(makeDue(loaded),false);
   assert.throws(()=>changeFlowSettings(loaded,{...plan,consent:false}));
@@ -42,7 +50,11 @@ test('la actualización no reactiva 3MF ni la valoración y conserva las rotacio
   loaded.flow=changeFlowSettings(loaded,plan);
   await storage.writeConfig(loaded);
   assert.deepEqual((await storage.readConfig()).tasks.finishPrint,saved);
-  assert.equal(flowSettings({...loaded,crealityProfile:{userId:'456'}}).enabled,false);
+  const other = flowSettings({...loaded,crealityProfile:{userId:'456'}});
+  assert.equal(other.enabled,true);
+  assert.equal(other.scheduled,false);
+  assert.equal(other.deviceName,'');
+  assert.equal(other.rating,0);
 });
 
 test('Make aplica horario, cupo diario, cambio de día, pausas, intervalos y reintentos',()=>{

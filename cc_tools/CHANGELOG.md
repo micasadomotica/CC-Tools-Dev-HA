@@ -8,7 +8,7 @@
 - **Comentarios y puntos.** Dev registra los rechazos sin incluir el texto del comentario. Si falta la recompensa, consulta los movimientos. El contador incorpora «Modelos cualificados».
 - **Acceso.** Puedes abrir CC Tools Dev desde el panel de Home Assistant con Ingress, incluido noVNC. El acceso directo sigue disponible en el puerto 8088 por defecto. Chromium admite respuestas lentas al comprobar la sesión.
 - **Interfaz.** La tabla de diseños ocupa menos espacio. En Ajustes puedes elegir español, inglés o el idioma del navegador. Parte de la ayuda y algunos mensajes dinámicos siguen en español.
-- **FlowSlicer y Make.** La impresión experimental desde perfiles de Creality está desactivada por defecto. La programación y la valoración son opcionales. Se conservan las programaciones G-code y los datos de las versiones anteriores.
+- **FlowSlicer y Make.** FlowSlicer se activa en modo manual. Antes del primer envío debes seleccionar y guardar una impresora compatible. La programación Make, el catálogo público y la valoración automática quedan desactivados por defecto. Se conservan las programaciones G-code y los datos de las versiones anteriores.
 
 Adaptado de [CC Tools de TitoTB, versiones 1.0.60 a 1.0.73](https://github.com/TitoTB/CC-Tools-HA/compare/v1.0.60...v1.0.73) sobre Dev 1.0.89. Dev conserva Hecho para brillar, sus avisos y MakeNow. Las prioridades se gestionan localmente, sin vincular cuentas de WordPress ni Patreon.
 

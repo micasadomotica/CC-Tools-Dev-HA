@@ -24,7 +24,7 @@ async function run(operation) {
 function controls() {
   $('options').hidden = !$('enabled').checked;
   $('plan').hidden = !$('scheduled').checked;
-  $('catalog').hidden = !settings?.enabled || !$('enabled').checked || pending;
+  $('catalog').hidden = !settings?.enabled || !settings.deviceName || !$('enabled').checked || pending;
   $('save').textContent = $('enabled').checked ? 'Guardar FlowSlicer' : 'Desactivar FlowSlicer';
   $('save').hidden = !settings?.enabled && !$('enabled').checked;
 }
@@ -39,7 +39,7 @@ function render(result) {
   if (settings.deviceName) $('device').add(new Option(settings.printerName + ' · ' + settings.deviceName, settings.deviceName,true,true));
   $('list').replaceChildren();
   $('pager').hidden = true;
-  $('badge').textContent = pending ? 'En seguimiento' : settings.scheduled ? 'Make programado' : settings.enabled ? 'Manual' : 'Desactivado';
+  $('badge').textContent = pending ? 'En seguimiento' : settings.scheduled ? 'Make programado' : !settings.enabled ? 'Desactivado' : settings.deviceName ? 'Manual' : 'Selecciona una impresora';
   $('pending').hidden = !pending;
   $('pending').textContent = pending ? result.pending.title + ' · ' + local(result.pending.startedAt) + ' · ' +
     (result.pending.accepted ? 'Envío aceptado. Seguimiento automático activo.' : 'Envío incierto. Revisa el Banco de trabajo. Se mantiene la reserva para impedir duplicados.') : '';

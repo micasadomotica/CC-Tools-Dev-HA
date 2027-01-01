@@ -14,7 +14,7 @@ CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una ed
 - **Comentarios y puntos.** Dev registra los rechazos sin incluir el texto del comentario. Si falta la recompensa, consulta los movimientos. El contador incorpora «Modelos cualificados».
 - **Acceso.** Puedes abrir CC Tools Dev desde el panel de Home Assistant con Ingress, incluido noVNC. El acceso directo sigue disponible en el puerto 8088 por defecto. Chromium admite respuestas lentas al comprobar la sesión.
 - **Interfaz.** La tabla de diseños ocupa menos espacio. En Ajustes puedes elegir español, inglés o el idioma del navegador. Parte de la ayuda y algunos mensajes dinámicos siguen en español.
-- **FlowSlicer y Make.** La impresión experimental desde perfiles de Creality está desactivada por defecto. La programación y la valoración son opcionales. Se conservan las programaciones G-code y los datos de las versiones anteriores.
+- **FlowSlicer y Make.** FlowSlicer se activa en modo manual. Antes del primer envío debes seleccionar y guardar una impresora compatible. La programación Make, el catálogo público y la valoración automática quedan desactivados por defecto. Se conservan las programaciones G-code y los datos de las versiones anteriores.
 
 ### Novedades de 1.0.89
 
@@ -262,7 +262,7 @@ En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre, el modelo 
 
 ### FlowSlicer y Make · Experimental
 
-En **Configuración de impresiones > FlowSlicer y Make**, activa FlowSlicer, actualiza el inventario y elige una **Ender-3 V3 (F001)**. Comprueba que tiene boquilla de **0,4 mm** y filamento compatible con el perfil **Hyper PLA**. Guarda los ajustes y revisa la confirmación.
+En **Configuración de impresiones > FlowSlicer y Make**, actualiza el inventario y elige una **Ender-3 V3 (F001)**. Comprueba que tiene boquilla de **0,4 mm** y filamento compatible con el perfil **Hyper PLA**. Guarda los ajustes y revisa la confirmación.
 
 - **Envío manual.** Pulsa **Buscar perfiles de favoritos**, revisa el modelo y la bandeja y confirma el envío. El laminado se realiza en Creality Cloud en modo normal.
 - **Programación Make.** Si activas esta opción, la máquina podrá arrancar sin confirmación por envío. Define el horario, el intervalo y el límite diario. Make rota los autores y elige trabajos de más de 15 y menos de 90 minutos. Comprueba la duración también después del laminado. Solo usa el catálogo público si lo autorizas y se agotan los favoritos.
