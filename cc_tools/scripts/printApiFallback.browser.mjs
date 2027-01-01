@@ -21,7 +21,7 @@ test('Chromium de respaldo valida y reserva antes de enviar G-code, sin duplicar
    return route.fulfill({contentType:'application/json',body:JSON.stringify({code:0,result})});
   });
   const source=(await fs.readFile(new URL('../src/finishPrintExecution.js',import.meta.url),'utf8')).replace(/^import[\s\S]*?;\r?$/gm,'').replace(/^export /gm,'');
-  const h=vm.createContext({Date,console,parsePrinterResponse,LIMIT_DEVICE_LIST_PATH,WORKBENCH_URL,printSubmissionError,
+  const h=vm.createContext({Date,console,listFlowPrintIntents:async()=>[],parsePrinterResponse,LIMIT_DEVICE_LIST_PATH,WORKBENCH_URL,printSubmissionError,
    readConfig:async()=>({crealityProfile:{userId:'1'}}),startApiPrint:async()=>null,verifyApiPrint:async()=>null,
    withPrintSubmission:(user,device,callback)=>withPrintSubmission(user,device,callback,dir),
    withAutomationBrowser:async(_,callback)=>callback({pages:()=>[page]}),observeCrealityPage:()=>({stop(){}}),

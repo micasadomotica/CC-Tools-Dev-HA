@@ -101,7 +101,7 @@ test('stopScheduler clears its timer and prevents a run already waiting in tick 
   const events = [];
   const source = fs.readFileSync(new URL('../src/scheduler.js', import.meta.url), 'utf8')
     .replace(/^import[\s\S]*?;\r?$/gm, '').replace(/^export /gm, '');
-  const context = vm.createContext({ console, clearInterval: value => events.push(value) });
+  const context = vm.createContext({ console, cancelFlowPreparations: () => {}, clearInterval: value => events.push(value) });
   vm.runInContext(source, context);
   vm.runInContext('timer = "scheduler-timer"', context);
   await context.stopScheduler();

@@ -250,7 +250,9 @@ export function controlPrinter({ printerName, action, knownPrinters = [] }) {
     const api = await tryApiPrinterControl({ userId, printerName: normalizedName, action }, { validate: validateControlResponse, stateLabel: printerStateLabel });
     if (api) return api;
   return withPrinterSession(async ({ page, headers, printers }) => {
-    const printer = printers.find((item) => item.name === normalizedName);
+    const matches = printers.filter(item => item.name === normalizedName);
+    if (matches.length > 1) throw statusError('FINISH_PRINT_AMBIGUOUS','Hay varias impresoras con el mismo nombre.');
+    const printer = matches[0];
     if (!printer?.telemetryId) {
       throw statusError('FINISH_PRINT_PRINTER_NOT_FOUND', 'No se pudo identificar la impresora en Creality Cloud.');
     }

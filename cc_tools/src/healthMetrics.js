@@ -19,7 +19,7 @@ export function buildHealthMetrics(config, runs = [], now = new Date()) {
     return TRACKED_TASKS.has(run.taskId)
       && Number.isFinite(timestamp)
       && timestamp >= cutoff
-      && run.status !== 'skipped';
+      && !['skipped','cancelled'].includes(run.status);
   });
   const successes = relevant.filter(isSuccessfulRun).length;
   const failures = relevant.length - successes;
@@ -59,6 +59,7 @@ export function classifyLatestExecution(run, delayThresholdMs = 5 * 60 * 1000) {
     return { status: 'none', label: 'Sin datos', detail: '' };
   }
 
+  if (run.status === 'cancelled') return { status: 'cancelled', label: 'Cancelada manualmente', detail: run.finishedAt || '' };
   if (run.taskId === 'madeToShine' && run.status === 'pending') {
     return { status: 'pending', label: 'Pendiente de confirmación', detail: run.finishedAt || run.createdAt || '' };
   }

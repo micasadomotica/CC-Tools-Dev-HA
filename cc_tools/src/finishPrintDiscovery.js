@@ -74,7 +74,7 @@ async function printersFromResponses(response, groupsResponse) {
   ]);
 }
 
-export async function discoverGcodeFiles(printer = {}) {
+export async function discoverGcodeFiles(printer = {}, catalog = {}) {
   const requestedPrinter = String(printer.name || '').trim();
   if (!requestedPrinter) throw discoveryError('FINISH_PRINT_PRINTER_REQUIRED', 'Selecciona una impresora.');
 
@@ -94,7 +94,10 @@ export async function discoverGcodeFiles(printer = {}) {
       if (!check.ok || check.result?.printable == null || ![0, 1].includes(Number(check.result.printable))) { complete = false; break; }
       if (Number(check.result?.printable) === 1) compatible.push(file);
     }
-    if (complete) return compatible;
+    if (complete) {
+      if (!compatible.length) catalog.message = library.length ? 'Hay archivos en la biblioteca, pero ninguno es compatible con esta impresora.' : 'La biblioteca G-code está vacía.';
+      return compatible;
+    }
   }
 
   const printerInterName = String(printer.printerInterName || discoveredPrinter?.printerInterName || '').trim();

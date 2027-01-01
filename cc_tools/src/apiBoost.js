@@ -51,6 +51,7 @@ export async function tryApiBoost(candidates, ownUserId, { excluded = [], canUse
       const sent = await request('/api/cxy/v2/boost/boost', { modelId: model.id });
       if (!sent.ok) return pendingDesignResult('boost');
       details.boostConsumed = true;
+      details.selectionReason = design.selectionReason;
       const updated = await markBoosted(design.id);
       if (!updated) return pendingDesignResult('boost');
       details.acted = details.boosted = [{ ...updated, modelGroupId: model.id }];

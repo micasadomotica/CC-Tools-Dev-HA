@@ -2,7 +2,17 @@
 
 CC Tools Dev automatiza tareas de Creality Cloud desde Home Assistant. Es una edición independiente basada en [CC Tools de TitoTB](https://github.com/TitoTB/CC-Tools-HA) y en el trabajo de la comunidad de Aguacatec.
 
-**Versión 1.0.89**. Compatible con Creality Cloud Dev HA 1.0.8.
+**Versión 1.0.90**. Compatible con Creality Cloud Dev HA 1.0.8.
+
+### Novedades de 1.0.90
+
+- **Impresoras.** Las paradas aceptadas y los cierres manuales dejan de generar falsas alarmas en Home Assistant. Si el registro de Creality indica finalización y error 1 a la vez, Dev contrasta el estado con la telemetría del mismo trabajo. Mantiene los errores de hardware y comprueba los puntos por separado.
+- **Programaciones G-code.** Dev identifica la máquina aunque cambie su nombre. Si dos comparten nombre y faltan identificadores, pide volver a seleccionar la impresora. Los registros distinguen problemas de inventario y de catálogo.
+- **Favoritos.** La estrella marca la prioridad local de un autor. Los boosts se reparten por autor y sus contadores se conservan al limpiar diseños. Se mantienen el límite diario y «Solo favoritos». El seguimiento individual comprueba el resultado por API.
+- **Comentarios y puntos.** Dev registra los rechazos sin incluir el texto del comentario. Si falta la recompensa, consulta los movimientos. El contador incorpora «Modelos cualificados».
+- **Acceso.** Puedes abrir CC Tools Dev desde el panel de Home Assistant con Ingress, incluido noVNC. El acceso directo sigue disponible en el puerto 8088 por defecto. Chromium admite respuestas lentas al comprobar la sesión.
+- **Interfaz.** La tabla de diseños ocupa menos espacio. En Ajustes puedes elegir español, inglés o el idioma del navegador. Parte de la ayuda y algunos mensajes dinámicos siguen en español.
+- **FlowSlicer y Make.** La impresión experimental desde perfiles de Creality está desactivada por defecto. La programación y la valoración son opcionales. Se conservan las programaciones G-code y los datos de las versiones anteriores.
 
 ### Novedades de 1.0.89
 
@@ -237,7 +247,19 @@ Desde 1.0.73, antes de una impresión programada se comprueba si la impresora es
 
 El contador de **Finish a Print** utiliza la lectura final de recompensas para evitar duplicados por diferencias horarias. Las copias ya guardadas se eliminan en la siguiente lectura.
 
-En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre, el modelo y el estado. Esta versión solo permite imprimir archivos G-code, por API y con Chromium de respaldo antes del envío. Conserva cantidades, horarios, perfiles de impresora y seguimiento. Las impresoras ocupadas se aplazan y las desconectadas se bloquean. No se repite un envío incierto; se conserva su registro para revisarlo. Los datos anteriores de impresión 3MF quedan guardados y una impresión que ya estuviera pendiente no se libera por retirar ese formato.
+En **Mis impresoras**, **Actualizar impresoras** actualiza el nombre, el modelo y el estado. La impresión habitual usa archivos G-code por API, con Chromium de respaldo antes del envío. Conserva cantidades, horarios, perfiles de impresora y seguimiento. Las impresoras ocupadas se aplazan y las desconectadas se bloquean. No se repite un envío incierto; se conserva su registro para revisarlo. Los datos anteriores de impresión 3MF quedan guardados y una impresión que ya estuviera pendiente no se libera por retirar ese formato.
+
+### FlowSlicer y Make · Experimental
+
+En **Configuración de impresiones > FlowSlicer y Make**, activa FlowSlicer, actualiza el inventario y elige una **Ender-3 V3 (F001)**. Comprueba que tiene boquilla de **0,4 mm** y filamento compatible con el perfil **Hyper PLA**. Guarda los ajustes y revisa la confirmación.
+
+- **Envío manual.** Pulsa **Buscar perfiles de favoritos**, revisa el modelo y la bandeja y confirma el envío. El laminado se realiza en Creality Cloud en modo normal.
+- **Programación Make.** Si activas esta opción, la máquina podrá arrancar sin confirmación por envío. Define el horario, el intervalo y el límite diario. Make rota los autores y elige trabajos de más de 15 y menos de 90 minutos. Comprueba la duración también después del laminado. Solo usa el catálogo público si lo autorizas y se agotan los favoritos.
+- **Valoración.** Elige de una a cinco estrellas solo si quieres que se publique una valoración automática al verificar el fin del trabajo. Al cambiar los ajustes se anula la valoración pendiente de ese trabajo.
+- **Seguimiento.** Pulsa **Consultar estado** para ver la reserva. Si Creality aceptó el envío, Dev vuelve a consultar el trabajo tras reiniciar. Si falta el identificador de tarea, la reserva permanece bloqueada. Revisa el Banco de trabajo antes de intervenir. Desactivar FlowSlicer no detiene la máquina.
+- **Permisos de laminado.** Ante el código `400006` se espera una hora antes de volver a laminar. Si se repite, la espera sube a dos, cuatro y finalmente seis horas.
+
+**Comprueba que la cama esté libre antes de cada impresión.** La aplicación puede comprobar si la máquina está conectada y disponible, pero no detecta una pieza sobre la cama. Activa la programación solo si puedes supervisarla y retirar cada pieza. MakeNow y la subida de proyectos funcionan por separado.
 
 ## Valorar perfil impresión (Add Make)
 
@@ -300,7 +322,7 @@ La casilla **Cancelar subida 3MF a Proyectos**, desmarcada por defecto, tiene pr
 
 Dev importa el 3MF con **Importar archivo local** y lo guarda con **Save**. Si ya hay un proyecto con el mismo nombre y tamaño, no lo duplica. El resultado queda en el historial; si falla la subida a Proyectos, la entrega del Modelo 3D se conserva.
 
-La subida a Proyectos se conserva como función independiente de publicación. La impresión de archivos 3MF y la valoración Add Make están suspendidas en esta versión.
+La subida a Proyectos se conserva como función independiente de publicación. El antiguo módulo Add Make sigue suspendido. FlowSlicer tiene su propia opción de valoración.
 
 ### Publicación, recompensas y limpieza
 

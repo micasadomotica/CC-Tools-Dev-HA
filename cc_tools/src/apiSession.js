@@ -28,7 +28,7 @@ export function rememberApiSession(requestHeaders = {}, expectedUserId = '') {
 async function request(path, method, body, params, options = {}) {
   if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return { ok: false, reason: 'INVALID_ENDPOINT' };
   const webCheckin = ['/api/cxy/v2/task/getLastCheckin', '/api/cxy/v2/task/checkinV2', '/api/cxy/v2/task/checkinV2History'].includes(path);
-  const web = webCheckin || options.annualGala === true;
+  const web = options.web === true || webCheckin || options.annualGala === true;
   const draw = options.shineDraw === true && method === 'GET' && path === '/api/rest/lottery/tLottery/lottery';
   const origin = draw ? 'https://share.crealitycloud.com' : web ? 'https://www.crealitycloud.com' : 'https://api.crealitycloud.com';
   const url = new URL(path, origin);
@@ -41,6 +41,7 @@ async function request(path, method, body, params, options = {}) {
   }
   const result = await requestCrealityJson(url, { ...options, method, body,
     headers: draw ? { ...session, __cxy_platform_: '4', __cxy_app_id_: 'creality_model', __cxy_app_ch_: '7', __lottery_ch_: '1' }
+      : options.web ? { ...session, origin, __cxy_app_id_: 'cxy-gen2', __cxy_app_ver_: '7.4.0', __cxy_platform_: '2', __cxy_app_ch_: 'creality' }
       : web ? { ...session, origin } : method === 'GET' && url.pathname.startsWith('/api/rest/lottery/') ? { ...session, __cxy_platform_: '4', __lottery_ch_: '1' } : session });
   if (version !== revision) return { ok: false, reason: 'SESSION_CHANGED', uncertain: method !== 'GET' };
   if (result.reason === 'LOGIN_REQUIRED') clearApiSession();

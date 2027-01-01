@@ -1,3 +1,5 @@
+import { flowTick } from './flowService.js';
+import { cancelFlowPreparations } from './flowSlicerApi.js';
 import { commentRuntimeConfig } from './dailyProgress.js';
 import { refreshPointsFromApi } from './pointsSync.js';
 import { dailyProgress, reconcileDailyPlans, applyRewardResult, progressDay } from './dailyProgress.js';
@@ -83,6 +85,7 @@ export function startScheduler() {
 
 export async function stopScheduler() {
   stopping = true;
+  cancelFlowPreparations();
   if (timer) clearInterval(timer);
   timer = null;
   const result = await cancelRunningTask('shutdown', 3000);
@@ -575,6 +578,15 @@ function taskExecutionTimeoutMs() {
   return Math.max(60 * 1000, Number(process.env.CCTOOLS_TASK_TIMEOUT_MS) || DEFAULT_TASK_TIMEOUT_MS);
 }
 
+export async function exclusiveFlow(source, operation) {
+  if (browserChallengeState().active || browserManagerState().mode !== 'idle')
+    throw Object.assign(new Error('Espera a que termine el uso del navegador.'), {code:'BROWSER_BUSY'});
+  const token = beginSchedulerRun('finishPrint', source, 480000);
+  const signal = AbortSignal.any([runningAbortController.signal, AbortSignal.timeout(465000)]);
+  try { return await operation(signal); }
+  finally { releaseSchedulerRun(token); }
+}
+
 async function tick() {
   if (stopping || browserChallengeState().active) return;
   await recoverExpiredSchedulerRun();
@@ -591,6 +603,7 @@ async function tick() {
     config = await readConfig();
   }
   if (running) return;
+  if (!interactive && browserManagerState().mode === 'idle' && await flowTick(config,exclusiveFlow)) return;
   if (!interactive && await refreshScheduledShopOrders(config)) return;
   const shineAction = await nextShineAction(config, { readOnly: interactive });
   if (interactive && shineAction !== 'sync') return;

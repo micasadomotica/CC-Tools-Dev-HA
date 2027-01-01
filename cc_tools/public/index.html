@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CC Tools Dev</title>
-    <link rel="icon" type="image/png" href="/assets/app-icon.png">
-    <link rel="stylesheet" href="/assets/styles.css?v=1.0.89">
-    <link rel="stylesheet" href="/assets/upload-designs.css?v=1.0.89">
+    <link rel="icon" type="image/png" href="assets/app-icon.png">
+    <link rel="stylesheet" href="assets/styles.css?v=1.0.90">
+    <link rel="stylesheet" href="assets/upload-designs.css?v=1.0.90">
   </head>
   <body>
     <aside id="security-challenge-banner" class="security-challenge-banner" role="status" hidden>
@@ -17,8 +17,8 @@
     </aside>
     <header class="topbar">
       <div class="topbar-inner">
-        <a id="brand-home" class="brand" href="/" aria-label="Ir al inicio">
-          <img src="/assets/app-icon.png" alt="">
+        <a id="brand-home" class="brand" href="./" aria-label="Ir al inicio">
+          <img src="assets/app-icon.png" alt="">
           <span>CC Tools Dev</span>
           <small id="app-version" class="brand-version"></small>
         </a>
@@ -35,7 +35,7 @@
           </button>
           <button id="points-counter" class="points-counter" type="button" title="Abrir puntos de Creality Cloud" aria-label="Puntos de Creality Cloud">
             <span id="points-goal-progress" class="points-goal-progress" aria-hidden="true"></span>
-            <img class="points-icon" src="/assets/points.png" alt="" aria-hidden="true">
+            <img class="points-icon" src="assets/points.png" alt="" aria-hidden="true">
             <strong id="points-total">-</strong>
             <span id="points-today" class="points-today">+0</span>
           </button>
@@ -404,9 +404,12 @@
               <p class="muted">Asegúrate de que has iniciado sesión en el navegador para poder conectarte con tu perfil de Creality Cloud.</p>
               <div class="button-row">
                 <button id="open-login" type="button">Logearme en Creality Cloud</button>
-                <a id="novnc-link" class="button-like secondary" href="/novnc/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=1000&resize=remote&path=novnc%2Fwebsockify" target="_blank" rel="noreferrer">Abrir navegador</a>
+                <a id="novnc-link" class="button-like secondary" href="novnc/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=1000&resize=remote&path=novnc%2Fwebsockify" target="_blank" rel="noreferrer">Abrir navegador</a>
                 <button id="close-login" class="secondary" type="button">Cerrar navegador</button>
               </div>
+              <label class="inline-setting-field"><span>Idioma de la interfaz</span>
+                <select id="dev-language"><option value="es">Español</option><option value="en">English</option><option value="auto">Automático</option></select>
+              </label>
               <label class="check-option session-auto-login-option">
                 <input id="session-auto-login" type="checkbox">
                 <span>
@@ -803,6 +806,47 @@
             </div>
           </div>
         </section>
+
+        <details class="setup-step" id="flow-dev">
+          <summary><strong>FlowSlicer y Make</strong> · Experimental <small id="flow-badge"></small></summary>
+          <div id="flow-body">
+            <p class="muted">Solo Ender-3 V3 (F001), boquilla de 0,4 mm y PLA. La programación de G-code se conserva por separado.</p>
+            <div class="flow-row"><label><input id="flow-enabled" type="checkbox"> Activar FlowSlicer</label>
+              <button type="button" class="secondary" id="flow-refresh">Consultar estado</button></div>
+            <div id="flow-options" hidden>
+              <div class="flow-row">
+                <label>Impresora <select id="flow-device"><option value="">Selecciona una impresora</option></select></label>
+                <button type="button" class="secondary" id="flow-devices">Actualizar impresoras</button>
+              </div>
+              <label>Valoración tras finalizar correctamente
+                <select id="flow-rating"><option value="0">Desactivada</option><option value="1">1 / 5</option><option value="2">2 / 5</option><option value="3">3 / 5</option><option value="4">4 / 5</option><option value="5">5 / 5</option></select>
+              </label>
+              <label><input type="checkbox" id="flow-scheduled"> Programar impresiones Make</label>
+              <div id="flow-plan" hidden>
+                <p class="muted">Alterna autores favoritos y duraciones de más de 15 y menos de 90 minutos. Los envíos manuales cuentan para el límite automático. Mantén la cama despejada antes de cada impresión.</p>
+                <div class="flow-row">
+                  <label>Desde <input id="flow-windowStart" type="time"></label>
+                  <label>Hasta <input id="flow-windowEnd" type="time"></label>
+                  <label>Por día <input id="flow-dailyLimit" type="number" min="1" max="10"></label>
+                  <label>Intervalo (min) <input id="flow-interval" type="number" min="30" max="1440"></label>
+                </div>
+                <label><input type="checkbox" id="flow-general"> Incluir el catálogo público si se agotan los favoritos</label>
+              </div>
+            </div>
+            <button type="button" id="flow-save" hidden>Guardar FlowSlicer</button>
+            <p id="flow-pending" hidden></p>
+            <div id="flow-catalog" hidden>
+              <div class="flow-row">
+                <button type="button" class="secondary" id="flow-load">Buscar perfiles de favoritos</button>
+                <label>Orden <select id="flow-sort"><option value="author">Autor</option><option value="time">Duración</option></select></label>
+              </div>
+              <div id="flow-list"></div>
+              <div class="flow-row" id="flow-pager" hidden><button type="button" id="flow-previous" class="secondary">Anterior</button>
+                <span id="flow-page"></span><button type="button" id="flow-next" class="secondary">Siguiente</button></div>
+            </div>
+          </div>
+          <p class="muted" id="flow-message" role="status"></p>
+        </details>
 
         <section id="finish-printer-status-section" class="setup-step finish-printer-status-section" hidden>
           <div class="setup-step-heading">
@@ -1546,7 +1590,9 @@ SUBIR: Si</pre>
       </div>
     </dialog>
 
-    <script src="/assets/upload-designs.js?v=1.0.89" type="module"></script>
-    <script src="/assets/app.js?v=1.0.89" type="module"></script>
+    <script src="assets/dev-language.js?v=1.0.90" type="module"></script>
+    <script src="assets/flow-dev.js?v=1.0.90" type="module"></script>
+    <script src="assets/upload-designs.js?v=1.0.90" type="module"></script>
+    <script src="assets/app.js?v=1.0.90" type="module"></script>
   </body>
 </html>

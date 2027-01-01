@@ -1,3 +1,4 @@
+import { listFlowPrintIntents } from './flowIntents.js';
 import { readPrintLifecycle } from './printLifecycle.js';
 import { startApiPrint, verifyApiPrint } from './apiPrint.js';
 import { withPrintSubmission, finishPrintIntent, printSubmissionError } from './apiPrintIntents.js';
@@ -142,7 +143,8 @@ export function parsePrintRecord(response) {
     failed,
     active: [1, 5].includes(printState),
     paused: printState === 5,
-    stateLabel: ({ 0: 'En reposo', 1: 'Imprimiendo', 2: 'Finalizada', 3: 'Error', 4: 'Detenida', 5: 'Pausada' })[printState]
+    ...(printState === 2 && printError > 0 ? { completionConflict: true } : {}),
+    stateLabel: printState === 2 && printError > 0 ? 'Finalizada con error comunicado' : ({ 0: 'En reposo', 1: 'Imprimiendo', 2: 'Finalizada', 3: 'Error', 4: 'Detenida', 5: 'Pausada' })[printState]
       || `Estado ${Number.isFinite(printState) ? printState : 'desconocido'}`,
     diagnostics: {
       printState,
@@ -185,6 +187,8 @@ export function executeVirtualPrint({
 
   return (async () => {
     const userId = String((await readConfig()).crealityProfile?.userId || '');
+    if ((await listFlowPrintIntents()).some(item => item.payload.deviceName === normalizedDeviceName))
+      throw executionError('FLOW_PENDING', 'FlowSlicer mantiene una reserva de impresión en esta máquina. Espera a que se confirme el resultado.');
     return withPrintSubmission(userId, normalizedDeviceName, async reservation => {
       const payload = buildPrintTaskPayload({ deviceName: normalizedDeviceName, gcodeId, fileName });
       const api = await startApiPrint(payload, { userId, deviceId, signal, reservation, validateCheck: validatePrintCheck, validateTask: validatePrintTask, busyFromTelemetry: printerBusyFromTelemetry });
@@ -355,7 +359,8 @@ export function verifyVirtualPrint({ printId, taskId, deviceName, gcodeId, start
       } });
       if (printRecord.printId !== normalizedPrintId || (gcodeId && printRecord.gcodeId !== gcodeId)) throw executionError('FINISH_PRINT_RECORD_IDENTITY_MISMATCH', 'El registro no corresponde a la impresión pendiente.');
       if (printRecord.failed) {
-        return { status: 'failed', printRecord };
+        const after = printRecord.completionConflict && rewardBefore?.found ? await readRewardProgressSafely(page, observer, timezone) : null;
+        return { status: 'failed', printRecord, rewardVerification: { status: 'unverified', before: rewardBefore, after } };
       }
       if (!printRecord.completed) {
         return { status: 'printing', printRecord };

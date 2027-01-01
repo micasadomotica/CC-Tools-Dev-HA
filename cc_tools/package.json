@@ -1,12 +1,13 @@
 {
   "name": "cc-tools",
-  "version": "1.0.89",
+  "version": "1.0.90",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
+    "test:flow:browser": "node --test scripts/flowDev.browser.mjs",
     "test:gcode:browser": "node --test scripts/gcodeOnly.browser.mjs",
     "test:shop:browser": "node --test scripts/shopRedemption.browser.mjs",
     "test:favorites:browser": "node --test --test-concurrency=1 scripts/favoriteEmpty.browser.mjs scripts/favoriteProfile.browser.mjs scripts/favoriteFollow.browser.mjs scripts/favoriteFollowingUi.browser.mjs",
@@ -25,6 +26,7 @@
     "test:print:browser": "node --test scripts/printApiFallback.browser.mjs"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "http-proxy-middleware": "^3.0.3",

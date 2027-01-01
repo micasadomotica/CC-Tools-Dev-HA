@@ -1,3 +1,4 @@
+import { printCompletionDiagnostic } from '../src/printLifecycle.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,7 +49,7 @@ test('una impresión sin recompensa conserva el G-code al verificar y guardar la
       printerName: profile.printerName, file, source: 'schedule' }
   } } };
   const runs = [], messages = [];
-  const h = vm.createContext({ Date, console, finishPrintProfileForPending, normalizeFinishPrintProfiles,
+  const h = vm.createContext({ Date, console, printCompletionDiagnostic, finishPrintProfileForPending, normalizeFinishPrintProfiles,
     applyRewardResult, readConfig: async () => structuredClone(config),
     writeConfig: async value => { config = structuredClone(value); },
     appendRun: async run => runs.push(run), sendTelegram: async (_config, message) => messages.push(message),

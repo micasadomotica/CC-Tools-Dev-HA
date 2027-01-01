@@ -439,6 +439,8 @@ test('Planificación filtra Hecho para brillar con la hora de la tarjeta', async
     await page.route('**/*',route=>route.request().url().startsWith(baseUrl)?route.continue():route.abort());
     await page.route('**/api/progress/refresh*',route=>route.fulfill({json:{ok:true}}));
     await page.goto(baseUrl);
+    // Wait for the campaign response and the initial layout before opening the schedule.
+    await page.waitForFunction(() => /\d{2}:\d{2}/.test(document.querySelector('#shine-next').textContent));
     await page.locator('#nav-schedule').click();
     await page.locator('#schedule-task-filter').selectOption('madeToShine');
     const row=page.locator('.schedule-item.schedule-madeToShine.schedule-pending');

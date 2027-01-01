@@ -108,10 +108,14 @@ export function manualVirtualPrintConfig(taskConfig = {}, selection = {}) {
 export function applyStartedVirtualPrint(finishPrint, result, source = 'manual', startedAt = new Date()) {
   const details = result?.details || {};
   const file = details.file || {};
-  finishPrint.shuffleBag = details.selection?.shuffleBag || finishPrint.shuffleBag || [];
-  finishPrint.shuffleBagCursor = Math.max(0, Number(details.selection?.shuffleBagCursor) || 0);
-  incrementPrintUsage(finishPrint, file);
+  if (!details.flowSlicer) {
+    finishPrint.shuffleBag = details.selection?.shuffleBag || finishPrint.shuffleBag || [];
+    finishPrint.shuffleBagCursor = Math.max(0, Number(details.selection?.shuffleBagCursor) || 0);
+    incrementPrintUsage(finishPrint, file);
+  }
   finishPrint.pendingVerification = {
+    ...(details.submissionPending ? {submissionPending:true} : {}),
+    ...(details.flowSlicer ? {flowSlicer:details.flowSlicer} : {}),
     printId: details.printId,
     taskId: details.taskId,
     ...(details.deviceName || finishPrint.printerDeviceName ? { deviceName: details.deviceName || finishPrint.printerDeviceName } : {}),
@@ -126,7 +130,7 @@ export function applyStartedVirtualPrint(finishPrint, result, source = 'manual',
     ...(details.manualSelection === true ? { manualSelection: true } : {}),
     timezone: finishPrint.timezone || 'Europe/Madrid',
     rewardBefore: details.rewardVerification?.before || null,
-    startedAt: details.startedAt && Number.isFinite(Date.parse(details.startedAt)) ? details.startedAt : startedAt.toISOString(),
+    startedAt: details.submissionStartedAt || (details.startedAt && Number.isFinite(Date.parse(details.startedAt)) ? details.startedAt : startedAt.toISOString()),
     nextCheckAt: new Date(startedAt.getTime() + 5 * 60 * 1000).toISOString(),
     lastCheckedAt: '',
     verificationAttempts: 0

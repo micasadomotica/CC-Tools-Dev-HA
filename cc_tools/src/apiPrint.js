@@ -42,7 +42,11 @@ export async function verifyApiPrint({userId,printId,gcodeId,deviceName,startedA
  const response=await request('/api/cxy/v3/print/record/detail',{id:printId});if(!response.ok)return null;
  const record=await readPrintLifecycle(parseRecord({code:0,result:response.result}), {printId,gcodeId,deviceName,startedAt}, {post:request});
  if(record.printId!==printId || (gcodeId && record.gcodeId!==gcodeId) || (deviceName && record.diagnostics.deviceName && record.diagnostics.deviceName!==deviceName))throw fail('FINISH_PRINT_RECORD_IDENTITY_MISMATCH','El registro no corresponde a la impresión pendiente.');
- if(record.failed)return {status:'failed',printRecord:record,execution:apiExecution};
+ if(record.failed) {
+   const verification=record.completionConflict && rewardBefore?.found
+     ? await reward('Finish a Print',rewardBefore,{post:request,signal}) : {status:'unverified'};
+   return {status:'failed',printRecord:record,execution:apiExecution,rewardVerification:verification};
+ }
  if(!record.completed)return {status:'printing',printRecord:record,execution:apiExecution};
  const verification=rewardBefore?.found ? await reward('Finish a Print',rewardBefore,{post:request,signal}) : {status:'unverified',before:rewardBefore};
  return {status:verification.status,printRecord:record,rewardVerification:verification,execution:apiExecution};

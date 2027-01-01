@@ -1,3 +1,4 @@
+import { resolvePrinter } from '../public/assets/printerIdentity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -84,7 +85,7 @@ test('selección programada conserva metadatos y cantidades G-code', () => {
   const values = { windowStart: '08:00', windowEnd: '20:00', dailyLimit: '2', minIntervalMinutes: '10', printMode: 'quantities' };
   const card = { dataset: { printerProfileId: 'p1', printerName: 'Taller' }, querySelectorAll: () => [input],
     querySelector: selector => ({ value: values[selector.match(/="(.*?)"/)[1]] }) };
-  const context = uiContext(['collectFinishPrinterProfiles'], { $$: () => [card],
+  const context = uiContext(['collectFinishPrinterProfiles'], { resolvePrinter, $$: () => [card],
     state: { finishPrintDraftProfiles: [previous], finishPrintDiscovery: { printers: [printer] } } });
   const [profile] = context.collectFinishPrinterProfiles();
   assert.equal(profile.cloudFileRecords[0].id, 'g1');

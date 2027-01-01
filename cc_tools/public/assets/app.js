@@ -1,5 +1,7 @@
+import { resolvePrinter } from './printerIdentity.js';
 import { runOutcome } from './run-outcome.js';
 import { commentImageType, pairCommentFiles } from './comment-import.js';
+import { appUrl, remoteBrowserUrl } from './webPaths.js';
 import { isCxyGen2Printer, refreshProfilesFromPrinters } from './finish-print-printers.js';
 let designCleanupSaving = false;
 const designSelection = { active: false, selected: new Set(), busy: false, error: '' };
@@ -629,6 +631,18 @@ fields.favoriteProfileUrl.addEventListener('keydown', (event) => {
   addFavoriteProfile();
 });
 fields.favoriteProfilesList.addEventListener('click', async (event) => {
+  const priority = event.target.closest('[data-priority-author]');
+  if (priority) {
+    priority.disabled = true;
+    try {
+      const result = await api('/api/creality/favorites/' + encodeURIComponent(priority.dataset.priorityAuthor) + '/priority',
+        {method:'POST', body:{priority:priority.getAttribute('aria-pressed') !== 'true'}});
+      if (!result.ok) return toast('No se pudo guardar la prioridad.');
+      state.config.priorityAuthors = result.priorityAuthors;
+      renderFavoriteProfiles(state.config.crealityFavorites);
+    } finally { priority.disabled = false; }
+    return;
+  }
   const followButton = event.target.closest('[data-follow-favorite]');
   if (followButton) {
     await startFavoriteFollowing(followButton.dataset.followFavorite);
@@ -1485,6 +1499,7 @@ $('#open-login').addEventListener('click', async () => {
   await openCrealityViewer();
 });
 
+$('#novnc-link').href = remoteBrowserUrl();
 $('#novnc-link').addEventListener('click', async event => {
   event.preventDefault();
   await openCrealityViewer({ preserve: true });
@@ -1884,7 +1899,7 @@ async function addCommentDraft() {
     if (file) {
       const allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
       if (!allowed.includes(file.type)) throw new Error('Solo se admiten imágenes JPG, PNG, GIF o WebP.');
-      const response = await fetch('/api/tasks/comments/images', {
+      const response = await fetch('api/tasks/comments/images', {
         method: 'POST',
         headers: { 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
         body: file
@@ -1966,7 +1981,7 @@ async function importCommentFiles() {
       let image = null;
       if (item.image) {
         const type = commentImageType(item.image);
-        const response = await fetch('/api/tasks/comments/images', {
+        const response = await fetch('api/tasks/comments/images', {
           method: 'POST',
           headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent(item.image.name) },
           body: item.image
@@ -2047,6 +2062,10 @@ function finishPrintProfilesFromConfig() {
   return legacyProfile.printerName ? [legacyProfile] : [];
 }
 
+function duplicatePrinterName(name) {
+  return [state.finishPrintDiscovery.printers,state.finishPrintStatuses].some(items =>
+    (items || []).filter(p => (p.name || p.printerName) === name).length > 1);
+}
 function knownFinishPrinters() {
   const printers = new Map(finishPrintProfilesFromConfig().map((profile) => [profile.printerName, {
     name: profile.printerName,
@@ -2086,11 +2105,16 @@ async function loadFinishPrinterStatuses({ notify = false } = {}) {
       return;
     }
     state.finishPrintStatuses = result.printers || [];
+    state.finishPrintDraftProfiles = refreshProfilesFromPrinters(state.finishPrintDraftProfiles, state.finishPrintStatuses);
+    const saved = state.config?.tasks?.finishPrint;
+    if (saved?.printerProfiles) saved.printerProfiles = refreshProfilesFromPrinters(saved.printerProfiles, state.finishPrintStatuses);
     for (const printer of state.finishPrintStatuses) {
-      const known = state.finishPrintDiscovery.printers.find((item) => item.name === printer.printerName);
+      const identity = resolvePrinter(printer,state.finishPrintDiscovery.printers);
+      const known = identity && state.finishPrintDiscovery.printers.find(item => identity.deviceName ? item.deviceName === identity.deviceName : item.name === identity.name);
+      if (known) known.name = printer.printerName;
       if (known && printer.telemetryId) known.telemetryId = printer.telemetryId;
       if (known && typeof printer.connected === 'boolean') known.connectionState = printer.connected ? 1 : 0;
-      const draft = state.finishPrintDraftProfiles.find((item) => item.printerName === printer.printerName);
+      const draft = state.finishPrintDraftProfiles.find(item => item.id && item.id === printer.printerProfileId);
       if (draft && printer.telemetryId) draft.printerTelemetryId = printer.telemetryId;
       if (draft && printer.imageUrl) draft.printerImageUrl = printer.imageUrl;
     }
@@ -2267,6 +2291,7 @@ async function handleFinishPrinterStatusAction(event) {
     const card = printButton.closest('[data-printer-name]');
     const printerName = card?.dataset.printerName || '';
     const fileId = card?.querySelector('[data-printer-gcode]')?.value || '';
+    if (duplicatePrinterName(printerName)) return toast('Hay varias impresoras con ese nombre. Asigna nombres distintos en Creality y actualiza.');
     const printer = knownFinishPrinters().find((item) => item.name === printerName);
     const file = finishStatusFilesForPrinter(printerName).find((item) => item.id === fileId);
     if (!printer || !file) return toast('Selecciona un archivo G-code.');
@@ -2277,6 +2302,7 @@ async function handleFinishPrinterStatusAction(event) {
   if (!button || button.disabled) return;
   const card = button.closest('[data-printer-name]');
   const printerName = card?.dataset.printerName || '';
+  if (duplicatePrinterName(printerName)) return toast('No se puede identificar la impresora por su nombre. Revisa el Banco de trabajo.');
   const action = button.dataset.printerControl;
   const labels = { pause: 'pausar', resume: 'reanudar', stop: 'detener', kill: 'eliminar el proceso pendiente de' };
   const warning = action === 'kill'
@@ -2436,14 +2462,14 @@ function renderFinishPrinterProfiles() {
   const configuredNames = new Set(profiles.map((profile) => profile.printerName));
   const available = new Map(state.finishPrintDiscovery.printers.map(printer => [printer.name, printer]));
   const names = new Set([...available.keys(), ...configuredNames]);
-  const disabled = name => !configuredNames.has(name) && finishPrinterIsOffline(available.get(name));
+  const disabled = name => duplicatePrinterName(name) || (!configuredNames.has(name) && finishPrinterIsOffline(available.get(name)));
   if (!names.has(state.finishPrintPrinterPicker) || disabled(state.finishPrintPrinterPicker)) {
     state.finishPrintPrinterPicker = '';
   }
   const options = [
     '<option value="">Selecciona una impresora</option>',
     ...[...names].map(name => {
-      const suffix = configuredNames.has(name) ? ' (programada)' : disabled(name) ? ' · Desconectado' : '';
+      const suffix = duplicatePrinterName(name) ? ' · Nombre duplicado' : configuredNames.has(name) ? ' (programada)' : disabled(name) ? ' · Desconectado' : '';
       return `<option value="${escapeHtml(name)}" ${name === state.finishPrintPrinterPicker ? 'selected' : ''} ${disabled(name) ? 'disabled' : ''}>${escapeHtml(name + suffix)}</option>`;
     })
   ].join('');
@@ -2511,6 +2537,7 @@ function finishPrinterProfileMarkup(profile) {
       </div>
       <div class="form-grid finish-print-schedule-grid finish-print-schedule-values">
         <label class="inline-setting-field time-control-field"><span>Impresiones por día</span><input data-finish-profile-field="dailyLimit" type="number" min="0" max="10" value="${Math.min(10, Math.max(0, Number(profile.dailyLimit) || 0))}"></label>
+        ${Number(profile.dailyLimit) === 0 ? '<small class="muted">Con 0 impresiones al día este perfil no se ejecutará.</small>' : ''}
         <label class="inline-setting-field time-control-field"><span>Intervalo mínimo (min)</span><input data-finish-profile-field="minIntervalMinutes" type="number" min="10" value="${Math.max(10, Number(profile.minIntervalMinutes) || 10)}"></label>
       </div>
       <p class="muted">Objetivo total diario. Se descuentan las impresiones ya recompensadas hoy en tu cuenta de Creality Cloud.</p>
@@ -2535,7 +2562,9 @@ function collectFinishPrinterProfiles() {
   return $$('.finish-printer-profile').map((card) => {
     const previous = state.finishPrintDraftProfiles.find((profile) => profile.id === card.dataset.printerProfileId) || {};
     const printerName = card.dataset.printerName || previous.printerName || '';
-    const printer = state.finishPrintDiscovery.printers.find((item) => item.name === printerName) || previous;
+    const match = resolvePrinter({...previous,printerName},state.finishPrintDiscovery.printers);
+    const printer = (match && state.finishPrintDiscovery.printers.find(item =>
+      match.deviceName ? item.deviceName === match.deviceName : item.name === match.name)) || previous;
     const cloudFileRecords = Array.from(card.querySelectorAll('.finish-files-list input:checked')).map((input) => ({
       ...[...(previous.availableFiles || []), ...(previous.cloudFileRecords || [])].find((file) => file.id === input.dataset.fileId),
       id: input.dataset.fileId || '',
@@ -2639,7 +2668,7 @@ async function handleFinishPrintProfileAction(event) {
     ];
     currentProfile.discoveryUpdatedAt = new Date().toISOString();
     renderFinishPrinterProfiles();
-    return toast(`${result.files.length} archivo(s) G-code encontrado(s).`);
+    return toast(result.catalog?.message || `${result.files.length} archivo(s) G-code encontrado(s).`);
   }
 }
 
@@ -2791,7 +2820,7 @@ async function discoverFinishFiles() {
     ? saved.cloudFileRecords?.length ? saved.cloudFileRecords : saved.cloudFiles || []
     : [];
   renderFinishFiles(result.files, selected);
-  toast(`${result.files.length} archivo(s) G-code encontrado(s).`);
+  toast(result.catalog?.message || `${result.files.length} archivo(s) G-code encontrado(s).`);
 }
 
 function formatDuration(seconds) {
@@ -2888,7 +2917,7 @@ function selectedFinishFileRecords() {
 
 function selectedFinishPrinter() {
   const printerName = fields.finishPrinterSelect.value;
-  const discovered = state.finishPrintDiscovery.printers.find((printer) => printer.name === printerName);
+  const discovered = !duplicatePrinterName(printerName) && state.finishPrintDiscovery.printers.find((printer) => printer.name === printerName);
   if (discovered) return discovered;
   const saved = state.config.tasks.finishPrint;
   if (saved.printerName !== printerName) return null;
@@ -3128,6 +3157,8 @@ function scheduleFilterStatus(status) {
 function scheduleTaskTypeText(taskId, fallback = 'Tarea') {
   return ({
     creality: 'Check-in diario',
+    crealitySession: 'Sesión de Creality Cloud',
+    finishPrintCatalog: 'Biblioteca G-code',
     finishPrint: 'Enviar una impresión',
     modelDownloads: 'Descarga de diseños',
     comments: 'Comentarios',
@@ -3290,15 +3321,16 @@ async function openCrealityViewer({ preserve = false } = {}) {
 
   viewer.document.write('<!doctype html><title>CC Tools Dev</title><body style="margin:0;background:#0b0d10;color:#f4f7f6;font-family:system-ui;display:grid;place-items:center;height:100vh">Preparando Creality Cloud...</body>');
 
-  const viewerWarmup = fetch(`/novnc/vnc.html?preflight=${Date.now()}`, {
+  const viewerWarmup = fetch(`novnc/vnc.html?preflight=${Date.now()}`, {
     cache: 'no-store',
     credentials: 'same-origin'
   }).catch(() => null);
   const result = await api(preserve ? '/api/browser/open' : '/api/tasks/creality/login/open', { method: 'POST' });
   if (result.ok) {
     await viewerWarmup;
-    viewer.location.href = result.url;
-    retryViewerConnection(viewer, result.url);
+    const url = remoteBrowserUrl(result.url);
+    viewer.location.href = url;
+    retryViewerConnection(viewer, url);
     toast('Creality Cloud abierto en el visor remoto.');
   } else {
     viewer.close();
@@ -3722,7 +3754,7 @@ function renderShopOrders(value = {}) {
         : '<span class="points-shop-order-image points-shop-order-image-placeholder"></span>'}
       <div class="points-shop-order-details">
         <strong>${escapeHtml(order.title)}</strong>
-        <span class="points-shop-order-price"><img src="/assets/points.png" alt="">${formatPoints(order.points)} puntos</span>
+        <span class="points-shop-order-price"><img src="assets/points.png" alt="">${formatPoints(order.points)} puntos</span>
         ${order.statusKind === 'available' && order.useUrl
           ? `<a class="points-shop-order-status points-shop-order-status-link" href="${escapeHtml(order.useUrl)}" target="_blank" rel="noopener noreferrer" title="Usar ahora">
               <span>${escapeHtml(order.status)}</span>
@@ -3820,7 +3852,9 @@ function renderFavoriteProfiles(profiles = []) {
     const own = String(profile.userId) === String(state.config?.crealityProfile?.userId || '');
     const followLabel = followed ? 'Seguido' : follow?.error ? 'Sin verificar' : follow?.status === 'not_following' ? 'No seguido' : 'Sin comprobar';
     const followTitle = follow?.error ? errorMessage(follow.error) : follow?.checkedAt ? `Comprobado: ${formatShortDate(follow.checkedAt)}` : 'Pulsa Revisar seguimiento para comprobarlo.';
+    const priority = state.config?.priorityAuthors?.includes(profile.userId) === true;
     const followAction = own ? '<span class="muted">Tu perfil</span>' : `<span class="favorite-profile-follow">
+      <button class="secondary priority-author" data-priority-author="${escapeHtml(profile.userId)}" aria-pressed="${priority}" type="button" title="Priorizar este autor. En boosts se aplica en caso de empate." aria-label="Priorizar a ${escapeHtml(name)}">${priority ? '★' : '☆'}</button>
       <small class="${followed ? 'is-followed' : ''}" title="${escapeHtml(followTitle)}">${followLabel}</small>
       ${followed ? '' : `<button class="secondary" type="button" data-follow-favorite="${escapeHtml(profile.userId)}" aria-label="Seguir a ${escapeHtml(name)}" ${job.running ? 'disabled' : ''}>Seguir</button>`}
     </span>`;
@@ -4282,6 +4316,7 @@ function renderRuns() {
         </div>
       </div>
       <p>${escapeHtml(run.message || '')}</p>
+      ${run.details?.selectionReason ? '<small>' + escapeHtml(run.details.selectionReason) + '</small>' : ''}
       ${renderRunDetails(run)}
       ${renderScreenshots(run.screenshots || [])}
     `;
@@ -4338,6 +4373,7 @@ function downloadVisibleLogs() {
     lines.push((view.indicators || runIndicators(run)).map(({ label, value }) => `${label}: ${value}`).join(' · '));
     if (run.scheduledFor) lines.push(`Programada para: ${formatDate(run.scheduledFor)}`);
     if (run.message) lines.push('', run.message);
+    if (run.details?.selectionReason) lines.push(run.details.selectionReason);
     if (run.details && Object.keys(run.details).length) {
       lines.push('', 'Datos técnicos:', JSON.stringify(run.details, null, 2));
     }
@@ -4581,7 +4617,7 @@ function designRow(design) {
   row.classList.toggle('is-favorite-author', designBelongsToFavoriteAuthor(design));
   row.innerHTML = `
       <td>${formatShortDate(design.updatedAt || design.downloadedAt)}</td>
-      <td><a href="${escapeHtml(design.url)}" target="_blank" rel="noreferrer">${escapeHtml(design.title || 'Diseño sin título')}</a></td>
+      <td><a class="compact-design-title" title="${escapeHtml(design.title || 'Diseño sin título')}" href="${escapeHtml(design.url)}" target="_blank" rel="noreferrer">${escapeHtml(design.title || 'Diseño sin título')}</a></td>
       <td>${designAuthorCell(design)}</td>
       <td>${designCategoryCell(design)}</td>
       <td>${statusIcon('heart', design.likeCompleted, design.likeActionState, design.id, 'like')}</td>
@@ -4726,7 +4762,7 @@ function setProgress(step, status) {
 
 function renderScreenshots(screenshots) {
   if (!screenshots.length) return '';
-  return `<div class="screenshots">${screenshots.map((src) => `<a href="${src}" target="_blank" rel="noreferrer">Captura</a>`).join('')}</div>`;
+  return `<div class="screenshots">${screenshots.map((src) => `<a href="${escapeHtml(appUrl(src))}" target="_blank" rel="noreferrer">Captura</a>`).join('')}</div>`;
 }
 
 function renderRunDetails(run) {
@@ -4884,7 +4920,7 @@ async function api(url, options = {}) {
   const requestUrl = method === 'GET'
     ? `${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`
     : url;
-  const response = await fetch(requestUrl, {
+  const response = await fetch(appUrl(requestUrl), {
     method,
     cache: 'no-store',
     headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
@@ -4970,6 +5006,7 @@ function labelStatus(status) {
   return ({
     never: 'Sin ejecutar',
     success: 'Correcto',
+    cancelled: 'Cancelada manualmente',
     failed: 'Fallido',
     error: 'Error',
     skipped: 'Sin trabajo pendiente',
@@ -5205,6 +5242,8 @@ function taskLabel(taskId) {
   return ({
     madeToShine: 'Hecho para brillar',
     creality: 'Check-in diario',
+    crealitySession: 'Sesión de Creality Cloud',
+    finishPrintCatalog: 'Biblioteca G-code',
     finishPrint: 'Enviar una impresión',
     modelDownloads: 'Descarga de diseños',
     comments: 'Comentarios',

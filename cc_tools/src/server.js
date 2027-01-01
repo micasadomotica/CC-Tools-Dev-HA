@@ -1,3 +1,7 @@
+import { boostTotals } from './storage.js';
+import { recordLoginConfirmationError } from './loginDiagnostics.js';
+import { flowAction } from './flowService.js';
+import { exclusiveFlow } from './scheduler.js';
 import { dismissUnconfirmedPrint } from './apiPrintIntents.js';
 import { commentRuntimeConfig } from './dailyProgress.js';
 import { clearVisibleRuns } from './storage.js';
@@ -12,7 +16,8 @@ import { countMakeNowRun } from './makeNowTask.js';
 import { uploadScheduleItems } from './uploadDesignSchedule.js';
 import 'dotenv/config';
 import express from 'express';
-import { createServer } from 'node:http';
+import { createWebInterface, createWebServers } from './webAccess.js';
+import { resolvePrinter, syncPrinterProfile } from '../public/assets/printerIdentity.js';
 import { installShutdownHandlers } from './shutdown.js';
 import { uploadLibrary } from './uploadDesignLibrary.js';
 import { uploadDesignRoutes } from './uploadDesignRoutes.js';
@@ -20,7 +25,7 @@ import { homeAssistantModelsRoutes } from './homeAssistantModels.js';
 import path from 'path';
 import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
-import { createProxyMiddleware } from 'http-proxy-middleware';
+
 import { openLoginBrowser, closeLoginBrowser } from './crealityTask.js';
 import {
   appendRun,
@@ -122,10 +127,13 @@ const appVersion = await fs.readFile(path.resolve(__dirname, '..', 'package.json
 const publicDir = path.resolve(__dirname, '..', 'public');
 await browserDiagnosticJournal.configure(path.resolve(process.env.CCTOOLS_DATA_DIR || 'data', 'browser-diagnostics.json'));
 const app = express();
-const server = createServer(app);
+const web = createWebInterface({ publicDir, screenshotsPath: screenshotsDir() });
+const ingressPort = Number(process.env.CCTOOLS_INGRESS_PORT || 0);
+const { direct: server, ingress } = createWebServers(app, web, { ingressEnabled: ingressPort > 0 });
 const shutdown = installShutdownHandlers({
   server,
   stopWork: () => {
+    ingress?.close();
     stopFinishPrintMonitor();
     stopRateProfileMonitor();
     stopFavoriteModelIndex();
@@ -155,7 +163,7 @@ app.use('/api', (_req, res, next) => {
 app.use('/api/upload-designs', uploadDesignRoutes());
 app.use('/api/integration/models', homeAssistantModelsRoutes());
 
-app.use('/assets', express.static(path.join(publicDir, 'assets')));
+
 
 app.get('/api/status', async (req, res) => {
   const config = await readConfig();
@@ -394,6 +402,17 @@ function startFavoriteFollowing(req, res) {
 app.post('/api/creality/favorites/following/refresh', startFavoriteFollowing);
 app.post('/api/creality/favorites/:userId/follow', startFavoriteFollowing);
 
+app.post('/api/creality/favorites/:userId/priority', async (req, res) => {
+  const config = await readConfig();
+  const id = req.params.userId;
+  if (!/^\d+$/.test(id) || typeof req.body?.priority !== 'boolean' ||
+      !normalizeFavoriteProfiles(config.crealityFavorites).some(p => p.userId === id)) return res.status(400).json({ ok:false });
+  config.priorityAuthors = (config.priorityAuthors || []).filter(key => key !== id);
+  if (req.body.priority) config.priorityAuthors.push(id);
+  await writeConfig(config);
+  res.json({ok:true, priorityAuthors:config.priorityAuthors});
+});
+
 app.post('/api/creality/favorites/refresh', async (req, res) => {
   const config = await readConfig();
   let favorites = normalizeFavoriteProfiles(config.crealityFavorites);
@@ -515,6 +534,7 @@ app.delete('/api/creality/favorites/:userId', async (req, res) => {
   }
 
   const config = await readConfig();
+  config.priorityAuthors = (config.priorityAuthors || []).filter(key => key !== userId);
   config.crealityFavorites = normalizeFavoriteProfiles(config.crealityFavorites)
     .filter((profile) => profile.userId !== userId);
   await writeConfig(config);
@@ -527,6 +547,8 @@ app.post('/api/tasks/finish-print/discover-printers', async (req, res) => {
     const printers = await discoverPrinters();
     res.json({ ok: true, printers });
   } catch (error) {
+    await appendRun({ taskId: 'finishPrintCatalog', source: 'manual', status: 'error', finishedAt: new Date().toISOString(),
+      message: error.message, details: { stage: 'printer-discovery', code: error.code, incident: error.diagnostic } });
     res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
   }
 });
@@ -548,14 +570,17 @@ app.post('/api/tasks/finish-print/discover-files', async (req, res) => {
     const config = await readConfig();
     const profile = normalizeFinishPrintProfiles(config.tasks.finishPrint)
       .find((item) => item.id === profileId && item.printerName === printerName);
+    const catalog = {};
     const files = await discoverGcodeFiles({
       name: printerName,
       deviceName: String(req.body?.deviceName || '').trim() || profile?.printerDeviceName,
       printerInterName: String(req.body?.printerInterName || '').trim() || profile?.printerInterName,
       deviceType: req.body?.deviceType ?? profile?.printerDeviceType
-    });
-    res.json({ ok: true, files });
+    }, catalog);
+    res.json({ ok: true, files, catalog });
   } catch (error) {
+    await appendRun({ taskId: 'finishPrintCatalog', source: 'manual', status: 'error', finishedAt: new Date().toISOString(),
+      message: error.message, details: { stage: 'gcode-catalog', code: error.code, incident: error.diagnostic } });
     res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
   }
 });
@@ -569,7 +594,19 @@ app.post('/api/tasks/finish-print/discover-library', async (req, res) => {
     const files = await discoverGcodeLibrary();
     res.json({ ok: true, files });
   } catch (error) {
+    await appendRun({ taskId: 'finishPrintCatalog', source: 'manual', status: 'error', finishedAt: new Date().toISOString(),
+      message: error.message, details: { stage: 'gcode-catalog', code: error.code, incident: error.diagnostic } });
     res.status(409).json({ ok: false, error: error.code || error.message, message: error.message });
+  }
+});
+
+app.post('/api/flow', async (req,res) => {
+  try {
+    if (!req.is('application/json')) return res.status(415).json({ok:false});
+    const result = await flowAction(req.body || {}, exclusiveFlow);
+    res.json({ok:true,...result});
+  } catch (error) {
+    res.status(409).json({ok:false,error:error.code || 'FLOW_ERROR',message:error.message});
   }
 });
 
@@ -581,10 +618,19 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
     const statuses = await readPrinterStatuses(finishPrintKnownPrinters(profiles, task), task.pendingVerification);
     let changed = false;
     for (const status of statuses) {
-      const profile = profiles.find((item) => item.printerName === status.printerName
-        || (item.printerDeviceName && item.printerDeviceName === status.deviceName));
+      const profile = profiles.find(item => {
+        const match = resolvePrinter(item, statuses);
+        return match && (match.deviceName ? match.deviceName === status.deviceName : match.name === status.printerName);
+      });
       if (profile) {
         status.printerProfileId = profile.id;
+        const updated = syncPrinterProfile(profile, statuses);
+        if (JSON.stringify(updated) !== JSON.stringify(profile)) {
+          Object.assign(profile, updated);
+          if (profile.id === task.activePrinterProfileId) task.printerName = profile.printerName;
+          if (task.pendingVerification?.printerProfileId === profile.id) task.pendingVerification.printerName = profile.printerName;
+          changed = true;
+        }
         if (status.telemetryId && profile.printerTelemetryId !== status.telemetryId) {
           profile.printerTelemetryId = status.telemetryId;
           changed = true;
@@ -599,11 +645,11 @@ app.post('/api/tasks/finish-print/status', async (req, res) => {
         }
       }
       const pending = task.pendingVerification;
-      status.pending = Boolean((pending?.printId || pending?.taskId) && (
-        (pending.printId && pending.printId === status.printId)
-        || pending.printerProfileId === status.printerProfileId
-        || pending.printerName === status.printerName
-      ));
+      status.pending = Boolean((pending?.printId || pending?.taskId) &&
+        (pending.deviceName ? pending.deviceName === status.deviceName :
+          (pending.printId && pending.printId === status.printId) ||
+          (pending.printerProfileId && pending.printerProfileId === status.printerProfileId) ||
+          (!pending.printerProfileId && resolvePrinter(pending, statuses)?.name === status.printerName)));
       if (status.pending) {
         if (!pending.deviceName && status.deviceName) { pending.deviceName = status.deviceName; changed = true; }
         status.canStop = status.controlIdentityConfirmed !== false && !status.preparing && status.connected !== false && Boolean(status.telemetryId)
@@ -653,13 +699,13 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
       const finishedAt = new Date().toISOString();
       task.pendingVerification = null;
       task.lastRunAt = finishedAt;
-      task.lastStatus = 'failed';
+      task.lastStatus = 'cancelled';
       task.lastMessage = `Proceso de impresión eliminado manualmente: ${pending.file?.name || pending.printId}.`;
       await writeConfig(latestConfig);
       await appendRun({
         taskId: 'finishPrint',
         source: 'manual',
-        status: 'failed',
+        status: 'cancelled',
         message: task.lastMessage,
         finishedAt,
         details: {
@@ -684,10 +730,16 @@ app.post('/api/tasks/finish-print/control', async (req, res) => {
     // The monitor releases tracking only after this exact job is terminal.
     const releasedPending = false;
     if (action === 'stop' && !releasedPending) {
+      const current = await readConfig();
+      const tracked = current.tasks.finishPrint.pendingVerification;
+      if (result.printId && tracked?.printId === result.printId && tracked.printerName === result.printerName) {
+        tracked.manualStopAt = new Date().toISOString();
+        await writeConfig(current);
+      }
       await appendRun({
         taskId: 'finishPrint',
         source: 'manual',
-        status: 'failed',
+        status: 'cancelled',
         message: `Orden de parada enviada a ${result.printerName}; finalización pendiente de comprobar.`,
         finishedAt: new Date().toISOString(),
         details: {
@@ -1541,6 +1593,7 @@ app.post('/api/tasks/creality/login/open', async (req, res) => {
 });
 
 app.post('/api/tasks/creality/login/close', async (req, res) => {
+  const startedAt = new Date().toISOString();
   try {
     const result = await closeLoginBrowser();
     const profile = await readCrealityProfile();
@@ -1566,10 +1619,11 @@ app.post('/api/tasks/creality/login/close', async (req, res) => {
       resumed
     });
   } catch (error) {
+    const diagnostic = await recordLoginConfirmationError(error, {startedAt});
     if (error.code === 'LOGIN_REQUIRED') await pauseForLoginAndNotify('login', error);
     res.status(409).json({
       ok: false,
-      error: error.code || 'LOGIN_CONFIRMATION_FAILED',
+      diagnostic, error: error.code || 'LOGIN_CONFIRMATION_FAILED',
       message: error.message || 'No se pudo confirmar la sesión de Creality Cloud.'
     });
   }
@@ -1590,15 +1644,10 @@ async function pauseForLoginAndNotify(taskId, error) {
   }
 }
 
-app.use('/screenshots', express.static(screenshotsDir()));
-app.use('/novnc', createProxyMiddleware({
-  target: 'http://127.0.0.1:6081',
-  changeOrigin: true,
-  ws: true,
-  pathRewrite: { '^/novnc': '' }
-}));
-app.use('/', express.static(publicDir, { index: 'index.html' }));
+app.use(web.router);
 
+const startupAccount = (await readConfig()).crealityProfile?.userId;
+if (startupAccount) await boostTotals(startupAccount);
 await reconcileDownloadRewardHistory();
 await reconcileDownloadedDesignHistory();
 await reconcileDesignActionHistory();
@@ -1609,6 +1658,7 @@ if (!shutdown.isStopping()) {
   startFinishPrintMonitor();
   startFavoriteModelIndex();
   startDesignMetadataRepair();
+  ingress?.listen(ingressPort, host);
   server.listen(port, host, () => {
     console.log(`CC Tools Dev escuchando en http://${host}:${port}`);
   });

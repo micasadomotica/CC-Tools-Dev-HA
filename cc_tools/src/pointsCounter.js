@@ -267,6 +267,7 @@ function classifyPointTask(label) {
   if (normalized === 'add a device') return 'Añadir dispositivo';
   if (normalized === 'edit profile') return 'Completar perfil';
   if (normalized === 'upload models') return 'Subida de diseños';
+  if (/^qualified model points reward\b/.test(normalized)) return 'Modelos cualificados';
   if (/lucky draw|lottery|loter[ií]a|raffle/.test(normalized)) return 'Lotería';
   if (/model has received the support of|ha recibido el apoyo de|support of/.test(normalized) || /^(?:impulsos|impulsos recibidos)$/.test(normalized)) return 'Impulsos recibidos';
   if (/model has reached \d+ usage|ha alcanzado \d+ usos|reached \d+ usage/.test(normalized) || /^descargas(?: de tus diseños| recibidas)?$/.test(normalized)) return 'Descargas recibidas';

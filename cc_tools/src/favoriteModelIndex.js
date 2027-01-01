@@ -288,7 +288,7 @@ export function selectFavoriteCandidates(designs = [], field = '', ownUserId = '
       if (group.length) output.push(group.shift());
     }
   }
-  return output;
+  return [...output.filter(item => item.localPriority), ...output.filter(item => !item.localPriority)];
 }
 
 async function updateProfileSyncState(userId, patch) {

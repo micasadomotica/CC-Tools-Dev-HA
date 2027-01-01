@@ -9,23 +9,23 @@ const authenticated = { code: 0, result: { profileUserInfo: { base: { userId: 't
 
 function sessionPage({ payload = authenticated, status = 200, missingResponse = false, invalidJson = false, navigationError = null, body = '', login = false } = {}) {
   let url = 'about:blank';
+  const listeners = new Map();
   return {
-    on() {}, off() {},
-    url: () => url,
-    title: async () => 'Creality Cloud',
-    frames: () => [],
-    goto: async target => { if (navigationError) throw navigationError; url = target; },
+    on(event, handler) { if (!listeners.has(event)) listeners.set(event,new Set()); listeners.get(event).add(handler); },
+    off(event, handler) { listeners.get(event)?.delete(handler); },
+    url: () => url, title: async () => 'Creality Cloud', frames: () => [],
     waitForTimeout: async () => {},
-    waitForResponse: async predicate => {
-      if (missingResponse) throw new Error('Response timeout');
+    goto: async target => {
+      if (navigationError) throw navigationError;
+      url = target;
+      if (missingResponse) { for (const cb of listeners.get('close') || []) cb(); return; }
       const response = {
         url: () => 'https://www.crealitycloud.com/api/cxy/v3/user/getInfo',
-        status: () => status,
+        request: () => ({ method: () => 'POST', resourceType: () => 'xhr' }),
+        headers: () => ({}), status: () => status,
         json: async () => { if (invalidJson) throw new SyntaxError('Invalid JSON'); return payload; }
       };
-      assert.equal(predicate(response), true);
-      assert.equal(predicate({ url: () => 'https://www.crealitycloud.com/unrelated' }), false);
-      return response;
+      for (const cb of listeners.get('response') || []) cb(response);
     },
     locator: selector => ({
       innerText: async () => body,
